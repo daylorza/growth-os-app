@@ -2,8 +2,6 @@
 
 A growth dashboard for creators on TikTok, X and Threads. Plan a 30-day content calendar, draft replies to comments, track real analytics from platform exports, and coordinate two AI agents: an analyst and a creative. Nothing goes out without your approval: approve a platform version and Buffer publishes it at the time you set, or publish it yourself. The app never replies, likes, follows or messages.
 
-![Overview: mission control for a fictional sample creator](docs/screenshots/overview.png)
-
 ## Try it
 
 ```
@@ -13,7 +11,7 @@ pnpm install
 pnpm dev
 ```
 
-Open http://localhost:5173. The app starts on **Nova**, a fictional sample creator with generated data. Choose **Make it yours** to swap the sample for your own empty workspace: your name, brand, agent names and handles. Your data stays in your browser.
+Open http://localhost:5173. Without workspace data, Overview starts empty. Set up your profile in Settings, record a snapshot in Audience or create a brief. Fictional records are test fixtures only.
 
 Requires Node 22.18+ and [pnpm](https://pnpm.io). Without an endpoint the dashboard runs in local mode: data stays in your browser.
 
@@ -60,7 +58,7 @@ private/
 
 Then run `cd app && pnpm tiktok:ingest`. New exports are copied into an immutable `raw/` folder with SHA-256 receipts, and the app's snapshot is regenerated. Re-running skips files it has already seen.
 
-A test fails if any tracked file contains a name or handle from `private/workspace.json`. Private files are read by the Next.js server per request (local mode only) and are never bundled into a build. `GROWTH_OS_IGNORE_PRIVATE=1` previews the public sample even when `private/` exists.
+A test fails if any tracked file contains a name or handle from `private/workspace.json`. Private files are read by the Next.js server per request (local mode only) and are never bundled into a build. `GROWTH_OS_IGNORE_PRIVATE=1` previews an empty workspace in a clean browser even when `private/` exists.
 
 ## Central endpoint (one source of truth for you and your agents)
 

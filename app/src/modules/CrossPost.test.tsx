@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { toLocalInput } from '../lib/dates'
-import { createSampleSeed, SAMPLE_PROFILE } from '../lib/seed'
+import { createSampleSeed, SAMPLE_PROFILE } from '../lib/fixtures'
 import { getState, patch, resetAll } from '../lib/store'
 import ContentStudio from './ContentStudio'
 
@@ -54,7 +54,7 @@ describe('Content Studio: publishing through Buffer', () => {
     fireEvent.click(within(x).getByRole('button', { name: 'Confirm' }))
     expect(c001().targets![0]).toMatchObject({ platform: 'x', status: 'approved', caption: 'Native X take' })
     expect((within(x).getByLabelText('X caption') as HTMLTextAreaElement).readOnly).toBe(true)
-    expect(within(x).getByText('Approved, sending to Buffer')).toBeTruthy()
+    expect(within(x).getByText('Approved, not yet queued')).toBeTruthy()
     fireEvent.click(within(x).getByRole('button', { name: 'Unapprove' }))
     expect(c001().targets![0].status).toBe('draft')
   })
@@ -63,10 +63,14 @@ describe('Content Studio: publishing through Buffer', () => {
     const sent = { platform: 'x' as const, caption: 'X take', scheduledAt: '2026-11-08T12:00:00.000Z', status: 'sent' as const, bufferPostId: 'b', liveUrl: 'https://x.com/a/status/1', error: '' }
     const values = [{ type: 'views', name: 'Views', value: 1200, unit: 'count' as const }, { type: 'engagementRate', name: 'Engagement Rate', value: 4.5, unit: 'percentage' as const }]
     patch('content', 'C-001', { targets: [{ ...sent, metrics: { source: 'buffer', measuredAt: '2026-11-10T03:00:00.000Z', readAt: '2026-11-10T12:00:00.000Z', values } }, { ...sent, platform: 'threads', liveUrl: 'https://www.threads.com/@me/post/1', metrics: { source: 'buffer', measuredAt: '', readAt: '2026-11-10T12:00:00.000Z', values: [] } }] })
-    const d = openC001()
+    render(<ContentStudio />)
+    expect(screen.queryByTitle(/^C-001 /)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'list' }))
+    fireEvent.click(screen.getByText('C-001'))
+    const d = screen.getByRole('dialog')
     const x = row(d, 'x')
     expect(within(x).getByText('Views').nextSibling?.textContent).toBe('1,200')
-    expect(within(x).getByText('Engagement Rate').nextSibling?.textContent).toBe('4.5%')
+    expect(within(x).getByText('Engagement Rate').nextSibling?.textContent).toBe('UNKNOWN')
     expect(within(x).queryByText('Reach')).toBeNull()
     expect(within(x).getByText(/^From Buffer, measured/)).toBeTruthy()
     expect(within(row(d, 'threads')).getByText(/Buffer has no metrics for this post yet/)).toBeTruthy()

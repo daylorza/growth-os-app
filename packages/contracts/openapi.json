@@ -191,7 +191,8 @@
             "enum": [
               "curiosity",
               "opinion",
-              "outcome"
+              "outcome",
+              "other"
             ]
           },
           "couponCode": {
@@ -1315,7 +1316,8 @@
             "enum": [
               "curiosity",
               "opinion",
-              "outcome"
+              "outcome",
+              "other"
             ]
           },
           "couponCode": {
@@ -2101,6 +2103,19 @@
       },
       "PublishTargetDto": {
         "properties": {
+          "sentAt": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "hookKind": {
+            "type": "string",
+            "enum": [
+              "curiosity",
+              "opinion",
+              "outcome",
+              "other"
+            ]
+          },
           "checkpoints": {
             "$ref": "#/components/schemas/CheckpointsDto",
             "type": "object"

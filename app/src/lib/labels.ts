@@ -21,7 +21,7 @@ export const ENGAGEMENT_PLATFORM: Record<EngagementPlatform, string> = { ...PLAT
 
 export const TARGET_STATUS: Record<TargetStatus, string> = {
   draft: 'Draft',
-  approved: 'Approved, sending to Buffer',
+  approved: 'Approved, not yet queued',
   scheduled: 'Scheduled in Buffer',
   sent: 'Live',
   failed: 'Failed',

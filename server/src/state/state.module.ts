@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Module, Post, Req } from '@nestjs/common'
 import {
   BRIEF_KEYS,
@@ -107,7 +108,7 @@ export class StateService {
       this.handoffs.list(),
       this.audience.getVault(),
     ])
-    return { initialized: !!profile, profile, brief, settings, content, engagements, keywords, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, tiktokVault }
+    return { initialized: !!profile, integrations: integrationStatus(), profile, brief, settings, content, engagements, keywords, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, tiktokVault }
   }
 
   /** One-time import. Existing ids are never overwritten; the receipt lists what was inserted and skipped. */
@@ -141,6 +142,11 @@ export class StateService {
         const { _meta: _m, acknowledgedAt: _x, acknowledgedBy: _y, ...clean } = map(raw) as Record<string, unknown>
         const item: Record<string, unknown> = { ...(validated(dto, clean, `${key}[${i}]`) as Record<string, unknown>), ...(key === 'handoffs' ? ackOf(raw) : {}) }
         if (typeof item.id !== 'string') throw new BadRequestException(`${key}[${i}]: id is required for import.`)
+        if (key === 'content' && (item.status === 'scheduled' || (Array.isArray(item.targets) &&
+            item.targets.some(t => (t.status && t.status !== 'draft') || t.bufferPostId || t.metrics || t.checkpoints || t.sentAt))))
+          throw new BadRequestException('Import drafts only. Approval and Buffer evidence cannot be restored from a file.')
+        if (key === 'leads' && (item.checkoutId || item.couponCode || item.contentItemId || item.attributedRevenue != null || item.revenueEvidence))
+          throw new BadRequestException('Verify checkout records through the coupon ledger, not a backup.')
         if (key === 'snapshots') (item as unknown as AudienceSnapshot).metrics = normalizeMetrics(item.metrics as Record<string, unknown>)
         return { key, service, item }
       }),
@@ -223,3 +229,12 @@ export class StateController {
   providers: [StateService],
 })
 export class StateModule {}
+
+/** Configuration, not a heartbeat. Never include environment values in the response. */
+export function integrationStatus(env = process.env, exists = existsSync) {
+  const configured = (enabled: boolean, ready: boolean) => !enabled ? 'Off' : ready ? 'On' : 'Waiting on host setup'
+  return {
+    community: configured(!!env.BUFFER_COMMUNITY_CHANNELS?.split(',').some(x => x.trim()), !!env.BUFFER_API_KEY?.trim() && !!env.GROWTH_OS_CREATOR_KEY),
+    discovery: configured(env.THREADS_DISCOVERY === '1', !!env.GROWTH_OS_CREATOR_KEY && exists(env.THREADS_TOKEN_FILE || '/var/lib/growth-os/threads/token.json')),
+  }
+}

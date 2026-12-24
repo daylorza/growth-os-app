@@ -121,6 +121,8 @@ export class CheckpointsDto {
 }
 
 export class PublishTargetDto {
+  @OptionalText() sentAt?: string
+  @IsOptional() @IsIn([...HOOK_KINDS, 'other']) hookKind?: ContentItem['hookKind']
   @IsOptional() @IsObject() @ValidateNested() @Type(() => CheckpointsDto) checkpoints?: CheckpointsDto
   @IsIn(PLATFORMS) platform: Platform
   @OptionalText() caption?: string
@@ -135,7 +137,7 @@ export class PublishTargetDto {
 }
 
 export class CreateContentDto {
-  @IsOptional() @IsIn(HOOK_KINDS) hookKind?: ContentItem['hookKind']
+  @IsOptional() @IsIn([...HOOK_KINDS, 'other']) hookKind?: ContentItem['hookKind']
   @IsOptional() @Matches(/^[A-Z0-9_-]{1,40}$/) couponCode?: string
   @IsOptional() @Matches(ID_PATTERN) id?: string
   @OptionalText() title?: string

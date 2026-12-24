@@ -1,12 +1,12 @@
 'use client'
 
-import Link from 'next/link'
 import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Badge, Button, Card, CardTitle, Checkbox, ConfirmButton, Empty, Field, Input, Mono, PageHeader, Select } from '../components/ui'
-import { addDays, shortDate } from '../lib/dates'
+import { Badge, Button, Card, CardTitle, Checkbox, ConfirmButton, Field, Input, Mono, PageHeader, Select } from '../components/ui'
+import { addDays, daysBetween, shortDate } from '../lib/dates'
 import { PLATFORM, PLATFORMS } from '../lib/labels'
-import { fmt, latestSnapshot, per1k, periodChange, profileToFollow, sortedSnapshots } from '../lib/metrics'
+import { fmt, latestSnapshot, periodChange, sortedSnapshots, sourcedSnapshot } from '../lib/metrics'
+import { rawMetrics } from '../lib/engine'
 import { nextId } from '../lib/rules'
 import { remove, upsert, useAppState, useToday } from '../lib/store'
 import { useFollowerSnapshots, useTikTok } from '../lib/tiktokData'
@@ -22,8 +22,14 @@ export default function AudienceGrowth() {
   const snaps = useFollowerSnapshots()
   const [period, setPeriod] = useState<Period>('7')
   const to = useToday()
-  const from = period === 'campaign' ? s.settings.campaignStart : addDays(to, -Number(period))
-  const published = s.content.filter((c) => c.status === 'published')
+  const from = period === 'campaign' ? s.settings.campaignStart : addDays(to, 1 - Number(period))
+  const posts = s.content.flatMap(c => (c.targets ?? []).flatMap(t => {
+    const m = t.metrics
+    if (t.status !== 'sent' || !m?.values.length || !Number.isFinite(Date.parse(m.measuredAt))) return []
+    return [{ id: c.id, title: c.title, platform: t.platform, date: m.measuredAt.slice(0,10), ...rawMetrics(m) }]
+  }))
+  const manual = s.content.filter(c => c.status === 'published' && !c.targets?.length && c.metrics.source?.trim()
+    && c.metrics.source !== 'UNKNOWN' && c.metrics.measuredAt && Number.isFinite(Date.parse(c.metrics.measuredAt)))
 
   return (
     <>
@@ -34,7 +40,7 @@ export default function AudienceGrowth() {
           <Select aria-label="Reporting period" options={PERIODS} value={period} onChange={setPeriod} className="w-auto!" />
         }
       >
-        Numbers come only from TikTok Studio exports and snapshots you record. TikTok, X and Threads are tracked separately and never added together.
+        Engagement rate = (likes + comments + shares) / views x 100%. Buffer reactions represent likes. Missing inputs stay UNKNOWN.
       </PageHeader>
 
       <div className="grid gap-4 md:grid-cols-3">
@@ -47,57 +53,26 @@ export default function AudienceGrowth() {
 
       <SnapshotForm snaps={s.snapshots} />
 
-      <Card className="mt-4">
-        <CardTitle>Post performance</CardTitle>
-        {published.length === 0 ? (
-          <Empty title="No published posts logged yet">
-            Log a post as published in <Link className="text-accent underline underline-offset-2" href="/studio">Content Studio</Link>, then add its metrics there.
-          </Empty>
-        ) : (
-          <div className="-mx-5 overflow-x-auto" role="region" aria-label="Post performance table, scroll horizontally for more columns" tabIndex={0}>
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="text-xs text-muted">
-                <tr className="border-b border-ink-600">
-                  {['ID', 'Post', 'Platform', 'Age (h)', 'Views / impr.', 'Shares / 1k', 'Follows / 1k', 'Profile → follow', 'Source'].map((h) => (
-                    <th key={h} className="px-5 py-2 font-normal">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {published.map((c) => {
-                  const m = c.metrics
-                  return (
-                    <tr key={c.id} className="border-b border-ink-700 last:border-0">
-                      <td className="px-5 py-2"><Mono>{c.id}</Mono></td>
-                      <td className="px-5 py-2">
-                        {c.url ? <a href={c.url} target="_blank" rel="noreferrer" className="hover:text-accent">{c.title || 'Untitled'}</a> : c.title}
-                      </td>
-                      <td className="px-5 py-2">{PLATFORM[c.platform]}</td>
-                      <td className="px-5 py-2 tabular-nums">{fmt(m.ageHours, 0)}</td>
-                      <td className="px-5 py-2 tabular-nums">{fmt(m.views, 0)}</td>
-                      <td className="px-5 py-2 tabular-nums">{fmt(per1k(m.shares, m.views))}</td>
-                      <td className="px-5 py-2 tabular-nums">{fmt(per1k(m.follows, m.views))}</td>
-                      <td className="px-5 py-2 tabular-nums">
-                        {m.sameCohort ? `${fmt(profileToFollow(m.follows, m.profileVisits, true))}%` : 'Unavailable'}
-                      </td>
-                      <td className="px-5 py-2 text-xs text-muted">{m.source || '—'}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <p className="mt-4 text-xs text-faint">
-          Compare similar formats at similar ages against your own baseline. One viral post is a clue, not proof.
-        </p>
-      </Card>
+      <section className="mt-6">
+        {!posts.length && !manual.length && <p className="text-sm">No dated post measurements yet.</p>}
+        {posts.map(p => <Card key={`${p.id}-${p.platform}`} className="mt-3">
+          <CardTitle>{PLATFORM[p.platform]} / {p.id} / {p.title}</CardTitle>
+          <p>Views {fmt(p.views)} / Impressions {fmt(p.impressions)} / Likes {fmt(p.likes)} / Comments {fmt(p.comments)} / Shares {fmt(p.shares)} / Engagement {p.rate == null ? 'UNKNOWN' : `${fmt(p.rate)}%`}</p>
+          <small>Buffer metrics / {p.date} / {daysBetween(p.date,to)}d old</small>
+        </Card>)}
+        {manual.map(c => <Card key={c.id} className="mt-3">
+          <CardTitle>{PLATFORM[c.platform]} / {c.id} / {c.title}</CardTitle>
+          <p>{c.platform === 'x' ? 'Impressions' : 'Views'} {fmt(c.metrics.views)} / Comments {fmt(c.metrics.comments)} / Shares {fmt(c.metrics.shares)}</p>
+          <small>Snapshot / {c.metrics.source} / {c.metrics.measuredAt} / {daysBetween(c.metrics.measuredAt!,to)}d old</small>
+        </Card>)}
+      </section>
     </>
   )
 }
 
 function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snaps: FollowerSnapshot[]; from: string; to: string }) {
   const latest = latestSnapshot(snaps, platform)
+  if (!latest) return <p className="py-2 text-sm">{PLATFORM[platform]} / No snapshot yet</p>
   const change = periodChange(snaps, platform, from, to)
   const series = sortedSnapshots(snaps, platform).filter((s) => s.date >= from && s.date <= to)
   return (
@@ -107,17 +82,18 @@ function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snap
         {latest && <Badge tone={latest.verified ? 'ok' : 'warn'}>{latest.verified ? 'Verified' : 'Unverified'}</Badge>}
       </div>
       <div className="mt-3 text-3xl font-semibold tabular-nums xl:text-4xl">{latest ? latest.count.toLocaleString('en-US') : 'UNKNOWN'}</div>
-      <p className="mt-1 text-xs text-faint">{latest ? `As of ${shortDate(latest.date)} · ${latest.source}` : 'No snapshot recorded'}</p>
+      <p className="mt-1 text-xs text-faint">{latest ? `Snapshot / ${latest.source} / ${latest.date} / ${daysBetween(latest.date,to)}d old` : 'No snapshot recorded'}</p>
       <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-ink-600 pt-4 text-sm">
         <div>
           <dt className="text-xs text-muted">Net followers</dt>
-          <dd className="tabular-nums">{change ? (change.net >= 0 ? `+${change.net}` : change.net) : 'Unavailable'}</dd>
+          <dd className="tabular-nums">{change ? (change.net >= 0 ? `+${change.net}` : change.net) : 'UNKNOWN'}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">Growth</dt>
-          <dd className="tabular-nums">{change?.pct != null ? `${fmt(change.pct)}%` : 'Unavailable'}</dd>
+          <dd className="tabular-nums">{change?.pct != null ? `${fmt(change.pct)}%` : 'UNKNOWN'}</dd>
         </div>
       </dl>
+      {change && <small>Snapshots / {change.start.date} to {change.end.date}</small>}
       {!change && <p className="mt-2 text-xs text-faint">Needs two snapshots inside this period.</p>}
       {change && !change.verified && <p className="mt-2 text-xs text-warn">Includes unverified snapshots.</p>}
       {series.length >= 2 && (
@@ -131,7 +107,7 @@ function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snap
           <details className="mt-2 text-xs text-muted">
             <summary className="cursor-pointer hover:text-fg">View trend data</summary>
             <ul className="mt-2 space-y-1 tabular-nums">
-              {series.map((point) => <li key={point.id}>{point.date}: {point.count.toLocaleString('en-US')} · {point.verified ? 'Verified' : 'Unverified'}</li>)}
+              {series.map((point) => <li key={point.id}>{point.date}: {point.count.toLocaleString('en-US')} · {point.source} · {point.verified ? 'Verified' : 'Unverified'}</li>)}
             </ul>
           </details>
         </div>
@@ -160,7 +136,7 @@ function Sparkline({ points }: { points: number[] }) {
 function SnapshotForm({ snaps }: { snaps: FollowerSnapshot[] }) {
   const empty = { platform: 'tiktok' as Platform, date: useToday(), count: '', source: '', verified: false }
   const [f, setF] = useState(empty)
-  const valid = f.count !== '' && Number(f.count) >= 0 && f.source.trim()
+  const valid = f.date && f.date <= empty.date && f.count !== '' && Number.isSafeInteger(Number(f.count)) && Number(f.count) >= 0 && f.source.trim() && f.source.trim().toUpperCase() !== 'UNKNOWN'
   const sorted = [...snaps].sort((a, b) => b.date.localeCompare(a.date))
   return (
     <Card className="mt-4">
@@ -185,11 +161,11 @@ function SnapshotForm({ snaps }: { snaps: FollowerSnapshot[] }) {
       {sorted.length > 0 && (
         <ul className="mt-5 divide-y divide-ink-700 text-sm">
           {sorted.map((x) => (
-            <li key={x.id} className="flex items-center gap-3 py-2">
-              <Mono>{x.date}</Mono>
-              <span className="w-14">{PLATFORM[x.platform]}</span>
-              <span className="w-16 tabular-nums">{x.count.toLocaleString('en-US')}</span>
-              <span className="min-w-0 flex-1 truncate text-muted">{x.source}</span>
+            <li key={x.id} className="flex flex-wrap items-center gap-3 py-2">
+              <div className="min-w-32 flex-1">
+                {PLATFORM[x.platform]} / {sourcedSnapshot(x, empty.date) ? x.count.toLocaleString('en-US') : 'UNKNOWN'}
+                <small className="block break-words">{x.source || 'UNKNOWN'} / <Mono>{x.date}</Mono></small>
+              </div>
               <Badge tone={x.verified ? 'ok' : 'warn'}>{x.verified ? 'Verified' : 'Unverified'}</Badge>
               <ConfirmButton variant="ghost" size="sm" aria-label="Delete snapshot" message="Delete this snapshot?" onConfirm={() => remove('snapshots', x.id)}>
                 <Trash2 size={14} />

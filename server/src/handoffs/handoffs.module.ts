@@ -5,6 +5,7 @@ import { CollectionService, RuleViolation, stamp } from '../common/collection.se
 import { EVENT_FOR_TYPE, EventsModule, EventsService } from '../events/events.module'
 import { AuditService } from '../db/audit.service'
 import { DuplicateIdError, Store } from '../db/store'
+import { checkpointsFor } from '../content/checkpoints'
 
 const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
@@ -20,9 +21,9 @@ export function bufferLine(t: PublishTarget) {
   const m = t.metrics
   if (!m) return `${head}: not read from Buffer yet (UNKNOWN).`
   if (!m.values.length) return `${head}: Buffer had no metrics yet (checked ${m.readAt}; UNKNOWN).`
-  const values = m.values.map((v) => `${v.name} ${number.format(v.value)}${v.unit === 'percentage' ? '%' : ''}`).join(', ')
+  const values = m.values.filter(v => v.unit === 'count' && v.value > 0).map((v) => `${v.name} ${number.format(v.value)}`).join(', ') || 'UNKNOWN'
   const measured = Date.parse(m.measuredAt)
-  const when = Number.isFinite(measured) ? `measured by Buffer ${m.measuredAt}, about ${Math.round((measured - Date.parse(t.scheduledAt)) / HOUR_MS)}h after it went out` : `read ${m.readAt}, Buffer gave no measurement time`
+  const when = Number.isFinite(measured) && t.sentAt ? `measured by Buffer ${m.measuredAt}, about ${Math.round((measured - Date.parse(t.sentAt)) / HOUR_MS)}h after it went out` : 'Post age UNKNOWN'
   return `${head}: ${values} (${when}).`
 }
 
@@ -194,15 +195,14 @@ For new items POST /api/engagement-queue with platform, account, author, comment
       const live = (c.targets ?? []).filter((t) => t.status === 'sent')
       for (const hours of [24, 72, 168] as const) {
         if (now < at + hours * HOUR_MS) continue
-        const read = live.every((t) => t.metrics && Date.parse(t.metrics.readAt) >= Date.parse(t.scheduledAt) + hours * HOUR_MS)
+        const read = live.every((t) => t.sentAt && t.metrics && Date.parse(t.metrics.readAt) >= Date.parse(t.sentAt) + hours * HOUR_MS)
         if (live.length && !read && now < at + (hours + MEASURE_GRACE_HOURS) * HOUR_MS) continue
         const refs: Ref[] = [{ collection: 'content_items', id: c.id }]
         const lines = live.map(t => {
-          const age = (Date.parse(t.metrics?.readAt ?? '') - Date.parse(t.scheduledAt)) / HOUR_MS
-          const metrics = t.checkpoints?.[`${hours}h`] ?? (age >= hours && age < hours + MEASURE_GRACE_HOURS ? t.metrics : undefined)
+          const metrics = checkpointsFor(t)?.[`${hours}h`] ?? (!t.metrics?.values.length ? t.metrics : undefined)
           return bufferLine({ ...t, metrics })
         })
-        const buffer = live.length ? `\n\nBuffer's latest metrics per platform (as Buffer reported them; anything not listed is UNKNOWN, never 0):\n${lines.join('\n')}` : ''
+        const buffer = live.length ? `\n\nBuffer checkpoint counts per platform (anything not listed is UNKNOWN, never 0):\n${lines.join('\n')}` : ''
         const body = `Measure ${c.id} at ${hours}h after publishing (${c.url}). Record the results in the experiment log${c.experimentId ? ` (${c.experimentId})` : ''}; compare with similar posts at the same age.${buffer}`
         const r = await this.system(ctx, `H-MEASURE-${c.id}-${hours}h`, { contentItemId: c.id, from: 'creator', to: 'analyst', type: 'question', body, refs }, 'measure_request')
         if (r.created) sent.push(r.handoff.id)

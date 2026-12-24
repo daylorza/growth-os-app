@@ -27,7 +27,8 @@ import {
   mediaUrlError,
   targetApproveError,
 } from './rules'
-import { createSampleSeed, migrateState } from './seed'
+import { migrateState } from './seed'
+import { createSampleSeed } from './fixtures'
 import type { Engagement, FollowerSnapshot, PublishTarget } from './types'
 
 describe('measurement formulas', () => {

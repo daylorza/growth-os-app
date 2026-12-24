@@ -1,12 +1,13 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, Param, Patch, Post } from '@nestjs/common'
 import { CreateContentDto, DecisionDto, UpdateContentDto, type ContentItem, type Decision, type Handoff, type NextStep, type Owner } from '@growth-os/contracts'
 import { Writer, type WriteContext } from '../common/actor'
-import { CollectionService } from '../common/collection.service'
-import { blankTarget, checkContent } from '../common/draft-only'
+import { CollectionService, RuleViolation } from '../common/collection.service'
+import { blankTarget, checkContent, same } from '../common/draft-only'
 import { CreativeModule, BriefsService, CaptionsService, HooksService, ScriptsService } from '../creative/creative.module'
 import { AuditService } from '../db/audit.service'
 import { Store } from '../db/store'
 import { HandoffsModule, HandoffsService } from '../handoffs/handoffs.module'
+import { checkpointsFor } from './checkpoints'
 
 @Injectable()
 export class ContentService extends CollectionService<ContentItem> {
@@ -55,6 +56,17 @@ export class ContentService extends CollectionService<ContentItem> {
 
   protected checkWrite(ctx: WriteContext, prev: ContentItem | null, next: ContentItem) {
     checkContent(ctx.actor, prev, next)
+    if (next.status === 'scheduled' && prev?.status !== 'scheduled' &&
+        !next.targets?.some(t => t.status === 'scheduled' && t.bufferPostId))
+      throw new RuleViolation('A scheduled item requires a confirmed Buffer job.')
+    if (ctx.bufferWorker) return
+    for (const t of next.targets ?? []) {
+      const before = prev?.targets?.find(p => p.platform === t.platform) ?? blankTarget(t.platform)
+      if (t.bufferPostId !== before.bufferPostId || t.sentAt !== before.sentAt || t.liveUrl !== before.liveUrl ||
+          (t.status !== before.status && ['scheduled','sent'].includes(t.status)) ||
+          !same(before.metrics, t.metrics))
+        throw new RuleViolation('Only the Buffer worker can confirm a schedule, publication or measurement.', 'forbidden')
+    }
   }
 
   private async coupon(code: string) {
@@ -117,17 +129,15 @@ const withTargetDefaults = (input: Partial<ContentItem>, prev: ContentItem | nul
           const p = prev?.targets?.find((x) => x.platform === t.platform)
           const keepRetry = p?.retry && t.retry === undefined && (t.status ?? p.status) === 'cancelled'
           const target = { ...blankTarget(t.platform), ...(p?.metrics && { metrics: p.metrics }), ...(keepRetry && { retry: true }), ...t }
+          if (target.status === 'approved' && p?.status === 'draft')
+            target.hookKind ??= input.hookKind ?? prev?.hookKind
+          else if (target.status !== 'draft' && p?.hookKind && target.hookKind === undefined)
+            target.hookKind = p.hookKind
           // History is derived from actual reads, never a client-supplied backfill.
           delete target.checkpoints
-          if (p?.checkpoints) target.checkpoints = p.checkpoints
-          if (target.status === 'sent' && target.metrics) {
-            const age = (Date.parse(target.metrics.readAt) - Date.parse(target.scheduledAt)) / 3600000
-            for (const hours of [24, 72, 168] as const) {
-              const key = `${hours}h` as const
-              if (age >= hours && age < hours + 12 && !target.checkpoints?.[key])
-                target.checkpoints = { ...target.checkpoints, [key]: target.metrics }
-            }
-          }
+          if (p?.sentAt && !target.sentAt) target.sentAt = p.sentAt
+          const history = checkpointsFor(target, p?.checkpoints)
+          if (history) target.checkpoints = history
           return target
         }),
       }
@@ -144,6 +154,8 @@ export function publishState(next: ContentItem, prev: ContentItem, input: Partia
   const live = open.find((t) => t.status === 'sent' && t.liveUrl)
   if (open.length && live && open.every((t) => t.status === 'sent')) return { status: 'published', url: next.url || live.liveUrl }
   if (targets.some((t) => t.status === 'scheduled') && prev.status === 'approved') return { status: 'scheduled' }
+  if (prev.status === 'scheduled' && !open.some(t => t.status === 'scheduled' || t.status === 'sent'))
+    return { status: open.some(t => t.status === 'failed') ? 'failed' : 'approved' }
   return {}
 }
 
@@ -180,6 +192,7 @@ export class WorkflowService {
   /** The creator's call on an item. Writes a creator handoff to the creative agent; approval sends approval_given. */
   async decide(ctx: WriteContext, id: string, decision: Decision, note = '') {
     const item = await this.content.get(id)
+    if (decision === 'approve' && !item.hookKind) throw new BadRequestException('Choose the hook format before approving.')
     // Repeating the same call (e.g. a double click) changes nothing and sends nothing new.
     const current = { approve: item.approval === 'approved' && item.status !== 'needs_review', kill: item.status === 'killed', request_changes: false }[decision]
     if (current && !note) {

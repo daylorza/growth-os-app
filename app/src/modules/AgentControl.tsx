@@ -54,7 +54,7 @@ export default function AgentControl() {
   return (
     <>
       <PageHeader eyebrow="Agent Control" title={`${p.agents.analyst.name} and ${p.agents.creative.name} operations`}>
-        Review handoffs and share the workspace prompts with your agents. A recorded handoff is not proof that an agent is online.
+        Agent presence: UNKNOWN. Handoffs are not a heartbeat.
       </PageHeader>
 
       <div className="grid gap-4 md:grid-cols-2">

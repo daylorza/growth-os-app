@@ -91,6 +91,8 @@ export interface TargetMetrics {
 }
 
 export interface PublishTarget {
+  sentAt?: string
+  hookKind?: ContentItem['hookKind']
   checkpoints?: Partial<Record<'24h' | '72h' | '168h', TargetMetrics>>
   platform: Platform
   caption: string
@@ -110,7 +112,7 @@ export interface PublishTarget {
 }
 
 export interface ContentItem extends BaseDoc {
-  hookKind?: 'curiosity' | 'opinion' | 'outcome'
+  hookKind?: 'curiosity' | 'opinion' | 'outcome' | 'other'
   couponCode?: string
   title: string
   owner: Owner

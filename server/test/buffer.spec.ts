@@ -12,7 +12,7 @@ const CHANNELS: Channel[] = [
 ]
 const NOW = Date.parse('2026-11-10T12:00:00Z')
 const t = (platform: PublishTarget['platform'], over: Partial<PublishTarget> = {}): PublishTarget => ({ platform, caption: `${platform} text`, scheduledAt: '2026-11-10T15:00:00.000Z', status: 'approved', bufferPostId: '', liveUrl: '', error: '', ...over })
-const item = (id: string, targets: PublishTarget[], mediaUrl = 'https://media.example.com/clip.mp4') => ({ id, mediaUrl, targets, approval: 'approved' }) as unknown as ContentItem
+const item = (id: string, targets: PublishTarget[], mediaUrl = 'https://media.example.com/clip.mp4') => ({ id, mediaUrl, targets, hookKind: 'other', approval: 'approved' }) as unknown as ContentItem
 
 /** A fake Buffer plus a fake Growth OS endpoint that keeps the items it is sent. */
 function fake(items: ContentItem[], buffer: (op: string, variables: Record<string, unknown>) => unknown = () => ({})) {
@@ -29,7 +29,7 @@ function fake(items: ContentItem[], buffer: (op: string, variables: Record<strin
       const data =
         op === 'Organizations' ? { account: { organizations: [{ id: 'org-1', name: 'Mine' }] } }
         : op === 'Channels' ? { channels: CHANNELS }
-        : op === 'CreatePost' ? { createPost: { post: { id: `bp-${(variables.input as { channelId: string }).channelId}` } } }
+        : op === 'CreatePost' ? { createPost: { post: { status: 'scheduled', dueAt: (variables.input as { dueAt: string }).dueAt, id: `bp-${(variables.input as { channelId: string }).channelId}` } } }
         : op === 'DeletePost' ? { deletePost: { id: (variables.input as { id: string }).id } }
         : {}
       return reply(200, { data: { ...data, ...(custom as object) } })
@@ -46,6 +46,35 @@ function fake(items: ContentItem[], buffer: (op: string, variables: Record<strin
 }
 
 describe('Buffer connector', () => {
+  it('sync writes immutable 24h, 72h and 7d checkpoints per target using actual Buffer times', async () => {
+    const hour = 3600000
+    const iso = (hours: number) => new Date(NOW + hours * hour).toISOString()
+    let measured = 23
+    const { f, store } = fake([item('C', ['threads', 'x'].map((platform, i) =>
+      t(platform as PublishTarget['platform'], { bufferPostId: String(i), status: 'scheduled', scheduledAt: iso(-2) })))],
+    (_, v) => {
+      const id = (v.input as { id: string }).id
+      return { post: { id, status: 'sent', sentAt: iso(0), externalLink: `https://example.org/${id}`,
+        metricsUpdatedAt: iso(measured), metrics: [{ type: 'views', unit: 'count', value: measured + Number(id) }] } }
+    })
+    for (const [age, poll] of [[23, 25], [24, 37], [46, 50], [72, 80], [168, 176]]) {
+      measured = age
+      expect((await sync(f, Date.parse(iso(poll)))).problems).toEqual([])
+    }
+    store.get('C')!.targets!.forEach((v, i) => {
+      for (const h of [24, 72, 168] as const) {
+        const checkpoint = v.checkpoints?.[`${h}h`]
+        expect(checkpoint?.measuredAt).toBe(iso(h))
+        expect(checkpoint?.values[0].value).toBe(h + i)
+      }
+    })
+  })
+
+  it('does not report a queue confirmation for an unconfirmed Buffer schedule', async () => {
+    const { f, store } = fake([item('C', [t('x')])], op => op === 'CreatePost' ? { createPost: { post: { id: 'b', status: 'draft' } } } : {})
+    expect((await sync(f, NOW)).scheduled).toEqual([])
+    expect(store.get('C')!.targets![0].status).toBe('failed')
+  })
   beforeEach(() => Object.assign(process.env, { BUFFER_API_KEY: 'buf-key', GROWTH_OS_CREATOR_KEY: 'creator-key', GROWTH_OS_API: 'http://127.0.0.1:9' }))
   afterEach(() => {
     for (const k of ['BUFFER_API_KEY', 'GROWTH_OS_CREATOR_KEY', 'GROWTH_OS_API', 'BUFFER_ORGANIZATION_ID', 'BUFFER_CHANNEL_X']) delete process.env[k]

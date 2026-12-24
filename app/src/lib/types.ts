@@ -30,6 +30,8 @@ export interface PostMetrics {
 export type TargetStatus = 'draft' | 'approved' | 'scheduled' | 'sent' | 'failed' | 'cancelled'
 
 export interface PublishTarget {
+  sentAt?: string
+  hookKind?: ContentItem['hookKind']
   checkpoints?: Partial<Record<'24h' | '72h' | '168h', TargetMetrics>>
   platform: Platform
   caption: string
@@ -55,7 +57,7 @@ export interface TargetMetrics {
 }
 
 export interface ContentItem {
-  hookKind?: 'curiosity' | 'opinion' | 'outcome'
+  hookKind?: 'curiosity' | 'opinion' | 'outcome' | 'other'
   couponCode?: string
   id: string
   title: string
@@ -298,11 +300,12 @@ export interface Profile {
   projectName: string
   handles: Partial<Record<HandleKey, string>>
   agents: { analyst: AgentProfile; creative: AgentProfile }
-  /** True for the fictional sample creator shown in the public demo. */
+  /** Legacy fixture marker. Never load these profiles into a real workspace. */
   sample: boolean
 }
 
 export interface AppState {
+  integrations?: { community: string; discovery: string }
   observations?: readonly import('./remote').ServerSnapshot[]
   version: 1
   profile: Profile

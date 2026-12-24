@@ -8,7 +8,7 @@ import { cx } from '../lib/cx'
 import { nowStamp, shortDateTime, today } from '../lib/dates'
 import { CATEGORY, ENGAGEMENT_PLATFORM, NEEDS_ACTION, REPLY_CHANNEL, REPLY_STATUS } from '../lib/labels'
 import { alreadyHandled, campaignFor, channelFor, earlierContact, fillTemplate, isPostLink, isRepeatReply, keywordActivationError, matchKeywords, nextId, replyApproveError, replyRiskWarnings, sameRecipient } from '../lib/rules'
-import { patch, remove, upsert, useAppState, useSyncStatus } from '../lib/store'
+import { patch, remove, upsert, useAppState, useSnapshotDate, useSyncStatus } from '../lib/store'
 import type { CommentCategory, Engagement, EngagementPlatform, KeywordRule, LeadType, ReplyChannel, ReplyStatus, Resource } from '../lib/types'
 
 const TABS: Record<string, { label: string; statuses: ReplyStatus[] }> = {
@@ -19,6 +19,7 @@ const TABS: Record<string, { label: string; statuses: ReplyStatus[] }> = {
 
 export default function EngagementHub() {
   const s = useAppState()
+  const asOf = useSnapshotDate()
   const [tab, setTab] = useState<keyof typeof TABS>('todo')
   const [now, setNow] = useState(0)
   useEffect(() => {
@@ -42,7 +43,7 @@ export default function EngagementHub() {
       <Card className="mt-4">
         <div className="mb-4 flex flex-wrap gap-1" role="group" aria-label="Filter engagement queue">
           {Object.entries(TABS).map(([k, t]) => {
-            const n = s.engagements.filter((e) => t.statuses.includes(e.status)).length
+            const count = s.engagements.filter(e => t.statuses.includes(e.status)).length
             return (
               <button
                 key={k}
@@ -50,7 +51,9 @@ export default function EngagementHub() {
                 aria-pressed={tab === k}
                 className={cx('rounded-lg px-3 py-1.5 text-sm', tab === k ? 'bg-ink-700 text-fg' : 'text-muted hover:text-fg')}
               >
-                {t.label} <span className="ml-1 text-xs text-faint tabular-nums">{n}</span>
+                {t.label}
+                {asOf && count > 0 && <><span className="ml-2 tabular-nums">{count}</span>
+                  <small className="block text-faint">Inbox snapshot / {asOf}</small></>}
               </button>
             )
           })}
@@ -266,7 +269,8 @@ function EngagementCard({ e, due }: { e: Engagement; due: boolean }) {
         <footer className="mt-3 flex flex-wrap items-center gap-2">
           {e.status !== 'approved' ? (
             <Button size="sm" variant="primary" disabled={!due} onClick={() => {
-              const err = replyApproveError(e, s.profile.creatorName)
+              const err = (channel !== 'dm' || e.reviewAfter) && /https?:|www\.|[\p{L}\d-]+\.[\p{L}]{2,}\b/iu.test(e.draftReply)
+                ? 'Keep links out of replies. Use your own first comment or bio.' : replyApproveError(e, s.profile.creatorName)
               if (err) setError(err)
               else set({ status: 'approved' })
             }}>
@@ -438,9 +442,9 @@ function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: R
                   <input type="checkbox" role="switch" checked={!!r.autoSend}
                     disabled={sync.mode !== 'endpoint' || sync.pending || (!r.autoSend && (!r.active || !r.postUrls?.length || !r.resourceId))}
                     onChange={e => patch('keywords', r.id, { autoSend: e.target.checked })}/>
-                  Auto-send permission / {r.autoSend ? 'On' : 'Off'}
+                  Auto-send permission / {r.autoSend ? 'On' : 'Off'} / no sender connected
                 </label>
-                <p className="mt-1 text-xs text-muted">Server only. Use DM, explicit HTTPS posts and the exact resource URL in the template. Edits revoke permission. No sender is connected; only external receipts are accepted.</p>
+                <p className="mt-1 text-xs text-muted">Permission covers exact drafts and external receipts only. Use DM, explicit HTTPS posts and the exact resource URL. Edits revoke permission.</p>
               </div>
               {errors[r.id] && <div className="sm:col-span-2"><Notice tone="danger">{errors[r.id]}</Notice></div>}
               <div className="flex gap-2 sm:col-span-2">

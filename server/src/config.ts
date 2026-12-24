@@ -53,6 +53,8 @@ const webhook = (env: NodeJS.ProcessEnv, role: Owner): Webhook[] => {
  * Names for attribution: GROWTH_OS_<ROLE>_NAME. Webhooks: ANALYST_WEBHOOK_URL / ANALYST_WEBHOOK_KEY (and CREATIVE_…).
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const client = env.GROWTH_OS_CLIENT_ID?.trim()
+  if (client && !/^[a-z][a-z0-9_]{0,30}$/.test(client)) throw new Error('Invalid client ID.')
   const creatorUser = env.GROWTH_OS_USER?.trim() ?? ''
   const creatorPass = env.GROWTH_OS_PASS ?? ''
   if (!creatorUser || creatorPass.length < MIN_SECRET) throw new Error(`GROWTH_OS_USER and GROWTH_OS_PASS (min ${MIN_SECRET} characters) are required.`)
@@ -70,7 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     host: env.GROWTH_OS_HOST?.trim() || '127.0.0.1',
     port: Number(env.GROWTH_OS_PORT ?? 8767),
     mongoUrl: env.GROWTH_OS_MONGO_URL?.trim() || undefined,
-    mongoDb: env.GROWTH_OS_MONGO_DB?.trim() || 'growth_os',
+    mongoDb: (env.GROWTH_OS_MONGO_DB?.trim() || 'growth_os') + (client ? `_${client}` : ''),
     creatorUser,
     creatorPass,
     keys,

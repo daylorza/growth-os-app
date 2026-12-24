@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createSampleSeed } from '../lib/seed'
+import { createSampleSeed } from '../lib/fixtures'
 import { getState, resetAll } from '../lib/store'
 import EngagementHub from './EngagementHub'
 
@@ -71,6 +71,7 @@ describe('engagement links and sending through the creative agent', () => {
     resetAll({ ...st, keywords: [{ id: 'K-1', keyword: 'AGENT', approvedResource: '', deliveryMethod: 'TikTok DM', cta: '', replyTemplate: '', active: false, resourceId: '', postUrls: [] }] })
     render(<EngagementHub />)
     const box = screen.getByLabelText('Only on these posts') as HTMLTextAreaElement
+    expect(screen.getByLabelText(/no sender connected/)).toHaveProperty('disabled', true)
     fireEvent.change(box, { target: { value: 'https://www.tiktok.com/@a/video/1\nhttps://www.tik' } })
     expect(box.value).toBe('https://www.tiktok.com/@a/video/1\nhttps://www.tik')
     fireEvent.change(box, { target: { value: 'https://www.tiktok.com/@a/video/1\nhttps://www.tiktok.com/@a/video/2\nnot-a-link' } })

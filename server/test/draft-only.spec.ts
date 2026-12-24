@@ -90,7 +90,7 @@ describe('draft-only', () => {
     const { body } = await day.post('/api/content', { title: 'Demo' })
     expect((await day.patch(`/api/content/${body.id}`, { status: 'published' })).status).toBe(400)
     expect((await day.patch(`/api/content/${body.id}`, { approval: 'approved', status: 'published' })).status).toBe(400)
-    const ok = await day.patch(`/api/content/${body.id}`, { approval: 'approved', status: 'published', url: 'https://example.com/v/2' })
+    const ok = await day.patch(`/api/content/${body.id}`, { approval: 'approved', status: 'published', hookKind: 'opinion', url: 'https://example.com/v/2' })
     expect(ok.status).toBe(200)
     expect(ok.body.publishedAt).toMatch(/^\d{4}-/)
   })
@@ -154,12 +154,12 @@ describe('draft-only', () => {
     expect((await creative.patch(`/api/hooks/${hook.body.id}`, { status: 'approved' })).status).toBe(403)
   })
 
-  it('revenue only counts with evidence, and only the creator attributes it', async () => {
+  it('rejects attestation-only revenue even when the creator types an invoice ID', async () => {
     const day = as(app, basic)
     const { body } = await as(app, bearer('analyst')).post('/api/leads', { summary: 'Inquiry' })
     expect((await as(app, bearer('analyst')).patch(`/api/leads/${body.id}`, { attributedRevenue: 100, revenueEvidence: 'invoice' })).status).toBe(403)
     expect((await day.patch(`/api/leads/${body.id}`, { attributedRevenue: 100 })).status).toBe(400)
-    expect((await day.patch(`/api/leads/${body.id}`, { attributedRevenue: 100, revenueEvidence: 'Invoice #1' })).status).toBe(200)
+    expect((await day.patch(`/api/leads/${body.id}`, { attributedRevenue: 100, revenueEvidence: 'Invoice #1' })).status).toBe(400)
   })
 
   it('only the creator deletes', async () => {

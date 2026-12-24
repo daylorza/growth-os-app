@@ -17,7 +17,6 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname } from 'node:path'
-import type { Resource } from '@growth-os/contracts'
 import { sameContact } from '../engagement/campaign'
 
 export const THREADS = {
@@ -222,21 +221,17 @@ export function queueItems(post: ThreadsPost, replies: ThreadsReply[], existing:
 
 // ---------- Growth OS calls ----------
 
-export function discoveryDrafts(posts: ThreadsReply[], known: QueueItem[], own: string, resources: Pick<Resource, 'name' | 'description' | 'url'>[], now: number) {
+export function discoveryDrafts(posts: ThreadsReply[], known: QueueItem[], own: string, now: number) {
   const seen = [own, ...known.filter(e => e.platform === 'threads').map(e => e.author ?? '')]
   let count = 0
   return posts.flatMap(p => {
     const age = now - Date.parse(p.timestamp ?? '')
     if (!(age >= 0 && age < DAY) || !p.username || !p.text?.trim() || !p.permalink?.startsWith('https://') ||
       seen.some(name => sameContact(name, p.username!)) || count >= 12) return []
-    const words = new Set(p.text.toLowerCase().match(/[a-z]{3,}/g))
-    const resource = resources.find(r => r.name.toLowerCase().split(/\W+/).some(w => words.has(w) && !['the', 'for', 'and', 'with', 'how'].includes(w)))
     const opening = /jobs?|resume|applications?/i.test(p.text)
       ? 'Which part is going quiet for you: getting interviews or hearing back after them?'
       : 'What have you tried so far, and where did you get stuck?'
-    const template = process.env.THREADS_REPLY_TEMPLATE || '{question} {resource}'
-    const draftReply = template.replaceAll('{question}', opening).replaceAll('{name}', p.username)
-      .replaceAll('{resource}', resource ? `I put together ${resource.name} if it helps: ${resource.url}` : '').trim()
+    const draftReply = opening
     seen.push(p.username)
     const reviewAfter = new Date(now + Math.floor(count++ / 2) * 1800000).toISOString()
     return [{ platform: 'threads', account: handle(own), author: handle(p.username), sourcePost: p.permalink,
@@ -287,15 +282,12 @@ export async function pull(f: Fetch = fetch as unknown as Fetch, now = Date.now(
   if (process.env.THREADS_DISCOVERY === '1' && token.searchedOn !== day) {
     if (!Array.isArray(existing)) throw new Error('No queue history; skipping discovery.')
     const own = process.env.THREADS_HANDLE || posts.find(p => p.username)?.username || env('THREADS_HANDLE')
-    const resources = await api(f, '/api/resources')
-    if (!resources.ok) throw new Error('Could not read resources.')
     const terms = (process.env.THREADS_SEARCH_TERMS || 'applied to 100 jobs').split('|').map(t => t.trim()).filter(Boolean)
     const found: ThreadsReply[] = []
     for (const term of terms) found.push(...await pages<ThreadsReply>(f, THREADS.search, {
       q: term, search_type: 'RECENT', fields: 'id,text,username,permalink,timestamp', access_token: token.accessToken, limit: '50',
     }, 1))
-    const library = await json(resources) as unknown as Resource[]
-    for (const item of discoveryDrafts(found, known, own, library.filter(r => !r.demo), now)) {
+    for (const item of discoveryDrafts(found, known, own, now)) {
       if (!(await enqueue(item)).ok) throw new Error('Could not queue a discovery draft.')
       out.queued++
     }

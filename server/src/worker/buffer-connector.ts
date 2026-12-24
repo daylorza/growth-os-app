@@ -15,6 +15,7 @@
  */
 import { TARGET_METRIC_UNITS, type ContentItem, type Engagement, type Platform, type PublishTarget, type TargetMetric } from '@growth-os/contracts'
 import { sameContact } from '../engagement/campaign'
+import { checkpointsFor } from '../content/checkpoints'
 
 const BUFFER_API = 'https://api.buffer.com'
 /** Buffer's channel service for each Growth OS platform. */
@@ -90,12 +91,16 @@ export function postInput(t: PublishTarget, mediaUrl: string, channelId: string)
 type PostResult = { id?: string; message?: string }
 
 export async function createPost(f: Fetch, input: ReturnType<typeof postInput>): Promise<PostResult> {
-  const d = await gql<{ createPost: { post?: { id: string }; message?: string } }>(
+  const d = await gql<{ createPost: { post?: { id: string; status: string; dueAt: string }; message?: string } }>(
     f,
-    'mutation CreatePost($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id dueAt } } ... on MutationError { message } } }',
+    'mutation CreatePost($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id dueAt status } } ... on MutationError { message } } }',
     { input },
   )
-  return d.createPost.post ? { id: d.createPost.post.id } : { message: d.createPost.message ?? 'Buffer did not schedule it.' }
+  const post = d.createPost.post
+  if (!post) return { message: d.createPost.message ?? 'Buffer did not schedule it.' }
+  if (post.status !== 'scheduled' || Date.parse(post.dueAt) !== Date.parse(input.dueAt))
+    return { id: post.id, message: 'Buffer did not confirm the approved schedule. Check Buffer before retrying.' }
+  return { id: post.id }
 }
 
 export async function deletePost(f: Fetch, id: string): Promise<PostResult> {
@@ -109,6 +114,7 @@ export async function deletePost(f: Fetch, id: string): Promise<PostResult> {
 
 /** One Buffer post as Buffer reports it (field names from Buffer's Post type). */
 export interface BufferPost {
+  sentAt?: string | null
   id: string
   /** draft | needs_approval | scheduled | sending | sent | error */
   status: string
@@ -122,7 +128,7 @@ export interface BufferPost {
 export async function readPost(f: Fetch, id: string) {
   const d = await gql<{ post: BufferPost }>(
     f,
-    'query Post($input: PostInput!) { post(input: $input) { id status externalLink error { message } metrics { type name value unit } metricsUpdatedAt } }',
+    'query Post($input: PostInput!) { post(input: $input) { id status sentAt externalLink error { message } metrics { type name value unit } metricsUpdatedAt } }',
     { input: { id } },
   )
   return d.post
@@ -137,7 +143,7 @@ const METRICS_EVERY = 12 * HOUR
 /** Whether this version needs a Buffer read: scheduled and due, or sent and missing its link or due a metrics read. */
 export function needsRead(t: PublishTarget, now: number) {
   if (!t.bufferPostId) return false
-  const age = now - Date.parse(t.scheduledAt)
+  const age = now - Date.parse(t.sentAt || t.scheduledAt)
   if (t.status === 'scheduled') return age >= 0
   if (t.status !== 'sent' || age > METRICS_UNTIL) return false
   if (!t.liveUrl) return true
@@ -149,14 +155,17 @@ export function readChanges(t: PublishTarget, p: BufferPost, now: number): Parti
   if (t.status === 'scheduled' && p.status === 'error') return { status: 'failed', error: `Buffer could not publish it: ${p.error?.message?.trim() || 'Buffer gave no reason.'}` }
   if (p.status !== 'sent') return null
   const changes: Partial<PublishTarget> = t.status === 'scheduled' ? { status: 'sent', error: '' } : {}
+  if (!t.sentAt && p.sentAt && Date.parse(p.sentAt) <= now) changes.sentAt = p.sentAt
   const link = p.externalLink?.trim() ?? ''
   if (!t.liveUrl && /^https:\/\/\S+$/.test(link)) changes.liveUrl = link
-  if (now - Date.parse(t.scheduledAt) >= METRICS_FROM) {
+  if (now - Date.parse(changes.sentAt || t.sentAt || t.scheduledAt) >= METRICS_FROM) {
     // Only what Buffer reported, as Buffer reported it. A metric it did not report stays absent, never 0.
     const values = (p.metrics ?? [])
       .filter((m) => typeof m?.type === 'string' && typeof m.value === 'number' && Number.isFinite(m.value) && m.value >= 0 && (TARGET_METRIC_UNITS as readonly string[]).includes(m.unit))
       .map(({ type, name, value, unit }) => ({ type, name: name || type, value, unit }))
     changes.metrics = { source: 'buffer', measuredAt: p.metricsUpdatedAt ?? '', readAt: new Date(now).toISOString(), values }
+    const history = checkpointsFor({ ...t, ...changes })
+    if (history) changes.checkpoints = history
   }
   return Object.keys(changes).length ? changes : null
 }
@@ -321,12 +330,17 @@ export async function sync(f: Fetch = fetch as unknown as Fetch, now = Date.now(
     const check = await api(f, `/api/content/${encodeURIComponent(c.id)}`)
     const fresh = check.ok ? await json(check) as unknown as ContentItem : null
     const current = fresh?.targets?.find(v => v.platform === t.platform)
-    if (!fresh || fresh.demo || fresh.approval !== 'approved' || fresh.status === 'killed' || fresh.mediaUrl !== c.mediaUrl ||
+    if (!fresh || fresh.demo || !fresh.hookKind || fresh.hookKind !== c.hookKind || current?.hookKind !== t.hookKind || fresh.approval !== 'approved' || fresh.status === 'killed' || fresh.mediaUrl !== c.mediaUrl ||
         current?.status !== 'approved' || current.bufferPostId || current.caption !== t.caption || current.scheduledAt !== t.scheduledAt) {
       out.problems.push(`${label}: could not confirm the approved version; skipped.`)
       continue
     }
     const r = await createPost(f, postInput(t, c.mediaUrl ?? '', channel.id))
+    if (r.id && r.message) {
+      note(await record(f, c.id, t.platform, 'approved', { status: 'failed', bufferPostId: r.id, error: r.message }))
+      out.failed.push(label)
+      continue
+    }
     if (!r.id) {
       await fail(`Buffer did not schedule it: ${r.message}`)
       continue

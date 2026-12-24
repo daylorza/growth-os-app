@@ -1,7 +1,7 @@
 /**
  * Personal data for this browser session. Nothing private is bundled: the server reads it at request time
  * (local mode: the gitignored `private/` folder, see workspace.server.ts; endpoint mode: the Growth OS API)
- * and hands it to the client through props. A fresh clone has none and shows the fictional sample creator.
+ * and hands it to the client through props. A fresh clone has none and starts empty.
  */
 import type { TikTokSnapshot } from './tiktok'
 import type { AppState } from './types'

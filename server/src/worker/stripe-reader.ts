@@ -8,6 +8,19 @@ interface Checkout {
   discounts?: { promotion_code?: { code: string } | null }[] | null
 }
 
+export async function verifyCheckout(id: string, code: string) {
+  const key = process.env.STRIPE_READ_KEY?.trim()
+  if (!key) throw new Error('Stripe not configured')
+  const response = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(id)}?expand[]=discounts.promotion_code`, {
+    method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: { authorization: `Bearer ${key}`, 'Stripe-Version': '2025-01-27.acacia' },
+  })
+  if (response.status === 404) return false
+  if (!response.ok) throw new Error('Checkout unavailable')
+  const session = await response.json() as Checkout
+  return paidCheckout(session, [code])?.checkoutId === id
+}
+
 export function paidCheckout(session: Checkout, codes: string[]) {
   if (!session.livemode || session.status !== 'complete' || session.payment_status !== 'paid') return
   const couponCode = session.discounts?.[0]?.promotion_code?.code?.toUpperCase()

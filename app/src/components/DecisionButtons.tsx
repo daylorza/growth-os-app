@@ -13,7 +13,7 @@ type Decision = 'approve' | 'request_changes' | 'kill'
  * The creator's call on one content item. The endpoint writes the creator handoff and wakes the agents.
  * A decision already made is greyed out, so a second click cannot repeat it.
  */
-export function DecisionButtons({ id, state: initial }: { id: string; state: State }) {
+export function DecisionButtons({ id, state: initial, canApprove = true }: { canApprove?: boolean; id: string; state: State }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -46,7 +46,7 @@ export function DecisionButtons({ id, state: initial }: { id: string; state: Sta
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" variant="primary" disabled={busy || state === 'approved' || state === 'killed'} onClick={() => decide('approve')}>
+      <Button size="sm" variant="primary" disabled={!canApprove || busy || state === 'approved' || state === 'killed'} onClick={() => decide('approve')}>
         {state === 'approved' ? 'Approved' : 'Approve'}
       </Button>
       <Button size="sm" disabled={busy || state === 'killed'} onClick={() => setEditingNote(true)}>

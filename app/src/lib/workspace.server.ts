@@ -11,12 +11,12 @@ export type Initial = (
   | { mode: 'local'; private: PrivateData }
   | { mode: 'endpoint'; state: EndpointState }
   | { mode: 'offline'; error: string }
-) & { today: string }
+) & { today: string; clientId?: string }
 
 /** Base URL of the NestJS API, server-side only. Unset means local mode (no endpoint, data in this browser). */
 export const apiBase = () => process.env.GROWTH_OS_API?.trim().replace(/\/$/, '') || ''
 
-const privateDir = () => process.env.GROWTH_OS_PRIVATE_DIR?.trim() || join(process.cwd(), '..', 'private')
+const privateDir = () => process.env.GROWTH_OS_PRIVATE_DIR?.trim() || join(process.cwd(), '..', 'private', process.env.GROWTH_OS_CLIENT_ID?.trim() || '')
 
 const readJson = (f: string) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined)
 
@@ -42,10 +42,12 @@ export async function apiGet<T>(path: string): Promise<T> {
 
 export async function loadInitial(): Promise<Initial> {
   const day = today()
-  if (!apiBase()) return { mode: 'local', private: readPrivate(), today: day }
+  const clientId = process.env.GROWTH_OS_CLIENT_ID?.trim()
+  if (clientId && !/^[a-z][a-z0-9_]{0,30}$/.test(clientId)) throw new Error('Invalid client ID.')
+  if (!apiBase()) return { mode: 'local', private: readPrivate(), today: day, clientId }
   try {
-    return { mode: 'endpoint', state: await apiGet<EndpointState>('/api/state'), today: day }
+    return { mode: 'endpoint', state: await apiGet<EndpointState>('/api/state'), today: day, clientId }
   } catch (e) {
-    return { mode: 'offline', error: e instanceof Error ? e.message : String(e), today: day }
+    return { mode: 'offline', error: e instanceof Error ? e.message : String(e), today: day, clientId }
   }
 }

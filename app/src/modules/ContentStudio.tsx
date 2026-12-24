@@ -4,7 +4,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Badge, Button, Card, CardTitle, ConfirmButton, CopyButton, Drawer, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
-import { addDays, parseDate, shortDate, today, weekRange } from '../lib/dates'
+import { addDays, toLocalInput, parseDate, shortDate, today, weekRange } from '../lib/dates'
 import { CONTENT_STATUS, MODES, PILLARS, PLATFORM } from '../lib/labels'
 import { useProfile } from '../lib/profile'
 import { nextId, publishLogError } from '../lib/rules'
@@ -50,10 +50,16 @@ function briefMarkdown(c: ContentItem, p: Profile) {
     .join('\n')
 }
 
+function statusLabel(c: ContentItem) {
+  if (c.status !== 'scheduled') return CONTENT_STATUS[c.status]
+  if (c.targets?.some(t => t.status === 'scheduled' && t.bufferPostId)) return CONTENT_STATUS.scheduled
+  return c.targets?.some(t => t.status === 'sent') ? 'Partially published' : 'UNKNOWN'
+}
+
 export default function ContentStudio() {
   const s = useAppState()
   const p = useProfile()
-  const [view, setView] = useState<'calendar' | 'list'>('calendar')
+  const [view, setView] = useState<'calendar' | 'list'>(s.content.length ? 'calendar' : 'list')
   const [openId, setOpenId] = useState<string | null>(null)
   const open = s.content.find((c) => c.id === openId) ?? null
 
@@ -64,9 +70,9 @@ export default function ContentStudio() {
   }
 
   const t = useToday()
-  const start = s.settings.campaignStart
+  const start = addDays(s.settings.campaignStart, 29) < t ? t : s.settings.campaignStart
   const gridStart = weekRange(start).start
-  const days = Array.from({ length: 35 }, (_, i) => addDays(gridStart, i))
+  const days = Array.from({ length: addDays(gridStart, 34) < addDays(start, 29) ? 42 : 35 }, (_, i) => addDays(gridStart, i))
   const campaignEnd = addDays(start, 29)
   const batch = s.content.filter((c) => c.platform === 'tiktok' && c.approval === 'approved' && c.status !== 'published')
 
@@ -90,11 +96,12 @@ export default function ContentStudio() {
           </>
         }
       >
-        {p.agents.creative.name} drafts, {p.creatorName} approves. Buffer schedules each version at its approved time.
+        Drafts by {p.agents.creative.name}. Approval by {p.creatorName}. Buffer schedules each version at its approved time.
       </PageHeader>
 
       {view === 'calendar' ? (
         <Card className="p-3 sm:p-5">
+          <p className="mb-3 text-sm">Calendar / {start} to {campaignEnd}. Plan dates are not scheduled posts.</p>
           <p className="mb-2 text-xs text-muted md:hidden">Scroll sideways to see the full week.</p>
           <div className="overflow-x-auto" role="region" aria-label="Content calendar, scroll horizontally to see the full week" tabIndex={0}>
             <div className="min-w-[42rem]">
@@ -106,7 +113,12 @@ export default function ContentStudio() {
               <div className="grid grid-cols-7 gap-1">
                 {days.map((d) => {
                   const inCampaign = d >= start && d <= campaignEnd
-                  const items = s.content.filter((c) => c.plannedDate === d)
+                  const items = s.content.flatMap(c => {
+                    const booked = (c.targets ?? []).filter(v => ['approved', 'scheduled', 'sent'].includes(v.status) && toLocalInput(v.scheduledAt))
+                    if (!booked.length) return c.plannedDate === d ? [{ ...c, time: 'Plan' }] : []
+                    return booked.filter(v => toLocalInput(v.scheduledAt).startsWith(d))
+                      .map(v => ({ ...c, platform: v.platform, time: toLocalInput(v.scheduledAt).slice(11) }))
+                  }).sort((a,b) => a.time.localeCompare(b.time))
                   return (
                     <div
                       key={d}
@@ -128,7 +140,7 @@ export default function ContentStudio() {
                       </div>
                       {items.map((c) => (
                         <button
-                          key={c.id}
+                          key={`${c.id}-${c.platform}`}
                           onClick={() => setOpenId(c.id)}
                           className={cx(
                             'truncate rounded px-1.5 py-1 text-left text-xs leading-tight',
@@ -136,7 +148,7 @@ export default function ContentStudio() {
                           )}
                           title={`${c.id} · ${c.title}`}
                         >
-                          <span className="font-mono opacity-70">{PLATFORM[c.platform]}</span> {c.title || 'Untitled'}
+                          <span className="font-mono opacity-70">{c.time} {PLATFORM[c.platform]}</span> {c.title || 'Untitled'}
                         </button>
                       ))}
                     </div>
@@ -149,7 +161,7 @@ export default function ContentStudio() {
       ) : (
         <Card>
           {s.content.length === 0 ? (
-            <Empty title="No briefs yet">Start with a {p.projectName || 'project'} demo, an agent lesson and a founder story.</Empty>
+            <Empty title="No briefs yet" />
           ) : (
             <ul className="divide-y divide-ink-700">
               {[...s.content]
@@ -162,7 +174,7 @@ export default function ContentStudio() {
                       <span className="w-12 text-xs">{PLATFORM[c.platform]}</span>
                       <span className="min-w-0 flex-1 truncate text-sm">{c.title || 'Untitled'}</span>
                       <span className="text-xs text-muted">{PILLARS[c.pillar].label}</span>
-                      <Badge tone={statusTone[c.status]}>{CONTENT_STATUS[c.status]}</Badge>
+                      <Badge tone={statusTone[c.status]}>{statusLabel(c)}</Badge>
                     </button>
                   </li>
                 ))}
@@ -171,11 +183,8 @@ export default function ContentStudio() {
         </Card>
       )}
 
-      <Card className="mt-4">
+      {batch.length > 0 && <Card className="mt-4">
         <CardTitle>Film in one batch</CardTitle>
-        {batch.length === 0 ? (
-          <p className="text-sm text-muted">Approved TikToks waiting to be recorded show up here.</p>
-        ) : (
           <ul className="flex flex-col gap-2 text-sm">
             {batch.map((c) => (
               <li key={c.id} className="flex items-center gap-3">
@@ -185,8 +194,7 @@ export default function ContentStudio() {
               </li>
             ))}
           </ul>
-        )}
-      </Card>
+      </Card>}
 
       {open && <Editor key={open.id} item={open} onClose={() => setOpenId(null)} />}
     </>
@@ -202,7 +210,7 @@ export function Editor({ item: c, onClose }: { item: ContentItem; onClose: () =>
   const s = useAppState()
   const p = useProfile()
   const who = p.creatorName
-  const locked = c.targets?.some(t => ['approved', 'scheduled', 'sent'].includes(t.status))
+  const locked = c.status === 'published' || c.targets?.some(t => ['approved', 'scheduled', 'sent'].includes(t.status))
   const [publishDate, setPublishDate] = useState(c.publishedAt || today())
   // The live URL stays a local draft until a log succeeds, so a blocked attempt saves nothing.
   const [urlDraft, setUrlDraft] = useState(c.url)
@@ -242,7 +250,7 @@ export function Editor({ item: c, onClose }: { item: ContentItem; onClose: () =>
       title={
         <span className="flex items-center gap-3">
           <Mono>{c.id}</Mono>
-          <Badge tone={statusTone[c.status]}>{CONTENT_STATUS[c.status]}</Badge>
+          <Badge tone={statusTone[c.status]}>{statusLabel(c)}</Badge>
           <Badge tone={c.approval === 'approved' ? 'ok' : c.approval === 'changes_requested' ? 'warn' : 'neutral'}>
             {c.approval === 'approved' ? `Approved by ${who}` : c.approval === 'changes_requested' ? 'Changes requested' : 'Awaiting approval'}
           </Badge>
@@ -253,7 +261,7 @@ export function Editor({ item: c, onClose }: { item: ContentItem; onClose: () =>
           {c.status !== 'published' && c.approval !== 'approved' && (
             <>
               <Button onClick={() => set({ status: 'needs_review' })}>Send to {who} for review</Button>
-              <Button variant="primary" onClick={() => set({ approval: 'approved', status: 'approved' })}>Approve ({who})</Button>
+              <Button disabled={!c.hookKind} variant="primary" onClick={() => set({ approval: 'approved', status: 'approved' })}>Approve ({who})</Button>
               <Button variant="ghost" onClick={() => set({ approval: 'changes_requested', status: 'draft' })}>Request changes</Button>
             </>
           )}
@@ -303,7 +311,7 @@ export function Editor({ item: c, onClose }: { item: ContentItem; onClose: () =>
           {text('hookCuriosity', 'Curiosity', 1)}
           {text('hookOpinion', 'Considered opinion', 1)}
           {text('hookOutcome', 'Outcome / demo', 1)}
-          <Field label="Hook used in this video">{id => <Select id={id} options={{ '': 'Not selected', ...HOOKS }} value={c.hookKind ?? ''} onChange={kind => set({ hookKind: kind || undefined })} />}</Field>
+          <Field label="Hook used in this video" hint="Required for approval">{id => <Select id={id} options={{ '': 'Not selected', ...HOOKS }} value={c.hookKind ?? ''} onChange={kind => set({ hookKind: kind || undefined })} />}</Field>
         </fieldset>
         {text('talkingPoints', c.mode === 'spontaneous' ? 'Talking points (leave room to improvise)' : 'Script', 5)}
         {text('visuals', 'Visual and shot suggestions')}
@@ -339,7 +347,7 @@ export function Editor({ item: c, onClose }: { item: ContentItem; onClose: () =>
           <div className="flex gap-2">
             {c.status !== 'published' ? (
               <>
-                <Button variant="primary" onClick={logPublished} aria-describedby={publishBlock ? `${c.id}-publish-block` : undefined}>Log as published</Button>
+                <Button disabled={c.approval === 'approved' && !c.hookKind} variant="primary" onClick={logPublished} aria-describedby={publishBlock ? `${c.id}-publish-block` : undefined}>Log as published</Button>
                 {c.approval === 'approved' && <Button variant="ghost" onClick={() => set({ status: 'failed' })}>Mark failed</Button>}
               </>
             ) : (

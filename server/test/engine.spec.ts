@@ -4,11 +4,40 @@ import { as, basic, bearer, makeApp } from './helpers'
 import { discoveryDrafts } from '../src/worker/threads-connector'
 import { communityItems } from '../src/worker/buffer-connector'
 import { paidCheckout, pullCheckouts } from '../src/worker/stripe-reader'
+import { integrationStatus } from '../src/state/state.module'
+import { loadConfig } from '../src/config'
 
 let app: INestApplication
+it('isolates a configured client database and reports connector configuration without credentials', () => {
+  const env = { GROWTH_OS_USER: 'test', GROWTH_OS_PASS: 'x'.repeat(24) }
+  expect(loadConfig(env).mongoDb).toBe('growth_os')
+  expect(loadConfig({ ...env, GROWTH_OS_CLIENT_ID: 'client_a' }).mongoDb).toBe('growth_os_client_a')
+  expect(() => loadConfig({ ...env, GROWTH_OS_CLIENT_ID: '../shared' })).toThrow()
+  expect(integrationStatus(env)).toEqual({ community: 'Off', discovery: 'Off' })
+  const enabled = { ...env, THREADS_DISCOVERY: '1', BUFFER_COMMUNITY_CHANNELS: 'channel' }
+  expect(integrationStatus(enabled, () => false)).toEqual({ community: 'Waiting on host setup', discovery: 'Waiting on host setup' })
+  expect(integrationStatus({ ...enabled, GROWTH_OS_CREATOR_KEY: 'test', BUFFER_API_KEY: 'test' }, () => true)).toEqual({ community: 'On', discovery: 'On' })
+})
+it('requires an explicit format before approval and locks the published tag', async () => {
+  const owner = as(app, basic)
+  const id = (await owner.post('/api/content', { title: 'A question?' })).body.id
+  const path = `/api/content/${id}`
+  expect((await owner.post(`/api/content-items/${id}/decision`, { decision: 'approve' })).status).toBe(400)
+  expect((await owner.patch(path, { approval: 'approved' })).status).toBe(400)
+  expect((await owner.patch(path, { approval: 'approved', status: 'published', url: 'https://example.org/1', hookKind: 'other' })).status).toBe(200)
+  expect((await owner.patch(path, { hookKind: 'curiosity' })).status).toBe(400)
+})
+
+it('rejects links even when a discovery draft is edited after intake', async () => {
+  const owner = as(app, basic)
+  const post = await owner.post('/api/engagement-queue', { platform: 'threads', channel: 'comment', draftReply: 'How did it go?' })
+  expect((await owner.patch(`/api/engagement-queue/${post.body.id}`, { draftReply: 'Try example.org/guide' })).status).toBe(400)
+  const delayed = await owner.post('/api/engagement-queue', { platform: 'threads', channel: 'comment', reviewAfter: new Date().toISOString(), draftReply: 'Where did you get stuck?' })
+  expect((await owner.patch(`/api/engagement-queue/${delayed.body.id}`, { channel: 'dm', draftReply: 'https://example.org/guide' })).status).toBe(400)
+})
 beforeAll(async () => { app = await makeApp() })
 afterAll(() => app.close())
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
 it('reads Stripe pages without customer data or payment writes, importing each new session once', async () => {
   vi.stubEnv('STRIPE_READ_KEY', 'test-reader')
@@ -42,9 +71,10 @@ it('skips stale, own and known targets, then stages contextual drafts in pairs',
     id: String(i), username, text: 'I need a job', permalink: `https://example.org/post/${i}`,
     timestamp: new Date(i === 6 ? now - 90000000 : now).toISOString(),
   }))
-  const drafts = discoveryDrafts(posts, [{ platform: 'threads', author: 'Someone @KNOWN' }], 'me', [{ name: 'Job guide', url: 'https://example.org/guide', description: 'job' }], now)
+  const drafts = discoveryDrafts(posts, [{ platform: 'threads', author: 'Someone @KNOWN' }], 'me', now)
   expect(drafts.map(d => d.author)).toEqual(['@first', '@second', '@third'])
-  expect(drafts[0].draftReply).toContain('Job guide')
+  expect(drafts[0].draftReply).toContain('interviews')
+  for (const draft of drafts) expect(draft.draftReply).not.toMatch(/https?:|www\.|guide|resource/i)
   expect(Date.parse(drafts[2].reviewAfter)).toBe(now + 1800000)
 })
 
@@ -88,6 +118,7 @@ it('limits campaign receipts to a creator-sourced comment, the exact scoped DM a
   const forged = await agent.post(queue, { ...input, author: '@other' })
   expect(forged.body.campaignId).toBeUndefined()
   const item = await owner.post(queue, input)
+  for (const author of ['ALEX', '@a.lex', 'a_LEX']) expect((await owner.post(queue, { ...input, author })).body.campaignId).toBeUndefined()
   expect(item.body).toMatchObject({ campaignId: campaign.body.id, channel: 'dm', status: 'drafted', draftReply: `Hi alex, ${url}` })
   const receipt = { status: 'sent_by_agent', deliveryProof: 'external-thread-42' }
   const target = `${queue}/${item.body.id}`
@@ -127,6 +158,19 @@ it('keeps one lead per paid checkout, bound to a single video and creator-owned 
   expect((await analyst.post('/api/leads', redemption)).status).toBe(403)
   expect((await creator.post('/api/leads', { ...redemption, couponCode: 'MISSING' })).status).toBe(400)
   expect((await creator.post('/api/leads', { ...redemption, contentItemId: 'C-999' })).status).toBe(400)
+  vi.stubEnv('STRIPE_READ_KEY', '')
+  expect((await creator.post('/api/leads', redemption)).status).toBe(503)
+  vi.stubEnv('STRIPE_READ_KEY', 'test-reader')
+  const session = { id: redemption.checkoutId, livemode: true, status: 'complete', payment_status: 'paid', discounts: [{ promotion_code: { code: couponCode } }] }
+  for (const bad of [{ id: 'cs_live_other' }, { payment_status: 'unpaid' }, { livemode: false }, { discounts: [] }]) {
+    vi.stubGlobal('fetch', async () => Response.json({ ...session, ...bad }))
+    expect((await creator.post('/api/leads', redemption)).status).toBe(400)
+  }
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    expect(url).toContain('/checkout/sessions/cs_live_example?')
+    expect(init.method).toBe('GET')
+    return Response.json(session)
+  })
   const lead = await creator.post('/api/leads', redemption)
   expect(lead.body).toMatchObject({ ...redemption, contentItemId: video.body.id, status: 'new' })
   expect((await creator.post('/api/leads', redemption)).status).toBe(409)
@@ -135,7 +179,7 @@ it('keeps one lead per paid checkout, bound to a single video and creator-owned 
 })
 
 it('requests the 7 day read only once', async () => {
-  const video = await as(app, basic).post('/api/content', { approval: 'approved', status: 'published', url: 'https://example.org/v', publishedAt: new Date(Date.now() - 169 * 3600000).toISOString() })
+  const video = await as(app, basic).post('/api/content', { hookKind: 'other', approval: 'approved', status: 'published', url: 'https://example.org/v', publishedAt: new Date(Date.now() - 169 * 3600000).toISOString() })
   const run = () => as(app, bearer('worker')).post('/api/dispatch/measure-requests', {})
   expect((await run()).body.sent).toContain(`H-MEASURE-${video.body.id}-168h`)
   expect((await run()).body.sent).toEqual([])

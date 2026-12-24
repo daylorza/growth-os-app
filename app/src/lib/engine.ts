@@ -1,10 +1,11 @@
 import { addDays } from './dates'
 import { PLATFORM } from './labels'
+import { engagementPct } from './tiktok'
 import { blankContent } from './seed'
 import type { ContentItem, Platform, PublishTarget, TargetMetrics } from './types'
 
-export const HOOKS = { curiosity: 'Curiosity', opinion: 'Opinion', outcome: 'Outcome' }
-export const hookText = (c: ContentItem) => c.hookKind && ({ curiosity: c.hookCuriosity, opinion: c.hookOpinion, outcome: c.hookOutcome })[c.hookKind]
+export const HOOKS = { curiosity: 'Curiosity', opinion: 'Opinion', outcome: 'Outcome', other: 'Other' }
+export const hookText = (c: ContentItem) => c.hookKind && ({ curiosity: c.hookCuriosity, opinion: c.hookOpinion, outcome: c.hookOutcome, other: c.caption || c.title })[c.hookKind]
 export const version = (platform: Platform, caption: string): PublishTarget =>
   ({ platform, caption, scheduledAt: '', status: 'draft', liveUrl: '', error: '', bufferPostId: '' })
 
@@ -15,65 +16,78 @@ export function workingDraft(c: ContentItem, audience: string): ContentItem {
     ...c, status: 'draft', approval: 'pending', mode: 'educational',
     objective: c.objective || `Show how to put "${title}" into practice with a concrete example.`,
     audience: c.audience || audience,
-    hookKind: c.hookKind ?? 'curiosity',
+    claimSource: c.claimSource || 'No measurements cited. This is an untested idea.',
     hookCuriosity: c.hookCuriosity || `${title}: what changes when you try it for real?`,
     hookOpinion: c.hookOpinion || `${title}: the process matters more than the tools.`,
     hookOutcome: c.hookOutcome || `${title}. Let me show you the result first.`,
     cta: c.cta || 'What would you try differently?',
   }
-  const hook = hookText(item)
+  const hook = hookText(item) || item.hookCuriosity
   item.talkingPoints ||= `${hook}\nStart with the problem: ${title}.\nWalk through one example, then show the result and its limits.\n${item.cta}`
   if (!item.targets?.some(t => t.platform === c.platform))
     item.targets = [...(item.targets ?? []), version(c.platform, c.caption || `${hook}\n\n${item.cta}`)]
   return item
 }
 
-type Window = '24h' | '72h' | '168h' | 'latest'
-const read = (m: TargetMetrics | undefined, key: string, unit = 'count') =>
-  m?.values.find(v => v.type.toLowerCase() === key.toLowerCase() && v.unit === unit)?.value
+export type Window = '24h' | '72h' | '168h'
+type Kind = keyof typeof HOOKS
+export const formatKinds = Object.keys(HOOKS) as Kind[]
 
-export function rankedHooks(items: ContentItem[], platform: Platform, window: Window = 'latest') {
-  return items.flatMap(c => {
-    const hook = hookText(c)
-    if (!hook || !c.hookKind) return []
-    const t = c.targets?.find(t => t.platform === platform && t.status === 'sent')
-    if (!t && (c.targets?.length || c.status !== 'published' || c.platform !== platform)) return []
-    const m = window === 'latest' ? t?.metrics : t?.checkpoints?.[window]
-    if (window !== 'latest' && !m) return []
-    const impressions = read(m, 'impressions')
-    const views = t ? read(m, 'views') ?? impressions : c.metrics.views
-    const hours = t && m ? (Date.parse(m.measuredAt) - Date.parse(t.scheduledAt)) / 3600000 : c.metrics.ageHours
-    const reactions = read(m, 'reactions') ?? read(m, 'likes')
-    const comments = read(m, 'comments')
-    const shares = read(m, 'shares')
-    const rate = read(m, 'engagementRate', 'percentage') ??
-      (views && reactions != null && comments != null && shares != null ? (reactions + comments + shares) * 100 / views : undefined)
-    const score = rate == null ? undefined : rate * 10
-    const velocity = views != null && hours && hours > 0 ? views / hours : undefined
-    return [{ c, hook, kind: c.hookKind, platform, date: (t?.scheduledAt || c.publishedAt).slice(0, 10), views, impressions, score, rate, velocity, window }]
-  }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
+export function rawMetrics(m: TargetMetrics) {
+  // Buffer may return 0 for unsupported metrics. Do not infer a measured zero.
+  const count = (key: string) => m.values.find(v => v.type === key && v.unit === 'count' && v.value > 0 && Number.isFinite(v.value))?.value
+  const views = count('views')
+  const impressions = count('impressions')
+  const likes = count('likes') ?? count('reactions')
+  const comments = count('comments')
+  const shares = count('shares')
+  const rate = engagementPct(likes, comments, shares, views)
+  return { views, impressions, likes, comments, shares, rate }
 }
 
-export type Result = ReturnType<typeof rankedHooks>[number]
+export function compareHooks(items: ContentItem[], platform: Platform, window: Window, today?: string) {
+  const metric = platform === 'x' ? 'impressions' : 'views'
+  const seen = new Set<string>()
+  const posts = items.flatMap(c => {
+    const target = c.targets?.find(t => t.platform === platform && t.status === 'sent')
+    const kind = target?.hookKind ?? c.hookKind
+    const m = target?.checkpoints?.[window]
+    if (c.demo || !target?.bufferPostId || !target.sentAt || !kind || !m || m.source !== 'buffer') return []
+    const age = (Date.parse(m.measuredAt) - Date.parse(target.sentAt)) / 3600000
+    const hours = parseInt(window, 10)
+    if (!(age >= hours && age < hours + 24 && Date.parse(m.measuredAt) <= Date.parse(m.readAt))) return []
+    const date = new Date(m.measuredAt).toISOString().slice(0, 10)
+    if (today && (date < addDays(today, -7) || date >= today)) return []
+    const value = rawMetrics(m)[metric]
+    if (value == null || seen.has(target.bufferPostId)) return []
+    seen.add(target.bufferPostId)
+    return [{ c, kind, date, value, cite: `${c.id} (${target.bufferPostId}, ${m.measuredAt}, ${value} ${metric})` }]
+  })
+  const formats = formatKinds.map(kind => {
+    const rows = posts.filter(p => p.kind === kind)
+    const mean = rows.length ? rows.reduce((n, p) => n + p.value, 0) / rows.length : null
+    return { kind, rows, mean, needed: Math.max(0, 3 - rows.length) }
+  })
+  const eligible = formats.filter(f => !f.needed).sort((a,b) => b.mean! - a.mean!)
+  const winner = eligible.length >= 2 && eligible[0].mean! > eligible[1].mean! ? eligible[0] : undefined
+  const verdict = winner ? `${HOOKS[winner.kind]} leads on mean ${metric} among qualifying formats`
+    : eligible.length >= 2 ? `Tie on mean ${metric}` : 'No winner yet'
+  const gaps = formats.filter(f => f.needed).map(f => `${HOOKS[f.kind]} needs ${f.needed} more`).join('; ')
+  const summary = [
+    `${PLATFORM[platform]} / Buffer metrics / ${window}: ${posts.length ? verdict : 'No measured posts.'}`,
+    ...formats.filter(f => f.rows.length).map(f => `${HOOKS[f.kind]}: ${f.mean!.toFixed(1)} mean ${metric}. ${f.rows.map(r => r.cite).join('; ')}`),
+    gaps && `Measured posts: ${gaps}.`,
+  ].filter(Boolean).join('\n')
+  return { platform, window, posts, formats, winner, metric, verdict, gaps, summary }
+}
 
-export function nextBrief(row: Result, id: string, date: string) {
-  const { c, hook, kind, platform, score, window } = row
-  const result = `${c.id} / ${PLATFORM[platform]} / ${window}: ${hook} (${score?.toFixed(1) ?? 'UNKNOWN'} engagement points per 1,000)`
+export function nextBrief(result: ReturnType<typeof compareHooks>, id: string, date: string) {
+  const { winner, platform, summary } = result
+  const example = winner?.rows[0].c
   return workingDraft({
-    ...blankContent(id, date), title: `${c.title} - a second example`, platform, hookKind: kind, audience: c.audience,
-    objective: `Test the ${kind} opening again with a different example. Compare engagement at the same age.`,
-    claimSource: result, pillar: c.pillar, cta: c.cta, demo: c.demo,
+    ...blankContent(id, date), platform, hookKind: winner?.kind,
+    title: example ? `${example.title} - another example` : `Test an opening on ${PLATFORM[platform]}`,
+    objective: winner ? `Test another ${winner.kind} opening. Compare at the same age.` : 'Collect comparable measurements. No winning format established.',
+    claimSource: summary, audience: example?.audience || 'UNKNOWN',
   }, 'UNKNOWN')
-}
-
-export function weeklyLearning(items: ContentItem[], platform: Platform, today: string) {
-  const rows = rankedHooks(items, platform, '24h').filter(r => r.date >= addDays(today, -7) && r.date < today && r.score != null)
-  const formats = Object.keys(HOOKS).flatMap(kind => {
-    const group = rows.filter(r => r.kind === kind)
-    if (!group.length) return []
-    return [{ best: group[0], mean: group.reduce((n, r) => n + r.score!, 0) / group.length, count: group.length }]
-  }).sort((a, b) => b.mean - a.mean)
-  const winner = formats.length > 1 && formats[0].mean > formats[1].mean ? formats[0] : undefined
-  const weakest = rows.length > 1 && rows[0].score !== rows.at(-1)?.score ? rows.at(-1) : undefined
-  return { winner, weakest, formats }
 }

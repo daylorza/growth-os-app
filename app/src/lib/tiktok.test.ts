@@ -82,6 +82,11 @@ describe('merging exports', () => {
     expect(w.engagement).toBeCloseTo((140 / 1400) * 100)
     expect(viewWindow(overview(rows).daily, 14)!.viewsChangePct).toBeNull()
   })
+  it('leaves missing engagement components unknown but accepts a measured zero', () => {
+    const rows = overview('"October 1","100","1","10","5","0"').daily
+    expect(viewWindow(rows, 1)?.engagement).toBe(15)
+    expect(viewWindow([{ ...rows[0], shares: null }], 1)).toMatchObject({ shares: null, engagement: null })
+  })
 })
 
 describe('Growth OS follower snapshots', () => {

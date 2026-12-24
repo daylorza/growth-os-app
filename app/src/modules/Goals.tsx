@@ -61,11 +61,11 @@ export default function Goals() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardTitle>First {s.settings.tiktokGoal.toLocaleString('en-US')} TikTok followers</CardTitle>
-          <ProgressBar pct={prog?.pct ?? null} label="Progress to the follower goal" />
+          {prog && <ProgressBar pct={prog?.pct ?? null} label="Progress to the follower goal" />}
           <p className="mt-3 text-sm text-muted">
-            {prog ? `${tiktok!.count.toLocaleString('en-US')} now · ${prog.remaining.toLocaleString('en-US')} to go · ${tiktok!.verified ? 'verified' : 'unverified'}` : 'No baseline recorded yet.'}
+            {prog ? `${tiktok!.count.toLocaleString('en-US')} on ${tiktok!.date} · ${prog.remaining.toLocaleString('en-US')} to go · ${tiktok!.verified ? 'verified' : 'unverified'}` : 'No baseline recorded yet.'}
           </p>
-          <p className="mt-2 text-xs text-faint">An ambition, not a guaranteed result. Link eligibility depends on current TikTok rules; check account settings.</p>
+          <p className="mt-2 text-xs text-faint">Settings snapshot / {t}. {tiktok && `Follower snapshot / ${tiktok.source} / ${tiktok.date}`}</p>
         </Card>
         <Card>
           <CardTitle>What success looks like at day 30</CardTitle>
@@ -160,7 +160,7 @@ function TaskList({ tasks }: { tasks: Task[] }) {
         {groups.map(([label, list]) =>
           list.length === 0 ? null : (
             <section key={label}>
-              <h3 className={cx('mb-2 text-xs tracking-wide uppercase', label === 'Overdue' ? 'text-warn' : 'text-muted')}>{label} · {list.length}</h3>
+              <h3 className={cx('mb-2 text-xs tracking-wide uppercase', label === 'Overdue' ? 'text-warn' : 'text-muted')}>{label}</h3>
               <ul className="flex flex-col divide-y divide-ink-700">
                 {list.map((x) => (
                   <li key={x.id} className="flex flex-col gap-2 py-2.5">

@@ -42,6 +42,8 @@ export class KeywordsService extends CollectionService<KeywordRule> {
   }
   async update(ctx: WriteContext, id: string, changes: Partial<KeywordRule>) {
     this.own(ctx)
+    if (changes.autoSend && Object.keys(changes).some(k => k !== 'autoSend'))
+      throw new BadRequestException('Save the exact campaign before opting in separately.')
     if (changes.autoSend === undefined && Object.keys(changes).length) changes = { ...changes, autoSend: false }
     const rule = { ...await this.get(id), ...changes }
     if (rule.autoSend && !validPolicy(rule, await this.store.collection<Resource>('resources').get(rule.resourceId)))

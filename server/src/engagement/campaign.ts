@@ -3,14 +3,15 @@ import type { Engagement, KeywordRule, Resource } from '@growth-os/contracts'
 export function validPolicy(rule: KeywordRule, resource?: Resource | null) {
   const links = rule.replyTemplate?.match(/https?:\/\/\S+/gi) ?? []
   return rule.active && !rule.demo && /^[a-z0-9_-]+$/i.test(rule.keyword) && /^dm$/i.test(rule.deliveryMethod)
-    && !!rule.postUrls?.length && rule.postUrls.every(url => /^https:\/\/[^/?#]+\/[^?#\s]+/.test(url))
+    && !!rule.postUrls?.length && rule.postUrls.every(url => /^https:\/\/[^/?#\s@]+\/[^/?#\s]+\/[^?#\s*]+$/.test(url))
+    && !!rule.replyTemplate.replace(resource?.url || '', '').trim()
     && !!resource && !resource.demo && links.length === 1 && links[0] === resource.url
 }
 
 export const aliases = (author: string) => [
   ...Array.from(author.matchAll(/@([\w.]+)/g), m => m[1]),
   author.replace(/@[\w.]+/g, ''),
-].map(s => s.toLowerCase().replace(/[^\p{L}\p{N}_.]/gu, '')).filter(Boolean)
+].map(s => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean)
 
 export function sameContact(a: string, b: string) {
   const names = aliases(a)

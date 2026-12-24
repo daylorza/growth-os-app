@@ -300,10 +300,12 @@ const dayMs = 86_400_000
 const shift = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * dayMs).toISOString().slice(0, 10)
 export const daysBetweenISO = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / dayMs)
 
-const sum = (rows: DailyRow[], k: 'views' | 'profileViews' | 'likes' | 'comments' | 'shares') => rows.reduce((n, r) => n + (r[k] ?? 0), 0)
+const sum = (rows: DailyRow[], k: 'views' | 'profileViews' | 'likes' | 'comments' | 'shares') =>
+  rows.length && rows.every(r => r[k] != null) ? rows.reduce((n, r) => n + r[k]!, 0) : null
 
-/** Engagement = (likes + comments + shares) / views, as a percentage. */
-export const engagementPct = (likes: number, comments: number, shares: number, views: number) => (views > 0 ? ((likes + comments + shares) / views) * 100 : null)
+type Reading = number | null | undefined
+export const engagementPct = (likes: Reading, comments: Reading, shares: Reading, views: Reading) =>
+  likes != null && comments != null && shares != null && views && views > 0 ? ((likes + comments + shares) / views) * 100 : null
 
 export function viewWindow(daily: DailyRow[], days: number, end = daily.at(-1)?.date) {
   if (!end) return null
@@ -324,7 +326,7 @@ export function viewWindow(daily: DailyRow[], days: number, end = daily.at(-1)?.
     ...c,
     prev: p,
     // Only compare when both windows are fully covered by export data.
-    viewsChangePct: c.coveredDays === days && p.coveredDays === days && p.views > 0 ? ((c.views - p.views) / p.views) * 100 : null,
+    viewsChangePct: c.coveredDays === days && p.coveredDays === days && c.views != null && p.views != null && p.views > 0 ? ((c.views - p.views) / p.views) * 100 : null,
   }
 }
 

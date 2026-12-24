@@ -1,55 +1,72 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
-import { blankContent, createSampleSeed } from '../lib/seed'
-import { getState, resetAll } from '../lib/store'
+import { version } from '../lib/engine'
+import { blankContent, emptyWorkspace } from '../lib/seed'
+import { createSampleSeed } from '../lib/fixtures'
+import { getState, initStore, initialView, resetAll, upsert } from '../lib/store'
 import Overview from './Overview'
 
-afterEach(cleanup)
+const today = '2026-01-03'
+const local = { mode: 'local' as const, today, private: {} }
+afterEach(() => { cleanup(); localStorage.clear(); initStore(local) })
 
-it('keeps yesterday and the approval list scoped to the selected platform', () => {
-  const s = createSampleSeed()
-  resetAll(s)
-  render(<Overview />)
-  expect(screen.getByText(/Yesterday.*views/)).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'X' }))
-  expect(screen.getByText(/Yesterday.*UNKNOWN/)).toBeTruthy()
-  expect(screen.getByText('0 to review')).toBeTruthy()
-  expect(screen.getByText('Inbox / 0 pending')).toBeTruthy()
+it('starts empty for SSR, old sample storage, partial profiles and offline without a cache', () => {
+  localStorage.setItem('growth-os:v1', JSON.stringify(createSampleSeed()))
+  initStore(local)
+  for (const s of [getState(), initialView(local), initialView({ mode: 'offline', today, error: 'offline' }),
+    initialView({ ...local, private: { workspace: { content: createSampleSeed().content } } })]) {
+    expect(s.profile.sample).toBe(false)
+    expect(s.content).toEqual([])
+    expect(s.keywords).toEqual([])
+    expect(s.engagements).toEqual([])
+  }
+  render(<Overview/>)
+  expect(screen.getByText('Record your first snapshot')).toBeTruthy()
+  expect(screen.getByText('Queue is empty')).toBeTruthy()
+  expect(document.querySelector('table,figure,progress')).toBeNull()
+  expect(document.body.textContent).not.toMatch(/Nova|\d/)
 })
 
-it('carries measured evidence, not the source approval, to the next brief', () => {
-  resetAll(createSampleSeed())
-  render(<Overview />)
-  fireEvent.click(screen.getByRole('button', { name: 'Brief from C-010' }))
-  const next = getState().content.at(-1)!
-  expect(next.claimSource).toContain('C-010 / TikTok / 24h')
-  expect(next.targets?.[0]).toMatchObject({ status: 'draft', scheduledAt: '', bufferPostId: '', liveUrl: '' })
-  expect(next.approval).toBe('pending')
+it('isolates local client storage without copying the default workspace', () => {
+  initStore(local)
+  upsert('content', blankContent('original', today))
+  initStore({ ...local, clientId: 'client_a' })
+  expect(getState().content).toEqual([])
+  upsert('content', blankContent('client', today))
+  initStore(local)
+  expect(getState().content.map(c => c.id)).toEqual(['original'])
+  initStore({ ...local, clientId: 'client_a' })
+  expect(getState().content.map(c => c.id)).toEqual(['client'])
 })
 
-it('creates an editable platform draft in place without granting approval', () => {
-  resetAll(createSampleSeed())
-  render(<Overview />)
+it('shows only dated observations and confirmed Buffer jobs, never a queued label for approval alone', () => {
+  const item = blankContent('review', today)
+  const target = { ...version('threads', 'hello'), scheduledAt: '2027-01-01T01:45:00Z' }
+  resetAll({ ...emptyWorkspace(), snapshots: [
+    { id: 'a', platform: 'threads', date: today, count: 871, source: 'Studio', verified: true },
+    { id: 'b', platform: 'threads', date: '2026-01-04', count: 900, source: '', verified: false },
+  ], content: [{ ...item, approval: 'approved', title: 'One', targets: [
+    { ...target, status: 'approved' }, { ...target, platform: 'x', status: 'scheduled' },
+    { ...target, platform: 'tiktok', status: 'scheduled', bufferPostId: 'confirmed' },
+  ] }] })
+  render(<Overview/>)
+  expect(screen.getByText('871')).toBeTruthy()
+  expect(screen.getByText(/Snapshot \/ Studio \/ 2026-01-03 .*d old/)).toBeTruthy()
+  expect(screen.queryByText('900')).toBeNull()
+  expect(screen.getAllByText(/Buffer queued/)).toHaveLength(1)
+  expect(screen.getByText(/Approved, not queued/)).toBeTruthy()
+})
+
+it('opens a new brief but requires the creator to choose a format before approval', () => {
+  resetAll(emptyWorkspace())
+  render(<Overview/>)
   fireEvent.click(screen.getByRole('button', { name: 'New brief' }))
   const editor = within(screen.getByRole('dialog'))
-  fireEvent.change(editor.getByLabelText('Working title'), { target: { value: 'One small experiment' } })
+  fireEvent.change(editor.getByLabelText('Working title'), { target: { value: 'An experiment' } })
   fireEvent.click(editor.getByRole('button', { name: 'Build working draft' }))
-  expect(getState().content.at(-1)).toMatchObject({
-    approval: 'pending', status: 'draft', hookKind: 'curiosity', targets: [{ platform: 'tiktok', status: 'draft', caption: expect.stringContaining('One small experiment') }],
-  })
-})
-
-it('does not attribute the same cross-post to the wrong platform or infer missing data', () => {
-  const s = createSampleSeed()
-  const item = { ...blankContent('C-1', '2026-01-01'), title: 'Measured', hookKind: 'outcome' as const, hookOutcome: 'See the result' }
-  resetAll({ ...s, content: [{ ...item, targets: [{ platform: 'threads', status: 'sent', bufferPostId: 'post', error: '', caption: 'See the result', liveUrl: '', scheduledAt: '2026-01-01T00:00:00Z',
-    metrics: { source: 'buffer', measuredAt: '2026-01-02T00:00:00Z', readAt: '2026-01-02T01:00:00Z', values: [{ type: 'views', unit: 'count', name: 'Views', value: 111 }] } }] }] })
-  render(<Overview />)
-  fireEvent.click(screen.getByRole('button', { name: 'Threads' }))
-  const table = within(screen.getByRole('table', { name: /Top hooks/ }))
-  expect(table.getByText('See the result')).toBeTruthy()
-  expect(table.getAllByText('UNKNOWN').length).toBeGreaterThan(0)
-  fireEvent.click(screen.getByRole('button', { name: 'X' }))
-  expect(screen.queryByText('See the result')).toBeNull()
+  expect(editor.getByRole('button', { name: 'Approve (You)' })).toHaveProperty('disabled', true)
+  fireEvent.change(editor.getByLabelText('Hook used in this video'), { target: { value: 'other' } })
+  fireEvent.click(editor.getByRole('button', { name: 'Approve (You)' }))
+  expect(getState().content[0]).toMatchObject({ approval: 'approved', hookKind: 'other', targets: [{ status: 'draft', scheduledAt: '' }] })
 })
