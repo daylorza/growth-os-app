@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import './globals.css'
 
 export const metadata: Metadata = { title: 'Growth OS' }
-export const viewport: Viewport = { themeColor: '#07080b' }
+export const viewport: Viewport = { themeColor: '#d6bcb1' }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

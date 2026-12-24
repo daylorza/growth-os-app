@@ -44,14 +44,20 @@ export default function Settings() {
       <Notice tone="danger">Never enter passwords, two-factor codes or authentication codes anywhere in this dashboard.</Notice>
 
       <Card className="mt-4">
-        <CardTitle right={s.profile.sample && <Badge>Fictional sample</Badge>}>Workspace profile</CardTitle>
+        <CardTitle>Workspace profile</CardTitle>
         <ProfileFields value={s.profile} withHandles={false} onChange={(profile: Profile) => update((st) => ({ ...st, profile }))} />
       </Card>
 
+      <Card className="mt-4">
+        <CardTitle>Read-only ingestion</CardTitle>
+        <p>Buffer Community / {sync.mode === 'endpoint' ? s.integrations?.community ?? 'Waiting on host setup' : 'Waiting on host setup'}</p>
+        <p>Threads discovery / {sync.mode === 'endpoint' ? s.integrations?.discovery ?? 'Waiting on host setup' : 'Waiting on host setup'}</p>
+        <p className="mt-2 text-xs">Host configuration only. On does not confirm a successful pull.</p>
+      </Card>
       <ConnectorsCard />
 
       <Card className="mt-4">
-        <CardTitle right={<Badge tone={unknown ? 'warn' : 'ok'}>{unknown} UNKNOWN</Badge>}>Approved brief</CardTitle>
+        <CardTitle right={<Badge tone={unknown ? 'warn' : 'ok'}>{unknown ? 'Incomplete' : 'Filled in'}</Badge>}>Approved brief</CardTitle>
         <div className="flex flex-col gap-6">
           {groups.map((g) => (
             <fieldset key={g} className="grid gap-4 sm:grid-cols-2">

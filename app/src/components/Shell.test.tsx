@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createSampleSeed } from '../lib/seed'
+import { createSampleSeed } from '../lib/fixtures'
 import { resetAll } from '../lib/store'
 import Shell from './Shell'
 
@@ -28,5 +28,5 @@ it('offers a skip link to the main content before the navigation', () => {
   const skip = screen.getByRole('link', { name: 'Skip to content' })
   expect(skip.getAttribute('href')).toBe('#main-content')
   expect(document.getElementById('main-content')?.tagName).toBe('MAIN')
-  expect(skip.compareDocumentPosition(screen.getByRole('link', { name: /Overview/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(skip.compareDocumentPosition(screen.getByRole('link', { name: /Growth OS home/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })

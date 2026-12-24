@@ -2,20 +2,20 @@ import { createContext, useContext, useSyncExternalStore } from 'react'
 import { today } from './dates'
 import { privateWorkspace, setPrivateData, type PrivateData } from './private'
 import { diff, fetchState, fromEndpoint, send, type EndpointState } from './remote'
-import { createBlankSeed, createSeed, migrateState, type Migrations } from './seed'
+import { createBlankSeed, createSeed, migrateState, realWorkspace, type Migrations } from './seed'
 import type { AppState, CollectionKey } from './types'
 
-const KEY = 'growth-os:v1'
+let key = 'growth-os:v1'
 /** Offline copy of the endpoint's data. Never the source of truth: read-only when the endpoint is unreachable. */
-const CACHE_KEY = 'growth-os:v1:endpoint-cache'
+const cacheKey = () => `${key}:endpoint-cache`
 /** Storage keys used by older builds, listed in the private workspace's migrations. */
 const legacyKeys = () => (privateWorkspace() as { migrations?: Migrations } | undefined)?.migrations?.storageKeys ?? []
 
 /**
  * Where data lives:
- * - local: this browser's localStorage (no endpoint configured, e.g. the public demo or dev).
+ * - local: this browser's localStorage (no endpoint configured, e.g. local development).
  * - endpoint: the Growth OS API is the source of truth; edits are sent as REST calls.
- * - empty: the endpoint has no workspace yet (run the migration). Shows the sample, saves nothing.
+ * - empty: the endpoint has no workspace yet (run the migration). Shows an empty view, saves nothing.
  * - offline: the endpoint is unreachable; the last cached copy is shown read-only.
  */
 export type SyncMode = 'local' | 'endpoint' | 'empty' | 'offline'
@@ -25,7 +25,7 @@ export type InitialData = (
   | { mode: 'local'; private: PrivateData }
   | { mode: 'endpoint'; state: EndpointState }
   | { mode: 'offline'; error: string }
-) & { today: string }
+) & { today: string; clientId?: string }
 
 export interface SyncStatus {
   mode: SyncMode
@@ -36,10 +36,10 @@ export interface SyncStatus {
 
 function loadLocal(): AppState | null {
   try {
-    const raw = localStorage.getItem(KEY) ?? legacyKeys().map((k) => localStorage.getItem(k)).find(Boolean)
+    const raw = localStorage.getItem(key) ?? (key === 'growth-os:v1' && legacyKeys().map((k) => localStorage.getItem(k)).find(Boolean))
     if (raw) {
       const parsed = JSON.parse(raw) as AppState
-      if (parsed.version === 1) return migrateState(parsed as AppState & Record<string, unknown>, createSeed())
+      if (parsed.version === 1 && !parsed.profile?.sample) return realWorkspace(migrateState(parsed as AppState & Record<string, unknown>, createSeed()))
     }
   } catch {
     /* fall through to a fresh seed */
@@ -70,7 +70,7 @@ function applyEndpoint(s: EndpointState) {
   state = synced = mapped.state
   if (hasStorage())
     try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify(s))
+      localStorage.setItem(cacheKey(), JSON.stringify(s))
     } catch {
       /* cache is best-effort */
     }
@@ -95,6 +95,9 @@ export function initialView(initial: InitialData): AppState {
 
 /** Called once in the browser by the workspace provider. */
 export function initStore(initial: InitialData) {
+  key = initial.clientId ? `growth-os:v1:client:${initial.clientId}` : 'growth-os:v1'
+  state = synced = null
+  setPrivateData({})
   if (initial.mode === 'local') {
     setPrivateData(initial.private)
     state = (hasStorage() && loadLocal()) || createSeed()
@@ -107,7 +110,7 @@ export function initStore(initial: InitialData) {
     state = createSeed()
     status = { mode: 'empty', pending: false, error: 'The endpoint has no workspace yet. Run the one-time migration.', lastSync: null }
   } else {
-    const cached = hasStorage() ? localStorage.getItem(CACHE_KEY) : null
+    const cached = hasStorage() ? localStorage.getItem(cacheKey()) : null
     if (cached) applyEndpoint(JSON.parse(cached) as EndpointState)
     else state = createSeed()
     status = { mode: 'offline', pending: false, error: `Endpoint unreachable (${initial.error}). Showing the last cached copy, read-only.`, lastSync: null }
@@ -128,6 +131,8 @@ async function flush() {
     for (const op of ops) await send(op)
     synced = target
     setStatus({ pending: state !== synced, error: null, lastSync: new Date().toISOString() })
+    // Intake can replace a comment with its exact campaign DM or bind a checkout to a video.
+    if (ops.some(op => op.method === 'POST' && ['/api/engagement-queue', '/api/leads'].includes(op.path))) await refresh()
   } catch (e) {
     setStatus({ error: e instanceof Error ? e.message : String(e) })
     // Roll back to what the endpoint actually holds.
@@ -171,7 +176,7 @@ function commit(next: AppState) {
     return
   }
   try {
-    localStorage.setItem(KEY, JSON.stringify(state))
+    localStorage.setItem(key, JSON.stringify(state))
   } catch {
     /* storage full or unavailable: keep in memory */
   }
@@ -207,6 +212,12 @@ const getStatus = () => status
 const serverStatus: SyncStatus = { mode: 'local', pending: false, error: null, lastSync: null }
 export const useSyncStatus = () => useSyncExternalStore(subscribe, getStatus, () => serverStatus)
 
+export function useSnapshotDate() {
+  const sync = useSyncStatus()
+  const on = useToday()
+  return sync.mode === 'local' ? on : sync.lastSync?.slice(0, 10)
+}
+
 export const getState = () => ensure()
 
 export const update = (fn: (s: AppState) => AppState) => commit(fn(ensure()))
@@ -238,7 +249,8 @@ export function importJSON(text: string): string | null {
   try {
     const parsed = JSON.parse(text) as AppState
     if (parsed.version !== 1 || !Array.isArray(parsed.content)) return 'That file is not a Growth OS export.'
-    commit(migrateState(parsed as AppState & Record<string, unknown>, createSeed()))
+    if (parsed.profile?.sample || parsed.leads?.some(l => l.checkoutId || l.couponCode)) return 'Sample workspaces and checkout evidence cannot be imported. Verify receipts in the coupon ledger.'
+    commit(realWorkspace(migrateState(parsed as AppState & Record<string, unknown>, createSeed())))
     return null
   } catch {
     return 'That file is not valid JSON.'

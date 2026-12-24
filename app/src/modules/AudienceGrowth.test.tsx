@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createSampleSeed } from '../lib/seed'
+import { createSampleSeed } from '../lib/fixtures'
 import { resetAll } from '../lib/store'
 import AudienceGrowth from './AudienceGrowth'
 

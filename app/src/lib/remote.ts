@@ -4,6 +4,7 @@
  */
 import type { Handoff as ApiHandoff } from '@growth-os/contracts'
 import type { PrivateData } from './private'
+import { realWorkspace } from './seed'
 import type { TikTokSnapshot } from './tiktok'
 import type { AppState, BriefField, BriefKey, CollectionKey, FollowerSnapshot, Handoff, Profile } from './types'
 
@@ -31,6 +32,7 @@ export interface ServerSnapshot {
 type Collections = Omit<Pick<AppState, CollectionKey>, 'snapshots' | 'handoffs'>
 
 export interface EndpointState extends Collections {
+  integrations?: AppState['integrations']
   initialized: boolean
   profile: (Profile & { masterPrompt?: string }) | null
   brief: Record<BriefKey, BriefField & { source?: string }>
@@ -64,8 +66,9 @@ export const toDashboardHandoff = (h: ApiHandoff): Handoff => ({
 export function fromEndpoint(s: EndpointState, base: AppState): { state: AppState; private: PrivateData } {
   const { masterPrompt, ...profile }: Profile & { masterPrompt?: string } = s.profile ?? base.profile
   return {
-    state: {
+    state: realWorkspace({
       ...base,
+      integrations: s.integrations,
       profile: profile as Profile,
       brief: { ...base.brief, ...s.brief },
       settings: s.settings ?? base.settings,
@@ -74,13 +77,14 @@ export function fromEndpoint(s: EndpointState, base: AppState): { state: AppStat
       keywords: s.keywords,
       resources: s.resources ?? [],
       snapshots: s.snapshots.map(toFollowerSnapshot).filter((x): x is FollowerSnapshot => !!x),
+      observations: s.snapshots,
       experiments: s.experiments,
       reports: s.reports,
       leads: s.leads,
       tasks: s.tasks,
       checkins: s.checkins,
       handoffs: s.handoffs.map(toDashboardHandoff),
-    },
+    }),
     private: { tiktok: s.tiktokVault ?? undefined, masterPrompt },
   }
 }

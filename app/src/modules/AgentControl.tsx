@@ -34,7 +34,7 @@ const PIPELINE: [Owner, string][] = [
   ['analyst', 'Delivers evidence'],
   ['creative', 'Develops the brief'],
   ['creator', 'Approves and records'],
-  ['creator', 'Publishes on the platform'],
+  ['creator', 'Approves Buffer versions'],
   ['analyst', 'Measures results'],
 ]
 
@@ -54,13 +54,13 @@ export default function AgentControl() {
   return (
     <>
       <PageHeader eyebrow="Agent Control" title={`${p.agents.analyst.name} and ${p.agents.creative.name} operations`}>
-        Agents are not connected to this dashboard. They do not run in the background, monitor accounts or act on their own. Copy a prompt into each agent and paste handoffs between them.
+        Agent presence: UNKNOWN. Handoffs are not a heartbeat.
       </PageHeader>
 
       <div className="grid gap-4 md:grid-cols-2">
         {(['analyst', 'creative'] as const).map((role) => (
           <Card key={role}>
-            <CardTitle icon={ICONS[role]} right={<Badge>Not connected</Badge>}>{p.agents[role].name}</CardTitle>
+            <CardTitle icon={ICONS[role]} right={<Badge>Presence: UNKNOWN</Badge>}>{p.agents[role].name}</CardTitle>
             <p className="-mt-2 mb-4 text-sm text-muted">{p.agents[role].role}</p>
             <ul className="mb-4 flex flex-col gap-1.5 text-sm">
               {d[role].map((x) => (

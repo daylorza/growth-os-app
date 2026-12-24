@@ -21,7 +21,7 @@ BUFFER_ALLOWED='^https://api\.buffer\.com/?$'
 # Exception 3: the read-only Threads connector (and its tests) may name the Threads OAuth endpoints, the creator's own
 # post list and the media node prefix (read for /conversation only). Threads write endpoints stay banned even there.
 THREADS_FILES=(server/src/worker/threads-connector.ts server/test/threads.spec.ts server/test/draft-only.spec.ts)
-THREADS_ALLOWED='^https://(threads\.com/oauth/authorize|graph\.threads\.com/(oauth/access_token|access_token|refresh_access_token|v1\.0/me/threads|v1\.0/))$'
+THREADS_ALLOWED='^https://(threads\.com/oauth/authorize|graph\.threads\.com/(oauth/access_token|access_token|refresh_access_token|v1\.0/me/threads|v1\.0/keyword_search|v1\.0/))$'
 
 without() { local p="$PATTERN"; for alt in "$@"; do p="${p//|$alt/}"; done; printf '%s' "$p"; }
 

@@ -1,48 +1,170 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-ink-950: #0d0a12;
-  --color-ink-900: #15121b;
-  --color-ink-800: #1c1823;
-  --color-ink-700: #302839;
-  --color-ink-600: #48404f;
-  --color-fg: #f5f2f8;
-  --color-muted: #c2bac9;
-  --color-faint: #aaa1b3;
-  --color-accent: #c39af5;
-  --color-accent-strong: #8b5cf6;
-  --color-ok: #6ee7b7;
-  --color-warn: #f5b14c;
-  --color-danger: #f87171;
-
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+  --color-ink-950: #fff8f2;
+  --color-ink-900: #fff5ed70;
+  --color-ink-800: #f3e5dc;
+  --color-ink-700: #ddc6ba;
+  --color-ink-600: #a58273;
+  --color-fg: #30211e;
+  --color-muted: #513830;
+  --color-faint: #543d34;
+  --color-accent: #603329;
+  --color-accent-strong: #43221a;
+  --color-ok: #47352e;
+  --color-warn: #69321b;
+  --color-danger: #741e24;
+  --font-sans: 'Avenir Next', Avenir, 'Gill Sans', sans-serif;
+  --font-mono: 'SF Mono', Menlo, monospace;
 }
 
+:root {
+  --pearl: #fff8ec;
+  --rim: 1px solid #fffbf19c;
+  --frost: linear-gradient(145deg, #fffaf464, #f9e6dd48);
+  --edge: inset 0 1px 1px #fffbedc9, inset 0 -1px 1px #68423459;
+  --lift: 0 18px 38px -23px #4c2d2580, 0 4px 10px -5px #70443944;
+  --display: 'Helvetica Neue', 'Avenir Next', sans-serif;
+}
 @layer base {
-  html {
-    color-scheme: dark;
-  }
   body {
-    @apply bg-ink-950 text-fg font-sans antialiased;
+    @apply text-fg font-sans antialiased;
+    font-variant-numeric: tabular-nums;
+    min-height: 100dvh;
+    background:
+      radial-gradient(ellipse at 52% -10%, #e2cfc6 0%, #d7beb400 68%),
+      linear-gradient(177deg, #bda196 0%, #b3978c 52%, #907469 100%);
   }
-  :focus-visible {
-    @apply outline-2 outline-offset-2 outline-accent;
-  }
-  ::selection {
-    @apply bg-accent/30;
-  }
+  :where(h1,h2,h3,p,label,article) { overflow-wrap: anywhere }
+  input, select, textarea { min-width: 0; accent-color: var(--color-accent) }
+  button:not(:disabled), select, summary { cursor: pointer }
+  svg.lucide { stroke-width: 1.4; flex-shrink: 0 }
+  :focus-visible { outline: 2px solid #4d251d; outline-offset: 4px }
+  ::selection { background: #fff6e99e }
 }
-
-.overview-stage {
-  background: #17131d;
+.workspace { max-width: 1480px; margin: auto; padding: 0 clamp(18px,5vw,78px) }
+.mast, .wordmark, .directory button, .directory a, .legend, .entry, .insight {
+  display: flex; align-items: center; gap: 14px;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0ms !important;
-    animation-duration: 0ms !important;
-  }
+.mast { height: 112px; position: relative; z-index: 20 }
+.wordmark { min-width: 0; margin-right: auto; font-size: 15px; text-transform: uppercase; letter-spacing: .21em }
+.wordmark span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.wordmark svg { flex-shrink: 0; color: var(--pearl); filter: drop-shadow(0 2px 2px #5b392e63) }
+.directory { position: relative; font-size: 14px }
+.directory > button { height: 46px; gap: 12px; padding-inline: 16px; letter-spacing: .07em }
+.directory > button:hover, .directory nav a:hover, .directory [aria-current] { background: #fff6ea55; border-radius: 22px }
+.directory nav {
+  position: absolute; z-index: 2; right: 0; top: calc(100% + 10px); width: 240px;
+  padding: 12px; background: linear-gradient(130deg,#eeded5eb,#d9beb1ed);
+  border-radius: 32px; border: var(--rim); box-shadow: var(--edge), var(--lift);
+  max-height: 75dvh; overflow: auto; backdrop-filter: blur(26px);
+}
+.directory nav :is(a,button) { padding: 13px 17px; width: 100% }
+.dial {
+  display: inline-grid; place-items: center; border-radius: 50%; width: 48px; height: 48px;
+  border: 1px solid #7a534550; border-top-color: #fffbed; border-bottom-color: #fff5dfad;
+  background: linear-gradient(165deg, #fff8ed2e, #926f6221);
+  box-shadow: 0 3px 6px #69453635, inset 0 -1px 2px #58342866, inset 0 1px 2px #fff8e7aa;
+  transition: box-shadow .2s, background-color .2s;
+}
+.dial:hover, .dial:focus-visible { background-color: #fff6e952; box-shadow: var(--edge), 0 0 22px #fff6de9c }
+.home { min-height: calc(100svh - 112px); padding: 5vh 0 14vh; display: flex; flex-direction: column; justify-content: center }
+.instrument {
+  --pad: clamp(32px,5vw,80px);
+  position: relative; isolation: isolate; width: min(100%, 1010px); margin: 0 auto; padding: 22px 18px 18px;
+  border-radius: clamp(62px, 7vw, 110px) clamp(62px, 7vw, 110px) 74px 74px; border: 2px solid transparent;
+  background: linear-gradient(157deg,#ffe9df14,#57332a10) padding-box;
+  box-shadow: inset 0 2px 1px #fff5e994, inset 0 -2px 1px #ffebdc80, inset 0 -14px 40px #60372928,
+    0 46px 66px -31px #46251f7d, 0 16px 22px -17px #56332785;
+  animation: emerge .65s ease-out;
+}
+.instrument:before {
+  content: ''; pointer-events: none; position: absolute; inset: -2px; border: 2px solid transparent;
+  border-radius: inherit; background: linear-gradient(172deg,#fff7e4 1%,#fffbef05 29%,#57352766 69%,#fff3de 97%) border-box;
+  mask: linear-gradient(white,white) padding-box, linear-gradient(white,white); mask-composite: exclude;
+}
+.instrument section {
+  position: relative; margin: auto var(--pad); display: grid; grid-template-columns: minmax(230px,1fr) 1fr auto;
+  align-items: center; column-gap: 32px; padding: clamp(26px,4.2vh,52px) 0; font-size: 15px;
+}
+.instrument section + section { border-top: 1px solid #fff8e85e; box-shadow: 0 -1px #6644351c }
+.legend { gap: 24px }
+.legend svg { color: var(--pearl); width: 25px; height: 25px; filter: drop-shadow(0 1px 2px #714b3f86) }
+.legend h2, .signal-data > span, .flow-label {
+  font-size: 13px; font-weight: 500; letter-spacing: .17em; text-transform: uppercase;
+}
+.instrument section .dial { height: 56px; width: 56px }
+.instrument .dial svg { width: 21px; height: 21px }
+.instrument strong { font: 300 42px/1.1 var(--display); letter-spacing: -.04em; margin-right: 6px }
+.instrument small, .wave figcaption { display: block; font-size: 12px; margin-top: 6px; overflow-wrap: anywhere }
+.entry { justify-content: space-between; width: 100%; padding: 10px 0; text-align: left; font-size: 14px; overflow-wrap: anywhere }
+.entry svg { width: 16px }
+.entry:hover, .quiet a:not(.dial):hover { text-decoration: underline; text-underline-offset: 4px }
+.instrument .signal { grid-template-columns: 1fr auto 1fr; padding-bottom: 30px }
+.home:has(.signal) { padding-block: 1vh 5vh }
+.instrument:has(.signal) section { padding-block: clamp(21px, 2.6vh, 32px) }
+.signal .dial { justify-self: end }
+.signal-data { text-align: center }
+.signal-data strong { display: block; font-size: clamp(46px,6vw,84px); margin-bottom: 6px }
+.signal-data select { margin-top: 10px; border-bottom: var(--rim); font-size: 13px }
+.wave { grid-column: 1/-1; margin-top: 18px; position: relative }
+.wave:before {
+  content:''; position: absolute; width: 100%; top: 78px; height: 1px; background: var(--pearl);
+  box-shadow: 0 -4px 10px 2px #fff2d9bb, 0 -10px 30px 8px #ffede2b8, 0 -26px 66px 22px #ffe8da63;
+}
+.wave svg { width: 100%; height: 114px; filter: drop-shadow(0 0 5px #fff4e2) }
+.wave line { stroke: var(--pearl); stroke-width: 2px; stroke-linecap: round; vector-effect: non-scaling-stroke }
+.wave figcaption { text-align: center }
+.insight {
+  position: relative; justify-content: center; border-radius: 100px; min-height: 104px; font-size: 15px;
+  margin-top: 14px; padding: 22px var(--pad); letter-spacing: .026em;
+  background: linear-gradient(180deg,#fff6ed42,#fff7eb0a 78%), radial-gradient(ellipse at 50% 0%,#fff0e383,transparent 69%);
+  border: 2px solid #fff0e968; border-top-color: #fffcef; border-bottom-color: #fff9e7c2;
+  box-shadow: inset 0 1px 1px white, inset 0 -2px 4px #603c3159, 0 6px 10px #4d2d2661,
+    0 -5px 21px #fff5e770, 0 -20px 56px -14px #ffebe6c4;
+}
+.insight svg:first-child { color: var(--pearl); filter: drop-shadow(0 0 6px #fff8ef) }
+.insight:hover { background-color: #fff9eb26 }
+.section-page { margin: 24px auto 100px; max-width: 1200px }
+.section-page section.bg-ink-800, .section-page > .grid > .bg-ink-800 {
+  border: var(--rim); border-radius: 30px; box-shadow: var(--lift), var(--edge);
+  background: var(--frost); backdrop-filter: blur(22px);
+}
+.section-page h1 { font: 300 clamp(30px,4vw,48px)/1.14 var(--display); letter-spacing: -.025em }
+.section-page h2 { letter-spacing: .035em; font-weight: 450 }
+.section-page section { min-width: 0 }
+.flow-label { padding: 12px 0; border-bottom: var(--rim) }
+[role=dialog] { background: linear-gradient(140deg, #f3e4dcf7, #e7cec2f7); backdrop-filter: blur(24px); box-shadow: -20px 0 60px #46211538 }
+[role=dialog] :is(input,select,textarea):not([type=checkbox]) { border: var(--rim); background-color: #fffaf452; box-shadow: inset 0 2px 4px #633a2914 }
+@keyframes emerge { from { opacity: 0; transform: translateY(9px) } }
+@media (prefers-reduced-motion:reduce) { .instrument { animation: none } .dial { transition: none } }
+@media (max-width: 860px) {
+  .instrument { --pad: 28px }
+  .instrument section, .instrument .signal { grid-template-columns: 1fr auto; row-gap: 9px; column-gap: 10px }
+  .instrument section .dial { grid-area: 1 / 2 / 3; width: 46px; height: 46px }
+  .legend { gap: 14px }
+  .signal-data { text-align: left }
+  .signal-data strong { font-size: 48px }
+  .instrument .signal .dial { grid-row: 1 }
+  .signal-data { grid-column: 1/-1 }
+  .insight { min-height: 82px }
+}
+@media (max-width: 570px) {
+  .mast { height: 84px; gap: 5px }
+  .mast .dial { width: 42px; height: 42px; flex-shrink: 0 }
+  .wordmark { gap: 8px; letter-spacing: .09em; font-size: 12px }
+  .wordmark svg { width: 30px }
+  .directory > button { width: 44px; justify-content: center; font-size: 0; gap: 0 }
+  .directory > button svg:last-child { display: none }
+  .home { min-height: calc(100svh - 84px); padding: 4vh 0 11vh }
+  .instrument { --pad: 17px; padding: 12px 10px 10px; border-radius: 52px }
+  .instrument section, .instrument .signal { padding: 30px 0; font-size: 14px }
+  .legend { gap: 8px }
+  .legend h2, .signal-data > span { font-size: 11px; letter-spacing: .1em }
+  .legend svg { width: 19px }
+  .insight { font-size: 13px; gap: 9px; padding: 19px 20px; border-radius: 42px; min-height: 86px }
+  .wave line { stroke-width: 1.2px }
+  .wave { margin-top: 6px }
+  .instrument .loaded > div:nth-child(2) { grid-column: 1/-1 }
+  .instrument section.loaded .dial { grid-row: 1 }
 }

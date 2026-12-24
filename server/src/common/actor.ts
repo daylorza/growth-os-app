@@ -14,6 +14,7 @@ export interface Actor {
 
 export interface WriteContext {
   actor: Actor
+  bufferWorker?: boolean
   /** Free-text origin of the write, e.g. "dashboard", "migration", "scheduler". */
   source: string
 }
@@ -29,5 +30,7 @@ export const Writer = createParamDecorator((_: unknown, ctx: ExecutionContext): 
   const req = ctx.switchToHttp().getRequest<AuthedRequest>()
   if (!req.actor) throw new Error('Writer used on an unauthenticated route')
   const header = req.header('x-growth-source')?.trim().slice(0, SOURCE_MAX)
-  return { actor: req.actor, source: header || 'api' }
+  const bufferWorker = isCreator(req.actor) && /^Bearer /i.test(req.header('authorization') || '') &&
+    req.header('x-growth-client') !== 'dashboard' && header === 'buffer connector'
+  return { actor: req.actor, source: header || 'api', bufferWorker }
 })

@@ -1,7 +1,7 @@
 import type { Handoff as ApiHandoff } from '@growth-os/contracts'
 import { describe, expect, it } from 'vitest'
 import { diff, fromEndpoint, toDashboardHandoff, toFollowerSnapshot, type EndpointState, type ServerSnapshot } from './remote'
-import { createSampleSeed } from './seed'
+import { createSampleSeed } from './fixtures'
 
 const snap = (over: Partial<ServerSnapshot> = {}): ServerSnapshot => ({
   id: 'S-001',

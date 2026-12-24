@@ -1,12 +1,13 @@
-import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, Param, Patch, Post } from '@nestjs/common'
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, Param, Patch, Post } from '@nestjs/common'
 import { CreateContentDto, DecisionDto, UpdateContentDto, type ContentItem, type Decision, type Handoff, type NextStep, type Owner } from '@growth-os/contracts'
 import { Writer, type WriteContext } from '../common/actor'
-import { CollectionService } from '../common/collection.service'
-import { blankTarget, checkContent } from '../common/draft-only'
+import { CollectionService, RuleViolation } from '../common/collection.service'
+import { blankTarget, checkContent, same } from '../common/draft-only'
 import { CreativeModule, BriefsService, CaptionsService, HooksService, ScriptsService } from '../creative/creative.module'
 import { AuditService } from '../db/audit.service'
 import { Store } from '../db/store'
 import { HandoffsModule, HandoffsService } from '../handoffs/handoffs.module'
+import { checkpointsFor } from './checkpoints'
 
 @Injectable()
 export class ContentService extends CollectionService<ContentItem> {
@@ -55,15 +56,33 @@ export class ContentService extends CollectionService<ContentItem> {
 
   protected checkWrite(ctx: WriteContext, prev: ContentItem | null, next: ContentItem) {
     checkContent(ctx.actor, prev, next)
+    if (next.status === 'scheduled' && prev?.status !== 'scheduled' &&
+        !next.targets?.some(t => t.status === 'scheduled' && t.bufferPostId))
+      throw new RuleViolation('A scheduled item requires a confirmed Buffer job.')
+    if (ctx.bufferWorker) return
+    for (const t of next.targets ?? []) {
+      const before = prev?.targets?.find(p => p.platform === t.platform) ?? blankTarget(t.platform)
+      if (t.bufferPostId !== before.bufferPostId || t.sentAt !== before.sentAt || t.liveUrl !== before.liveUrl ||
+          (t.status !== before.status && ['scheduled','sent'].includes(t.status)) ||
+          !same(before.metrics, t.metrics))
+        throw new RuleViolation('Only the Buffer worker can confirm a schedule, publication or measurement.', 'forbidden')
+    }
   }
 
-  create(ctx: WriteContext, input: Partial<ContentItem>) {
+  private async coupon(code: string) {
+    if ((await this.list({ couponCode: code })).length) throw new ConflictException('This code is assigned to another video.')
+  }
+
+  async create(ctx: WriteContext, input: Partial<ContentItem>) {
+    if (input.couponCode) await this.coupon(input.couponCode)
     return super.create(ctx, withTargetDefaults(input, null))
   }
 
   /** A deleted item must not leave a post behind in Buffer. */
   async remove(ctx: WriteContext, id: string) {
     const item = await this.get(id)
+    if (item.couponCode && (await this.store.collection('leads').list({ contentItemId: id })).length)
+      throw new BadRequestException('Keep the source video for its redemptions.')
     if ((item.targets ?? []).some((t) => t.bufferPostId || t.status === 'approved'))
       throw new BadRequestException('Cancel the approved and scheduled platform versions first, so nothing is left in Buffer.')
     return super.remove(ctx, id)
@@ -81,13 +100,18 @@ export class ContentService extends CollectionService<ContentItem> {
    */
   async update(ctx: WriteContext, id: string, input: Partial<ContentItem>) {
     const prev = await this.get(id)
+    if (ctx.actor.role === 'creator' && input.couponCode !== undefined && prev.couponCode !== input.couponCode) {
+      if (prev.couponCode && (await this.store.collection('leads').list({ contentItemId: id })).length)
+        throw new BadRequestException('A redeemed code stays with its original video.')
+      if (input.couponCode) await this.coupon(input.couponCode)
+    }
     const merged = withTargetDefaults(input, prev)
     const changes = { ...merged, ...publishState({ ...prev, ...merged }, prev, input) }
     const next = await super.update(ctx, id, { ...changes, ...(changes.status === 'published' && !changes.publishedAt && !prev.publishedAt ? { publishedAt: new Date().toISOString() } : {}) })
     if (next.status === 'published' && prev.status !== 'published') {
       const sent = (next.targets ?? []).filter((t) => t.status === 'sent')
       const body = sent.length ? `Published through Buffer: ${sent.map((t) => `${t.platform} ${t.liveUrl}`).join(', ')}.` : `Published by the creator: ${next.url}.`
-      await this.handoffs.system(ctx, `H-PUBLISHED-${id}`, { contentItemId: id, from: 'creator', to: 'analyst', type: 'question', body: `${body} Measure at 24h and 72h.`, refs: [{ collection: 'content_items', id }] }, 'post_published')
+      await this.handoffs.system(ctx, `H-PUBLISHED-${id}`, { contentItemId: id, from: 'creator', to: 'analyst', type: 'question', body: `${body} Measure at 24h, 72h and 7 days.`, refs: [{ collection: 'content_items', id }] }, 'post_published')
     }
     return next
   }
@@ -104,7 +128,17 @@ const withTargetDefaults = (input: Partial<ContentItem>, prev: ContentItem | nul
         targets: input.targets.map((t) => {
           const p = prev?.targets?.find((x) => x.platform === t.platform)
           const keepRetry = p?.retry && t.retry === undefined && (t.status ?? p.status) === 'cancelled'
-          return { ...blankTarget(t.platform), ...(p?.metrics && { metrics: p.metrics }), ...(keepRetry && { retry: true }), ...t }
+          const target = { ...blankTarget(t.platform), ...(p?.metrics && { metrics: p.metrics }), ...(keepRetry && { retry: true }), ...t }
+          if (target.status === 'approved' && p?.status === 'draft')
+            target.hookKind ??= input.hookKind ?? prev?.hookKind
+          else if (target.status !== 'draft' && p?.hookKind && target.hookKind === undefined)
+            target.hookKind = p.hookKind
+          // History is derived from actual reads, never a client-supplied backfill.
+          delete target.checkpoints
+          if (p?.sentAt && !target.sentAt) target.sentAt = p.sentAt
+          const history = checkpointsFor(target, p?.checkpoints)
+          if (history) target.checkpoints = history
+          return target
         }),
       }
     : input
@@ -120,6 +154,8 @@ export function publishState(next: ContentItem, prev: ContentItem, input: Partia
   const live = open.find((t) => t.status === 'sent' && t.liveUrl)
   if (open.length && live && open.every((t) => t.status === 'sent')) return { status: 'published', url: next.url || live.liveUrl }
   if (targets.some((t) => t.status === 'scheduled') && prev.status === 'approved') return { status: 'scheduled' }
+  if (prev.status === 'scheduled' && !open.some(t => t.status === 'scheduled' || t.status === 'sent'))
+    return { status: open.some(t => t.status === 'failed') ? 'failed' : 'approved' }
   return {}
 }
 
@@ -156,6 +192,7 @@ export class WorkflowService {
   /** The creator's call on an item. Writes a creator handoff to the creative agent; approval sends approval_given. */
   async decide(ctx: WriteContext, id: string, decision: Decision, note = '') {
     const item = await this.content.get(id)
+    if (decision === 'approve' && !item.hookKind) throw new BadRequestException('Choose the hook format before approving.')
     // Repeating the same call (e.g. a double click) changes nothing and sends nothing new.
     const current = { approve: item.approval === 'approved' && item.status !== 'needs_review', kill: item.status === 'killed', request_changes: false }[decision]
     if (current && !note) {
@@ -185,12 +222,12 @@ export function recommend(item: ContentItem, analysis: Handoff | null, result: H
   if (item.status === 'published')
     return result && (!brief || result.createdAt > brief.createdAt)
       ? { action: `Read ${result.id} and write the next brief, citing it.`, owner: 'creative' }
-      : { action: 'Measure the post at 24h and 72h and log the result.', owner: 'analyst' }
+      : { action: 'Measure the post at 24h, 72h and 7 days and log the result.', owner: 'analyst' }
   if (!analysis && !result) return { action: 'Write an analysis that cites recent snapshots and experiments.', owner: 'analyst' }
   const source = [analysis, result].filter((h): h is Handoff => !!h).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
   if (!brief || brief.status === 'changes_requested' || brief.createdAt < source.createdAt) return { action: `Write a brief that cites ${source.id}.`, owner: 'creative' }
   if (brief.status === 'draft') return { action: `Review brief ${brief.id}: approve, request changes or kill.`, owner: 'creator' }
-  return { action: 'Film and publish it yourself, then log the live URL.', owner: 'creator' }
+  return { action: 'Review the exact captions and times for Buffer.', owner: 'creator' }
 }
 
 @Controller('api/content')

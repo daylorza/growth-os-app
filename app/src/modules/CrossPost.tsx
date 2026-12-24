@@ -2,25 +2,20 @@
 
 import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
-import { Badge, Button, Card, CardTitle, ConfirmButton, Field, Input, Mono, Notice, Textarea } from '../components/ui'
-import { fromLocalInput, shortDateTime, toLocalInput } from '../lib/dates'
+import { Badge, Button, ConfirmButton, Field, Input, Notice, Select, Textarea } from '../components/ui'
+import { HOOKS, hookText, rawMetrics, version } from '../lib/engine'
+import { daysBetween, fromLocalInput, shortDateTime, toLocalInput } from '../lib/dates'
 import { PLATFORM, PLATFORMS, TARGET_STATUS, TARGET_TONE } from '../lib/labels'
 import { useProfile } from '../lib/profile'
 import { mediaUrlError, MIN_LEAD_MINUTES, targetApproveError } from '../lib/rules'
-import { patch, useAppState, useSyncStatus } from '../lib/store'
+import { patch, useSyncStatus, useToday } from '../lib/store'
 import { fmt } from '../lib/metrics'
 import type { ContentItem, Platform, PublishTarget, TargetMetrics } from '../lib/types'
 
-const blank = (platform: Platform): PublishTarget => ({ platform, caption: '', scheduledAt: '', status: 'draft', bufferPostId: '', liveUrl: '', error: '' })
-
 /** A starting caption for each platform from the brief: TikTok gets the hashtags, X its own adaptation. */
-const startingCaption = (c: ContentItem, p: Platform) =>
-  p === 'x' ? c.xAdaptation || c.caption : p === 'tiktok' ? [c.caption, c.hashtags].filter((s) => s.trim()).join('\n\n') : c.caption
-
-/** The planned date at 6 PM in this browser's time zone, if that is still ahead. */
-const startingTime = (c: ContentItem) => {
-  const iso = fromLocalInput(`${c.plannedDate}T18:00`)
-  return iso && Date.parse(iso) > Date.now() + MIN_LEAD_MINUTES * 60_000 ? iso : ''
+const startingCaption = (c: ContentItem, p: Platform) => {
+  const caption = c.caption || [hookText(c) || c.title, c.cta].filter(Boolean).join('\n\n')
+  return p === 'x' ? c.xAdaptation || caption : p === 'tiktok' ? [caption, c.hashtags].filter((s) => s.trim()).join('\n\n') : caption
 }
 
 /** Platform versions in flight: the media link is locked while any is approved or scheduled. */
@@ -38,7 +33,7 @@ export function CrossPost({ item: c }: { item: ContentItem }) {
 
   const save = (next: PublishTarget[]) => patch('content', c.id, { targets: next })
   const change = (platform: Platform, changes: Partial<PublishTarget>) => save(targets.map((t) => (t.platform === platform ? { ...t, ...changes } : t)))
-  const add = (platform: Platform) => save([...targets, { ...blank(platform), caption: startingCaption(c, platform), scheduledAt: startingTime(c) }])
+  const add = (platform: Platform) => save([...targets, version(platform, startingCaption(c, platform))])
   const drop = (platform: Platform) => save(targets.filter((t) => t.platform !== platform))
   const saveMedia = () => {
     if (!mediaError && media.trim() !== (c.mediaUrl ?? '')) patch('content', c.id, { mediaUrl: media.trim() })
@@ -86,12 +81,13 @@ function TargetRow({ item, t, who, onChange, onRemove }: { item: ContentItem; t:
   const removable = (t.status === 'draft' || t.status === 'cancelled' || t.status === 'failed') && !t.bufferPostId
   const blocked = editable ? targetApproveError(item, t, who) : null
   const approveLabel = `Approve for Buffer (${who})`
+  const sync = useSyncStatus()
 
   return (
     <div className="grid gap-3 rounded-lg border border-ink-700 p-3" data-testid={`target-${t.platform}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium">{name}</span>
-        {t.retry && t.status === 'cancelled' ? <Badge tone="accent">Retrying</Badge> : <Badge tone={TARGET_TONE[t.status]}>{TARGET_STATUS[t.status]}</Badge>}
+        {t.retry && t.status === 'cancelled' ? <Badge tone="accent">Retrying</Badge> : <Badge tone={TARGET_TONE[t.status]}>{t.status === 'scheduled' && !t.bufferPostId ? 'UNKNOWN' : TARGET_STATUS[t.status]}</Badge>}
         {t.scheduledAt && t.status !== 'draft' && <span className="text-xs text-muted">{shortDateTime(t.scheduledAt)}</span>}
         {removable && (
           <Button size="sm" variant="ghost" className="ml-auto" aria-label={`Remove the ${name} version`} onClick={onRemove}>
@@ -99,6 +95,8 @@ function TargetRow({ item, t, who, onChange, onRemove }: { item: ContentItem; t:
           </Button>
         )}
       </div>
+      <Field label={`${name} hook format`}>{id => <Select id={id} disabled={!editable} options={{ '': 'Use brief format', ...HOOKS }}
+        value={t.hookKind ?? item.hookKind ?? ''} onChange={kind => onChange({ hookKind: kind || item.hookKind })}/>}</Field>
       <Field label={`${name} caption`}>{(id) => <Textarea id={id} rows={3} value={t.caption} readOnly={!editable} onChange={(e) => onChange({ caption: e.target.value })} />}</Field>
       <Field label={`${name} publish time`} hint={editable ? `Your time zone. At least ${MIN_LEAD_MINUTES} minutes ahead.` : undefined}>
         {(id) => <Input id={id} type="datetime-local" value={toLocalInput(t.scheduledAt)} readOnly={!editable} onChange={(e) => onChange({ scheduledAt: fromLocalInput(e.target.value) })} />}
@@ -111,6 +109,13 @@ function TargetRow({ item, t, who, onChange, onRemove }: { item: ContentItem; t:
         </a>
       )}
       {t.status === 'sent' && t.metrics && <BufferMetrics m={t.metrics} />}
+      {t.status === 'sent' && <details>
+        <summary className="cursor-pointer text-sm">04 / Results at 24h, 72h and 7 days</summary>
+        {(['24h', '72h', '168h'] as const).map(key => {
+          const m = t.checkpoints?.[key]
+          return <div className="my-3 text-sm" key={key}>{key === '168h' ? '7 days' : key}{m ? <BufferMetrics m={m} /> : ' / UNKNOWN'}</div>
+        })}
+      </details>}
       <div className="flex flex-wrap gap-2">
         {editable &&
           (blocked ? (
@@ -118,7 +123,7 @@ function TargetRow({ item, t, who, onChange, onRemove }: { item: ContentItem; t:
               {approveLabel}
             </Button>
           ) : (
-            <ConfirmButton size="sm" variant="primary" message={`Publish this ${name} version through Buffer on ${shortDateTime(t.scheduledAt)}?`} onConfirm={() => { setError(null); onChange({ status: 'approved', error: '' }) }}>
+            <ConfirmButton key={`${t.hookKind ?? item.hookKind}:${t.caption}:${t.scheduledAt}:${item.mediaUrl}`} disabled={sync.pending || sync.mode === 'offline'} size="sm" variant="primary" message={`Publish this ${name} version through Buffer on ${shortDateTime(t.scheduledAt)}?`} onConfirm={() => { setError(null); onChange({ status: 'approved', hookKind: t.hookKind ?? item.hookKind, error: '' }) }}>
               {approveLabel}
             </ConfirmButton>
           ))}
@@ -143,10 +148,10 @@ function TargetRow({ item, t, who, onChange, onRemove }: { item: ContentItem; t:
           </Button>
         )}
       </div>
-      {t.status === 'approved' && <p className="text-xs text-faint">The Buffer connector picks this up within 5 minutes.</p>}
+      {t.status === 'approved' && sync.mode === 'endpoint' && <p className="text-xs text-faint">Awaiting confirmation from Buffer.</p>}
       {t.status === 'failed' && t.bufferPostId && <p className="text-xs text-faint">Retry removes the failed post from Buffer and returns this version to draft, so you can pick a new time and approve it again.</p>}
       {t.status === 'cancelled' && t.bufferPostId && (
-        <p className="text-xs text-faint">{t.retry ? 'Removing the failed post from Buffer within 5 minutes, then this version returns to draft.' : 'Removing it from Buffer within 5 minutes.'}</p>
+        <p className="text-xs text-faint">{t.retry ? 'Awaiting cancellation by Buffer, then this version returns to draft.' : 'Cancellation requested. Awaiting confirmation from Buffer.'}</p>
       )}
     </div>
   )
@@ -154,48 +159,20 @@ function TargetRow({ item, t, who, onChange, onRemove }: { item: ContentItem; t:
 
 /** Only the metrics Buffer reported, with when it measured them. Anything else is not shown, never shown as 0. */
 function BufferMetrics({ m }: { m: TargetMetrics }) {
-  if (!m.values.length) return <p className="text-xs text-faint">Buffer has no metrics for this post yet (checked {shortDateTime(m.readAt)}).</p>
+  const on = useToday()
+  if (!m.values.length || !Number.isFinite(Date.parse(m.measuredAt))) return <p className="text-xs text-faint">Buffer has no metrics for this post yet (checked {shortDateTime(m.readAt)}).</p>
   return (
     <div className="grid gap-1">
       <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        {m.values.map((v) => (
+        {m.values.filter(v => v.unit === 'count' && v.value > 0).map((v) => (
           <div key={v.type} className="flex gap-1">
             <dt className="text-muted">{v.name}</dt>
-            <dd>{v.unit === 'percentage' ? `${fmt(v.value)}%` : fmt(v.value, 0)}</dd>
+            <dd>{fmt(v.value, 0)}</dd>
           </div>
         ))}
+        <div className="flex gap-1"><dt>Engagement Rate</dt><dd>{rawMetrics(m).rate == null ? 'UNKNOWN' : `${fmt(rawMetrics(m).rate)}%`}</dd></div>
       </dl>
-      <p className="text-xs text-faint">From Buffer, measured {shortDateTime(m.measuredAt)}.</p>
+      <p className="text-xs text-faint">From Buffer, measured {m.measuredAt} / {daysBetween(m.measuredAt.slice(0,10), on)}d old.</p>
     </div>
-  )
-}
-
-/** Every platform version on its way to Buffer or waiting on the creator, soonest first. */
-export function BufferQueue({ onOpen }: { onOpen: (id: string) => void }) {
-  const s = useAppState()
-  const rows = s.content
-    .flatMap((c) => (c.targets ?? []).filter((t) => t.status === 'approved' || t.status === 'scheduled' || t.status === 'failed').map((t) => ({ c, t })))
-    .sort((a, b) => a.t.scheduledAt.localeCompare(b.t.scheduledAt))
-  return (
-    <Card className="mt-4">
-      <CardTitle>Publishing through Buffer</CardTitle>
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted">Approved platform versions show up here with their publish time, until they are live.</p>
-      ) : (
-        <ul className="flex flex-col gap-2 text-sm">
-          {rows.map(({ c, t }) => (
-            <li key={`${c.id}-${t.platform}`} className="flex flex-wrap items-center gap-3">
-              <Mono>{c.id}</Mono>
-              <span className="w-16 text-xs">{PLATFORM[t.platform]}</span>
-              <span className="w-28 text-xs text-muted">{shortDateTime(t.scheduledAt)}</span>
-              <button className="min-w-0 flex-1 truncate text-left hover:text-accent" onClick={() => onOpen(c.id)}>
-                {c.title || 'Untitled'}
-              </button>
-              <Badge tone={TARGET_TONE[t.status]}>{TARGET_STATUS[t.status]}</Badge>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
   )
 }

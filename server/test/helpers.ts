@@ -35,7 +35,7 @@ export async function makeApp(overrides: Partial<AppConfig> = {}): Promise<INest
 
 /** A content item to hang handoffs off. */
 export async function contentItem(app: INestApplication, title = 'Test item'): Promise<string> {
-  const r = await as(app, basic).post('/api/content-items', { title })
+  const r = await as(app, basic).post('/api/content-items', { title, hookKind: 'other' })
   if (r.status !== 201) throw new Error(`content item: ${r.status} ${JSON.stringify(r.body)}`)
   return r.body.id
 }
@@ -48,7 +48,7 @@ export const as = (app: INestApplication, auth: string) => {
   return {
     get: (url: string) => agent.get(url).set('authorization', auth),
     post: (url: string, body: object) => agent.post(url).set('authorization', auth).send(body),
-    patch: (url: string, body: object) => agent.patch(url).set('authorization', auth).send(body),
+    patch: (url: string, body: object, source = 'api') => agent.patch(url).set('authorization', auth).set('x-growth-source', source).send(body),
     put: (url: string, body: object) => agent.put(url).set('authorization', auth).send(body),
     delete: (url: string) => agent.delete(url).set('authorization', auth),
   }

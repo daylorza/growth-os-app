@@ -13,7 +13,7 @@ const firstLine = (s: string) => s.split('\n').find((l) => l.trim())?.slice(0, 1
 export async function NextSteps() {
   if (!apiBase()) return null
   const [items, profile] = await Promise.all([apiGet<ContentItem[]>('/api/content-items').catch(() => []), apiGet<Profile>('/api/profile').catch(() => null)])
-  const open = items.filter((c) => c.status !== 'killed').sort((a, b) => a.plannedDate.localeCompare(b.plannedDate)).slice(0, MAX)
+  const open = items.filter((c) => !c.demo && c.status !== 'killed').sort((a, b) => a.plannedDate.localeCompare(b.plannedDate)).slice(0, MAX)
   if (!open.length) return null
   const steps = await Promise.all(open.map((c) => apiGet<NextStep>(`/api/content-items/${encodeURIComponent(c.id)}/next-step`).catch(() => null)))
   const name = (o: string) => (o === 'creator' ? (profile?.creatorName ?? 'Creator') : (profile?.agents[o as 'analyst' | 'creative']?.name ?? o))
@@ -42,10 +42,11 @@ export async function NextSteps() {
                   <dt>Result</dt>
                   <dd>{n.latestResult ? `${n.latestResult.id} · ${firstLine(n.latestResult.body)}` : 'None yet'}</dd>
                   <dt>Waiting on you</dt>
-                  <dd>{n.openApprovals.length}</dd>
+                  <dd>{n.openApprovals.map(h => h.id).join(', ') || 'None'}</dd>
                 </dl>
-                {n.overdueHandoffs.length > 0 && <p className="text-xs text-warn">{n.overdueHandoffs.length} handoff(s) unread for more than 24h: {n.overdueHandoffs.map((h) => h.id).join(', ')}</p>}
-                <DecisionButtons key={`${n.contentItem.id}:${n.contentItem.status}:${n.contentItem.approval}`} id={n.contentItem.id} state={decisionState(n.contentItem.status, n.contentItem.approval)} />
+                {n.overdueHandoffs.length > 0 && <p className="text-xs text-warn">Overdue handoffs: {n.overdueHandoffs.map((h) => h.id).join(', ')}</p>}
+                {n.contentItem.hookKind ? <p>Hook: {n.contentItem.hookKind}</p> : <p>Choose a hook format in Content Engine before approval.</p>}
+                <DecisionButtons canApprove={!!n.contentItem.hookKind} key={`${n.contentItem.id}:${n.contentItem.status}:${n.contentItem.approval}`} id={n.contentItem.id} state={decisionState(n.contentItem.status, n.contentItem.approval)} />
               </article>
             ),
         )}

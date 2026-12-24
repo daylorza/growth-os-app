@@ -305,7 +305,7 @@ describe('next step', () => {
 describe('measure requests for posts published through Buffer', () => {
   const H = 3_600_000
   const published = Date.parse('2026-11-10T12:00:00.000Z')
-  const target = (platform: PublishTarget['platform'], over: Partial<PublishTarget> = {}): PublishTarget => ({ platform, caption: 'c', scheduledAt: new Date(published).toISOString(), status: 'sent', bufferPostId: `b-${platform}`, liveUrl: `https://example.com/${platform}/1`, error: '', ...over })
+  const target = (platform: PublishTarget['platform'], over: Partial<PublishTarget> = {}): PublishTarget => ({ platform, caption: 'c', sentAt: new Date(published).toISOString(), scheduledAt: new Date(published).toISOString(), status: 'sent', bufferPostId: `b-${platform}`, liveUrl: `https://example.com/${platform}/1`, error: '', ...over })
   const metrics = (readAfterHours: number, values: TargetMetric[] = [{ type: 'views', name: 'Views', value: 1200, unit: 'count' }, { type: 'engagementRate', name: 'Engagement Rate', value: 4.5, unit: 'percentage' }]) => ({ source: 'buffer' as const, measuredAt: new Date(published + (readAfterHours - 2) * H).toISOString(), readAt: new Date(published + readAfterHours * H).toISOString(), values })
 
   async function setup(targets: PublishTarget[]) {
@@ -328,7 +328,8 @@ describe('measure requests for posts published through Buffer', () => {
     expect(await run(26)).toEqual([`H-MEASURE-${id}-24h`])
     const text = (await body(24))!
     expect(text).toContain('anything not listed is UNKNOWN, never 0')
-    expect(text).toContain('- Threads (https://example.com/threads/1): Views 1,200, Engagement Rate 4.5% (measured by Buffer 2026-11-11T12:00:00.000Z, about 24h after it went out).')
+    expect(text).toContain('- Threads (https://example.com/threads/1): Views 1,200 (measured by Buffer 2026-11-11T12:00:00.000Z, about 24h after it went out).')
+    expect(text).not.toContain('Engagement Rate 4.5%')
     expect(text).toMatch(/- X \(https:\/\/example\.com\/x\/1\): Buffer had no metrics yet \(checked .*; UNKNOWN\)\./)
     await app.close()
   })

@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common'
 import { MongoClient, MongoServerError, type Collection, type Db, type Document } from 'mongodb'
 import type { BaseDoc } from '@growth-os/contracts'
 import { COLLECTIONS, DuplicateIdError, Store, type CollectionName, type Filter, type Repository } from './store'
@@ -17,13 +18,19 @@ class MongoRepository<T extends BaseDoc> implements Repository<T> {
     try {
       await this.c.insertOne({ ...doc })
     } catch (e) {
-      if (e instanceof MongoServerError && e.code === 11000) throw new DuplicateIdError(doc.id)
+      if (e instanceof MongoServerError && e.code === 11000) {
+        if (!e.keyPattern?.id) throw new ConflictException('Coupon or checkout already recorded.')
+        throw new DuplicateIdError(doc.id)
+      }
       throw e
     }
     return doc
   }
   async replace(doc: T) {
-    const r = await this.c.replaceOne({ id: doc.id }, { ...doc })
+    const r = await this.c.replaceOne({ id: doc.id }, { ...doc }).catch(e => {
+      if (e instanceof MongoServerError && e.code === 11000) throw new ConflictException('Coupon or checkout already recorded.')
+      throw e
+    })
     return r.matchedCount ? doc : null
   }
   async remove(id: string) {
@@ -44,6 +51,8 @@ export class MongoStore extends Store {
     await client.connect()
     const db = client.db(dbName)
     await Promise.all(COLLECTIONS.map((name) => db.collection(name).createIndex({ id: 1 }, { unique: true })))
+    for (const [collection, field] of [['content_items', 'couponCode'], ['leads', 'checkoutId']])
+      await db.collection(collection).createIndex({ [field]: 1 }, { unique: true, partialFilterExpression: { [field]: { $type: 'string' } } })
     return new MongoStore(client, db)
   }
 

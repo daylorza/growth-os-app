@@ -2,13 +2,13 @@
 
 import Link from 'next/link'
 import { Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Badge, Button, Card, CardTitle, ConfirmButton, CopyButton, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
-import { nowStamp, today } from '../lib/dates'
+import { nowStamp, shortDateTime, today } from '../lib/dates'
 import { CATEGORY, ENGAGEMENT_PLATFORM, NEEDS_ACTION, REPLY_CHANNEL, REPLY_STATUS } from '../lib/labels'
 import { alreadyHandled, campaignFor, channelFor, earlierContact, fillTemplate, isPostLink, isRepeatReply, keywordActivationError, matchKeywords, nextId, replyApproveError, replyRiskWarnings, sameRecipient } from '../lib/rules'
-import { patch, remove, upsert, useAppState } from '../lib/store'
+import { patch, remove, upsert, useAppState, useSnapshotDate, useSyncStatus } from '../lib/store'
 import type { CommentCategory, Engagement, EngagementPlatform, KeywordRule, LeadType, ReplyChannel, ReplyStatus, Resource } from '../lib/types'
 
 const TABS: Record<string, { label: string; statuses: ReplyStatus[] }> = {
@@ -19,15 +19,23 @@ const TABS: Record<string, { label: string; statuses: ReplyStatus[] }> = {
 
 export default function EngagementHub() {
   const s = useAppState()
+  const asOf = useSnapshotDate()
   const [tab, setTab] = useState<keyof typeof TABS>('todo')
+  const [now, setNow] = useState(0)
+  useEffect(() => {
+    const initial = setTimeout(() => setNow(Date.now()), 0)
+    const timer = setInterval(() => setNow(Date.now()), 30000)
+    return () => { clearTimeout(initial); clearInterval(timer) }
+  }, [])
+  const due = (e: Engagement) => !e.reviewAfter || Date.parse(e.reviewAfter) <= now
   const list = s.engagements
     .filter((e) => TABS[tab].statuses.includes(e.status))
-    .sort((a, b) => Number(b.status === 'escalated') - Number(a.status === 'escalated') || b.createdAt.localeCompare(a.createdAt))
+    .sort((a, b) => Number(b.status === 'escalated') - Number(a.status === 'escalated') || Number(due(b)) - Number(due(a)) || b.createdAt.localeCompare(a.createdAt))
 
   return (
     <>
-      <PageHeader eyebrow="Engagement Hub" title="Comments, keywords and conversations">
-        Everyone who needs an answer, with a draft reply in your voice. Approve a reply, then post it yourself or send it via {s.profile.agents.creative.name}. Nothing is sent without your approval.
+      <PageHeader eyebrow="Inbox" title="Comments &amp; conversations">
+        Community comments, direct messages and Threads discovery. Review new targets in pairs, 30 minutes apart. This dashboard does not send replies.
       </PageHeader>
 
       <CommentForm />
@@ -35,7 +43,7 @@ export default function EngagementHub() {
       <Card className="mt-4">
         <div className="mb-4 flex flex-wrap gap-1" role="group" aria-label="Filter engagement queue">
           {Object.entries(TABS).map(([k, t]) => {
-            const n = s.engagements.filter((e) => t.statuses.includes(e.status)).length
+            const count = s.engagements.filter(e => t.statuses.includes(e.status)).length
             return (
               <button
                 key={k}
@@ -43,7 +51,9 @@ export default function EngagementHub() {
                 aria-pressed={tab === k}
                 className={cx('rounded-lg px-3 py-1.5 text-sm', tab === k ? 'bg-ink-700 text-fg' : 'text-muted hover:text-fg')}
               >
-                {t.label} <span className="ml-1 text-xs text-faint tabular-nums">{n}</span>
+                {t.label}
+                {asOf && count > 0 && <><span className="ml-2 tabular-nums">{count}</span>
+                  <small className="block text-faint">Inbox snapshot / {asOf}</small></>}
               </button>
             )
           })}
@@ -55,7 +65,7 @@ export default function EngagementHub() {
         ) : (
           <div className="flex flex-col gap-3">
             {list.map((e) => (
-              <EngagementCard key={e.id} e={e} />
+              <EngagementCard key={e.id} e={e} due={due(e)} />
             ))}
           </div>
         )}
@@ -69,23 +79,25 @@ export default function EngagementHub() {
 
 function CommentForm() {
   const s = useAppState()
-  const empty = { platform: 'tiktok' as EngagementPlatform, sourcePost: '', author: '', comment: '' }
+  const empty = { platform: 'tiktok' as EngagementPlatform, sourcePost: '', author: '', comment: '', channel: 'comment' as ReplyChannel }
   const [f, setF] = useState(empty)
-  const matches = f.comment ? matchKeywords(f.comment, s.keywords, f.sourcePost) : []
+  const matches = f.comment && f.channel === 'comment' ? matchKeywords(f.comment, s.keywords, f.sourcePost) : []
   return (
     <Card>
-      <CardTitle>Add a comment or mention</CardTitle>
+      <CardTitle>Add a comment or DM</CardTitle>
       <form
         className="grid gap-3"
         onSubmit={(ev) => {
           ev.preventDefault()
           if (!f.comment.trim()) return
-          const rule = matches[0]
+          const active = matches.filter(m => m.active)
+          const rule = active.length === 1 ? active[0] : undefined
           const draft = rule ? fillTemplate(rule.replyTemplate, f.author) : ''
           upsert('engagements', {
             id: nextId('E', s.engagements),
             ...f,
-            keyword: matches.map((m) => m.keyword).join(', '),
+            channel: rule && !rule.autoSend && /\bdm\b/i.test(rule.deliveryMethod) ? 'dm' : f.channel,
+            keyword: rule?.keyword ?? '',
             category: 'question',
             draftReply: draft,
             status: draft ? 'drafted' : 'new',
@@ -97,7 +109,8 @@ function CommentForm() {
           setF(empty)
         }}
       >
-        <div className="grid gap-3 sm:grid-cols-[8rem_1fr_1fr]">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[9rem_10rem_1fr_1fr]">
+          <Field label="Received as">{(id) => <Select id={id} options={REPLY_CHANNEL} value={f.channel} onChange={channel => setF({ ...f, channel })} />}</Field>
           <Field label="Platform">{(id) => <Select id={id} options={ENGAGEMENT_PLATFORM} value={f.platform} onChange={(platform) => setF({ ...f, platform })} />}</Field>
           <Field label="Source post (ID or URL)">{(id) => <Input id={id} value={f.sourcePost} onChange={(e) => setF({ ...f, sourcePost: e.target.value })} />}</Field>
           <Field label="Handle" hint="Public handle only. No personal details.">
@@ -121,7 +134,7 @@ function CommentForm() {
   )
 }
 
-function EngagementCard({ e }: { e: Engagement }) {
+function EngagementCard({ e, due }: { e: Engagement; due: boolean }) {
   const s = useAppState()
   const [error, setError] = useState<string | null>(null)
   const set = (changes: Partial<Engagement>) => {
@@ -140,24 +153,18 @@ function EngagementCard({ e }: { e: Engagement }) {
   const link = /^https?:\/\/\S+$/.test(e.sourcePost.trim()) ? e.sourcePost.trim() : null
   const creative = s.profile.agents.creative.name
   const creativeLane = (['tiktok', 'threads', 'instagram'] as const).includes(e.platform as 'tiktok')
-  // A send request counts only for the text it carried: after the reply is edited and re-approved, it can be sent again.
-  const sendRequested = !!e.draftReply.trim() && s.handoffs.some((h) => h.to === 'creative' && h.refs?.some((r) => r.collection === 'engagement_queue' && r.id === e.id) && h.message.includes(e.draftReply))
   const channel = channelFor(e, s.keywords)
-  // A comment reply needs the post or comment itself; a profile link sends the agent looking, and it ends up in DMs.
+  const evidence = JSON.stringify({ platform: e.platform, account: e.account ?? '', author: e.author, sourcePost: e.sourcePost, channel, draftReply: e.draftReply })
+  const requested = s.handoffs.some(h => h.from === 'creator' && h.to === 'creative' && h.refs?.some(r => r.collection === 'engagement_queue' && r.id === e.id) && h.message.endsWith(`\n${evidence}`))
   const noTarget = channel === 'comment' && !(link && isPostLink(link))
-  const sendBlocked = sendRequested ? `Already asked ${creative}` : answered || contacted.length ? 'Already answered or dismissed for this person. Check the conversation and reply yourself.' : noTarget ? 'Add the link to the post or comment first (not the profile).' : null
-  const askToSend = () => {
-    const who = e.author && `@${e.author.replace(/^@/, '')}`
-    const where = [ENGAGEMENT_PLATFORM[e.platform], e.account, who].filter(Boolean).join(' · ')
-    const how = channel === 'dm' ? `Channel: direct message. Send it in your conversation with ${who || 'them'}. Do not post it as a comment.` : `Channel: comment reply. Post it as a public reply under their comment on ${link}. Do not DM them.`
-    const earlier = already.length ? ` Earlier items for this person: ${already.map((o) => `${o.id} (${REPLY_STATUS[o.status]}${o.note ? `: ${o.note}` : ''})`).join('; ')}. If any of them already covered this, do not send.` : ''
+  const verify = () => {
     upsert('handoffs', {
       id: nextId('H', s.handoffs),
       from: 'creator',
       to: 'creative',
       itemId: `AUDIT-${today()}`,
       type: 'question',
-      message: `Send the approved reply on ${e.id} (${where}${link ? `, ${link}` : ''}). ${how}\n\nFirst open your conversation with them and the comment's replies: if ${s.profile.creatorName} already messaged them this link or answered there, do not send; set ${e.id} to status dismissed and add "Not sent: already DM'd by the creator, <date>" (or "already replied") to its note instead.${earlier} Otherwise send exactly this text, once:\n\n${e.draftReply}\n\nThen mark it done: PATCH /api/engagement-queue/${e.id} with status sent_by_agent (reply text unchanged) and add "Sent by the creative agent, <time>" to its note.`,
+      message: `Verify external delivery only. Do not send, post or reply. If an existing delivery exactly matches the following data, log its external ID as deliveryProof with status sent_by_agent on ${e.id}. Otherwise leave it pending.\n${evidence}`,
       refs: [{ collection: 'engagement_queue', id: e.id }],
       createdAt: nowStamp(),
       acknowledged: false,
@@ -185,6 +192,8 @@ function EngagementCard({ e }: { e: Engagement }) {
     <article className={cx('rounded-xl border bg-ink-900 p-4', e.status === 'escalated' ? 'border-danger/40' : 'border-ink-600')}>
       <header className="flex flex-wrap items-center gap-2 text-xs">
         <Mono>{e.id}</Mono>
+        <Badge>{REPLY_CHANNEL[channel]}</Badge>
+        {e.reviewAfter && <Badge>{due ? 'Batch ready' : `Review ${shortDateTime(e.reviewAfter)}`}</Badge>}
         <span className="text-muted">{ENGAGEMENT_PLATFORM[e.platform]}{e.account ? ` · ${e.account}` : ''}</span>
         {e.author && <span className="text-muted">@{e.author.replace(/^@/, '')}</span>}
         {link ? (
@@ -195,10 +204,12 @@ function EngagementCard({ e }: { e: Engagement }) {
           e.sourcePost && <span className="truncate text-faint">on {e.sourcePost}</span>
         )}
         {e.keyword && <Badge tone="accent">{e.keyword}</Badge>}
-        <span className="ml-auto"><Badge tone={e.status === 'escalated' ? 'danger' : e.status === 'approved' || e.status === 'sent_by_agent' ? 'ok' : 'neutral'}>{e.status === 'sent_by_agent' ? `Sent by ${creative}` : REPLY_STATUS[e.status]}</Badge></span>
+        <span className="ml-auto"><Badge tone={e.status === 'escalated' ? 'danger' : e.status === 'approved' || e.status === 'sent_by_agent' ? 'ok' : 'neutral'}>{e.status === 'sent_by_agent' ? `${e.deliveryProof ? 'Logged' : 'Sent'} by ${creative}` : REPLY_STATUS[e.status]}</Badge></span>
       </header>
       <p className="mt-3 text-sm">“{e.comment}”</p>
       {e.note && <p className="mt-1 text-xs text-muted">Note: {e.note}</p>}
+      {e.status === 'sent_by_agent' && <p className="text-xs text-muted">Receipt: {e.deliveryProof || e.note || 'UNKNOWN'} / {e._meta?.updatedBy || creative} / {shortDateTime(e._meta?.updatedAt || e.updatedAt)}</p>}
+      {e.campaignId && <p className="text-xs text-muted">Exact campaign draft / {e.campaignId}. Delivery is external.</p>}
 
       <div className="mt-3 grid gap-3 sm:grid-cols-[14rem_1fr]">
         <Field label="Category">
@@ -231,7 +242,7 @@ function EngagementCard({ e }: { e: Engagement }) {
           {(id) => <Input id={id} disabled={locked} value={e.sourcePost} placeholder="https://www.tiktok.com/@you/video/…" onChange={(ev) => set({ sourcePost: ev.target.value })} />}
         </Field>
       </div>
-      {creativeLane && e.status === 'approved' && noTarget && !sendRequested && <Notice>Comment reply without a link to the post or comment. Add it before sending via {creative}.</Notice>}
+      {creativeLane && e.status === 'approved' && noTarget && !requested && <Notice>Comment reply without a link to the post or comment. Add it before verification.</Notice>}
       {campaign && (
         <p className="mt-2 text-xs text-muted">
           Campaign DM: <Mono>{campaign.keyword}</Mono>{resource ? ` → ${resource.name}` : ''}
@@ -257,8 +268,9 @@ function EngagementCard({ e }: { e: Engagement }) {
       {!locked && (
         <footer className="mt-3 flex flex-wrap items-center gap-2">
           {e.status !== 'approved' ? (
-            <Button size="sm" variant="primary" onClick={() => {
-              const err = replyApproveError(e, s.profile.creatorName)
+            <Button size="sm" variant="primary" disabled={!due} onClick={() => {
+              const err = (channel !== 'dm' || e.reviewAfter) && /https?:|www\.|[\p{L}\d-]+\.[\p{L}]{2,}\b/iu.test(e.draftReply)
+                ? 'Keep links out of replies. Use your own first comment or bio.' : replyApproveError(e, s.profile.creatorName)
               if (err) setError(err)
               else set({ status: 'approved' })
             }}>
@@ -273,8 +285,8 @@ function EngagementCard({ e }: { e: Engagement }) {
                 </a>
               )}
               {creativeLane && (
-                <ConfirmButton size="sm" disabled={!!sendBlocked} message={`Ask ${creative} to send this exact reply as a ${REPLY_CHANNEL[channel].toLowerCase()} on ${ENGAGEMENT_PLATFORM[e.platform]}?`} onConfirm={askToSend} title={sendBlocked ?? `${creative} sends it on its next run`}>
-                  {sendRequested ? `Asked ${creative} to send` : `Send via ${creative}`}
+                <ConfirmButton key={evidence} size="sm" disabled={requested || answered || !!contacted.length || noTarget} message={`Ask ${creative} to check the existing conversation? This sends no reply.`} onConfirm={verify}>
+                  {requested ? `Asked ${creative} to verify` : `Verify with ${creative}`}
                 </ConfirmButton>
               )}
               <Button size="sm" variant="primary" onClick={() => set({ status: 'posted_by_day' })}>I posted it</Button>
@@ -322,7 +334,7 @@ function Resources({ resources, keywords }: { resources: Resource[]; keywords: K
               variant="ghost"
               message={`Delete resource ${r.name}? Campaigns using it switch off.`}
               onConfirm={() => {
-                for (const k of keywords.filter((x) => x.resourceId === r.id)) patch('keywords', k.id, { resourceId: '', approvedResource: '', active: false })
+                for (const k of keywords.filter((x) => x.resourceId === r.id)) patch('keywords', k.id, { resourceId: '', approvedResource: '', active: false, autoSend: false })
                 remove('resources', r.id)
               }}
             >
@@ -374,12 +386,13 @@ function PostUrls({ id, urls, onChange }: { id: string; urls: string[]; onChange
 }
 
 function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: Resource[] }) {
+  const sync = useSyncStatus()
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [newKw, setNewKw] = useState('')
   const set = (r: KeywordRule, changes: Partial<KeywordRule>) => {
     const next = { ...r, ...changes }
     // Editing a live rule re-checks it; a rule that loses its resource is switched off.
-    patch('keywords', r.id, keywordActivationError(next) ? { ...changes, active: false } : changes)
+    patch('keywords', r.id, { ...changes, autoSend: false, ...(keywordActivationError(next) ? { active: false } : {}) })
   }
   return (
     <Card className="mt-4">
@@ -424,6 +437,15 @@ function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: R
               <Field label="Starting reply (edit per comment)" hint="{name} becomes the person's name or handle." className="sm:col-span-2">
                 {(id) => <Textarea id={id} value={r.replyTemplate} onChange={(e) => set(r, { replyTemplate: e.target.value })} />}
               </Field>
+              <div className="sm:col-span-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" role="switch" checked={!!r.autoSend}
+                    disabled={sync.mode !== 'endpoint' || sync.pending || (!r.autoSend && (!r.active || !r.postUrls?.length || !r.resourceId))}
+                    onChange={e => patch('keywords', r.id, { autoSend: e.target.checked })}/>
+                  Auto-send permission / {r.autoSend ? 'On' : 'Off'} / no sender connected
+                </label>
+                <p className="mt-1 text-xs text-muted">Permission covers exact drafts and external receipts only. Use DM, explicit HTTPS posts and the exact resource URL. Edits revoke permission.</p>
+              </div>
               {errors[r.id] && <div className="sm:col-span-2"><Notice tone="danger">{errors[r.id]}</Notice></div>}
               <div className="flex gap-2 sm:col-span-2">
                 <Button
@@ -432,7 +454,7 @@ function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: R
                   onClick={() => {
                     const err = r.active ? null : keywordActivationError(r)
                     setErrors({ ...errors, [r.id]: err ?? '' })
-                    if (!err) patch('keywords', r.id, { active: !r.active })
+                    if (!err) patch('keywords', r.id, { active: !r.active, autoSend: false })
                   }}
                 >
                   {r.active ? 'Deactivate' : 'Activate'}

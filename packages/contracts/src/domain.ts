@@ -91,6 +91,9 @@ export interface TargetMetrics {
 }
 
 export interface PublishTarget {
+  sentAt?: string
+  hookKind?: ContentItem['hookKind']
+  checkpoints?: Partial<Record<'24h' | '72h' | '168h', TargetMetrics>>
   platform: Platform
   caption: string
   /** When Buffer publishes it: an ISO date-time chosen by the creator. */
@@ -109,6 +112,8 @@ export interface PublishTarget {
 }
 
 export interface ContentItem extends BaseDoc {
+  hookKind?: 'curiosity' | 'opinion' | 'outcome' | 'other'
+  couponCode?: string
   title: string
   owner: Owner
   status: ContentStatus
@@ -148,6 +153,9 @@ export const REPLY_CHANNELS = ['comment', 'dm'] as const
 export type ReplyChannel = (typeof REPLY_CHANNELS)[number]
 
 export interface Engagement extends BaseDoc {
+  campaignId?: string
+  deliveryProof?: string
+  reviewAfter?: string
   platform: EngagementPlatform
   /** The creator's account it came in on, e.g. a personal or a brand handle. Empty when there is only one. */
   account: string
@@ -209,6 +217,9 @@ export interface Experiment extends BaseDoc {
 export const LEAD_TYPES = ['client_inquiry', 'collaboration', 'partnership', 'sponsor'] as const
 export const LEAD_STATUSES = ['new', 'day_reviewing', 'discovery_call', 'won', 'parked', 'lost'] as const
 export interface Lead extends BaseDoc {
+  couponCode?: string
+  checkoutId?: string
+  contentItemId?: string
   handle: string
   platform: EngagementPlatform | 'other'
   type: (typeof LEAD_TYPES)[number]
@@ -243,6 +254,7 @@ export interface AudienceSnapshot extends BaseDoc {
 }
 
 export interface KeywordRule extends BaseDoc {
+  autoSend?: boolean
   keyword: string
   approvedResource: string
   deliveryMethod: string

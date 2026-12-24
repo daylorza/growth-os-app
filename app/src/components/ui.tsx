@@ -237,9 +237,9 @@ export function Stat({ label, value, icon, note }: { label: string; value: React
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-ink-600 px-5 py-8 text-center">
+    <div className="flex flex-wrap gap-x-2 text-sm text-muted">
       <p className="text-sm font-medium">{title}</p>
-      {children && <div className="mt-2 text-sm text-muted">{children}</div>}
+      {children && <div>{children}</div>}
     </div>
   )
 }

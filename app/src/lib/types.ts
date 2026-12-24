@@ -30,6 +30,9 @@ export interface PostMetrics {
 export type TargetStatus = 'draft' | 'approved' | 'scheduled' | 'sent' | 'failed' | 'cancelled'
 
 export interface PublishTarget {
+  sentAt?: string
+  hookKind?: ContentItem['hookKind']
+  checkpoints?: Partial<Record<'24h' | '72h' | '168h', TargetMetrics>>
   platform: Platform
   caption: string
   /** ISO date-time Buffer publishes at. */
@@ -54,6 +57,8 @@ export interface TargetMetrics {
 }
 
 export interface ContentItem {
+  hookKind?: 'curiosity' | 'opinion' | 'outcome' | 'other'
+  couponCode?: string
   id: string
   title: string
   owner: Owner
@@ -101,6 +106,10 @@ export type ReplyChannel = 'comment' | 'dm'
 export type ReplyStatus = 'new' | 'drafted' | 'approved' | 'posted_by_day' | 'sent_by_agent' | 'escalated' | 'dismissed'
 
 export interface Engagement {
+  campaignId?: string
+  deliveryProof?: string
+  reviewAfter?: string
+  _meta?: { updatedBy: string; updatedAt: string }
   id: string
   platform: EngagementPlatform
   /** The creator's account it came in on (e.g. personal or brand). Older items have none. */
@@ -122,6 +131,7 @@ export interface Engagement {
 }
 
 export interface KeywordRule {
+  autoSend?: boolean
   id: string
   keyword: string
   approvedResource: string
@@ -190,6 +200,9 @@ export type LeadType = 'client_inquiry' | 'collaboration' | 'partnership' | 'spo
 export type LeadStatus = 'new' | 'day_reviewing' | 'discovery_call' | 'won' | 'parked' | 'lost'
 
 export interface Lead {
+  couponCode?: string
+  checkoutId?: string
+  contentItemId?: string
   id: string
   handle: string
   platform: EngagementPlatform | 'other'
@@ -287,11 +300,13 @@ export interface Profile {
   projectName: string
   handles: Partial<Record<HandleKey, string>>
   agents: { analyst: AgentProfile; creative: AgentProfile }
-  /** True for the fictional sample creator shown in the public demo. */
+  /** Legacy fixture marker. Never load these profiles into a real workspace. */
   sample: boolean
 }
 
 export interface AppState {
+  integrations?: { community: string; discovery: string }
+  observations?: readonly import('./remote').ServerSnapshot[]
   version: 1
   profile: Profile
   brief: Record<BriefKey, BriefField>
@@ -312,5 +327,5 @@ export interface AppState {
 }
 
 export type CollectionKey = {
-  [K in keyof AppState]: AppState[K] extends { id: string }[] ? K : never
+  [K in keyof AppState]-?: AppState[K] extends { id: string }[] ? K : never
 }[keyof AppState]

@@ -21,7 +21,7 @@ export const ENGAGEMENT_PLATFORM: Record<EngagementPlatform, string> = { ...PLAT
 
 export const TARGET_STATUS: Record<TargetStatus, string> = {
   draft: 'Draft',
-  approved: 'Approved, sending to Buffer',
+  approved: 'Approved, not yet queued',
   scheduled: 'Scheduled in Buffer',
   sent: 'Live',
   failed: 'Failed',
@@ -50,7 +50,7 @@ export const CONTENT_STATUS: Record<ContentStatus, string> = {
   draft: 'Draft',
   needs_review: 'Needs review',
   approved: 'Approved',
-  scheduled: 'Scheduled by you',
+  scheduled: 'Scheduled in Buffer',
   published: 'Published',
   failed: 'Failed',
   killed: 'Killed',

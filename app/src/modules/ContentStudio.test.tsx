@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { addDays, fromLocalInput, today } from '../lib/dates'
+import { version } from '../lib/engine'
 import { publishBlock } from '../lib/rules'
-import { createSampleSeed, SAMPLE_PROFILE } from '../lib/seed'
+import { createSampleSeed, SAMPLE_PROFILE } from '../lib/fixtures'
 import { getState, resetAll } from '../lib/store'
+import ContentStudio from './ContentStudio'
 
 const PUBLISH_BLOCK = publishBlock(SAMPLE_PROFILE.creatorName)
 const APPROVE = `Approve (${SAMPLE_PROFILE.creatorName})`
-import ContentStudio from './ContentStudio'
 
 const c001 = () => getState().content.find((c) => c.id === 'C-001')!
 
@@ -79,5 +81,21 @@ it('identifies Threads items and exposes the selected calendar view', () => {
   expect(screen.getByTitle(new RegExp(`^${item.id} ·`)).textContent).toContain('Threads')
   fireEvent.click(screen.getByRole('button', { name: 'list' }))
   expect(screen.getByRole('button', { name: 'list' }).getAttribute('aria-pressed')).toBe('true')
+  cleanup()
+})
+
+it('places each version on its scheduled local date rather than the brief date or list position', () => {
+  const s = createSampleSeed()
+  const scheduled = addDays(today(), 3)
+  const item = { ...s.content[0], plannedDate: today(), targets: [
+    { ...version('threads', 'Later'), status: 'scheduled' as const, scheduledAt: fromLocalInput(`${scheduled}T19:15`), bufferPostId: 'confirmed' },
+    { ...version('x', 'Earlier'), status: 'approved' as const, scheduledAt: fromLocalInput(`${today()}T09:10`) },
+  ] }
+  resetAll({ ...s, content: [item] })
+  render(<ContentStudio />)
+  const day = (date: string) => within(screen.getByLabelText(`New brief on ${date}`).parentElement!.parentElement!)
+  expect(day(scheduled).getByText('19:15 Threads')).toBeTruthy()
+  expect(day(today()).getByText('09:10 X')).toBeTruthy()
+  expect(day(today()).queryByText('19:15 Threads')).toBeNull()
   cleanup()
 })

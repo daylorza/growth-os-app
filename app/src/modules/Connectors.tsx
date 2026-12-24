@@ -25,11 +25,11 @@ export default function ConnectorsCard() {
   const inUse = (c: ConnectorDef) => !!c.reader || !!s.profile.handles[c.id]?.trim() || connections.some((x) => x.id === c.id)
   const active = CONNECTORS.filter(inUse)
   const unused = CONNECTORS.filter((c) => !inUse(c))
-  const read = active.filter((c) => c.reader).length
+
 
   return (
     <Card className="mt-4">
-      <CardTitle right={<Badge tone={read ? 'ok' : 'neutral'}>{read} read by your agents</Badge>}>Accounts and connectors</CardTitle>
+      <CardTitle>Accounts and connectors</CardTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">
         Read-only. Your agents read these accounts with their own access and record what they see here. Nothing on this page can post, reply or message.
       </p>
@@ -65,7 +65,7 @@ function ConnectorRow({ c, server, connection, onConnections }: { c: ConnectorDe
   ) : apiLast && c.api ? (
     <Badge tone="ok">{c.api.label} · {shortDate(apiLast)}</Badge>
   ) : agent ? (
-    <Badge tone="ok">Read by {agent}</Badge>
+    <Badge>Assigned to {agent}</Badge>
   ) : age ? (
     <Badge tone={age.stale ? 'warn' : 'ok'}>Exports · {shortDate(age.newest)}</Badge>
   ) : (
@@ -137,7 +137,6 @@ function ConnectorRow({ c, server, connection, onConnections }: { c: ConnectorDe
 }
 
 function SyncTikTokButton() {
-  const s = useAppState()
   const [msg, setMsg] = useState<string | null>(null)
   return (
     <>
@@ -155,7 +154,7 @@ function SyncTikTokButton() {
       >
         Sync now
       </Button>
-      {msg && <span className="text-xs text-muted" role="status">{msg} {s.tiktokImport && `(${s.tiktokImport.exports.length} sources in this browser)`}</span>}
+      {msg && <span className="text-xs text-muted" role="status">{msg}</span>}
     </>
   )
 }
@@ -165,15 +164,14 @@ function TikTokImport() {
   const tk = useTikTok()
   const ref = useRef<HTMLInputElement>(null)
   const [result, setResult] = useState<ImportResult | null>(null)
-  const base = vaultSnapshot(s.profile.sample, useToday())
+  const base = vaultSnapshot()
   return (
     <div className="flex flex-col gap-2">
       <FreshnessNotice tk={tk} />
       <p className="text-xs text-faint">
-        {base.exports.length ? `${s.profile.sample ? 'Sample data' : 'Private vault'}: ${base.exports.length} files. ` : ''}
-        Imported in this browser: {s.tiktokImport ? `${s.tiktokImport.exports.length} files` : 'none'}.
+        {base.exports.length ? `TikTok Studio vault / ${base.generatedAt.slice(0,10)}. ` : ''}
+        Imported in this browser: {s.tiktokImport ? s.tiktokImport.generatedAt.slice(0,10) : 'none'}.
       </p>
-      {s.profile.sample && <Notice tone="neutral">This is the fictional sample workspace. Choose “Make it yours” first so real data never mixes with sample data.</Notice>}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={s.profile.sample} onClick={() => ref.current?.click()}>Import TikTok export files</Button>
         <input
