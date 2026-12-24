@@ -79,6 +79,38 @@ export const REPLY_STATUS: Record<ReplyStatus, string> = {
 
 export const REPLY_CHANNEL: Record<ReplyChannel, string> = { comment: 'Comment reply', dm: 'Direct message' }
 
+export const INBOX_SOURCE: Record<import('./types').InboxSource, string> = {
+  manual: 'Manual',
+  threads_connector: 'Threads Connector',
+  buffer_community: 'Buffer Community',
+  agent_sweep: 'Agent Sweep',
+  keyword_campaign: 'Keyword Campaign',
+}
+
+export const HOOK_KIND_LABEL: Record<import('./types').HookKind, string> = {
+  curiosity: 'Curiosity',
+  opinion: 'Opinion',
+  outcome: 'Outcome / Demo',
+}
+
+export const DISCOVERY_STATUS_LABEL: Record<import('./types').DiscoveryStatus, string> = {
+  new: 'Discovered',
+  drafted: 'Grounded draft',
+  approved: 'Approved',
+  queued: 'Stagger queued',
+  completed: 'Replied',
+  skipped: 'Skipped',
+}
+
+export const TENANT_INDUSTRY_LABEL: Record<import('./types').TenantIndustry, string> = {
+  creator: 'Solo Creator',
+  med_spa: 'Med Spa',
+  realtor_team: 'Realtor Team',
+  saas: 'SaaS / Startup',
+  agency: 'Agency',
+  other: 'Other Business',
+}
+
 export const EXPERIMENT_STATUS: Record<ExperimentStatus, string> = {
   planned: 'Planned',
   running: 'Running',

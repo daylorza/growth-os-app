@@ -138,7 +138,16 @@ export interface ContentItem extends BaseDoc {
   mediaUrl?: string
   /** Platform versions to publish through Buffer, at most one per platform. Unset on older items. */
   targets?: PublishTarget[]
+  /** Which hook angle was chosen for filming/posting, so analytics can query winning hook formats. */
+  selectedHook?: (typeof HOOK_KINDS)[number]
+  /** Content item whose measured results inspired this brief (closes the measure-and-learn loop). */
+  sourceItemId?: string
+  /** Per-video promo/coupon code revealed in this video, if any. */
+  couponCode?: string
 }
+
+export const INBOX_SOURCES = ['manual', 'threads_connector', 'buffer_community', 'agent_sweep', 'keyword_campaign'] as const
+export type InboxSource = (typeof INBOX_SOURCES)[number]
 
 export const COMMENT_CATEGORIES = ['question', 'technical', 'appreciation', 'criticism', 'client_inquiry', 'collaboration', 'spam', 'sensitive'] as const
 export const REPLY_STATUSES = ['new', 'drafted', 'approved', 'posted_by_day', 'sent_by_agent', 'escalated', 'dismissed'] as const
@@ -159,6 +168,8 @@ export interface Engagement extends BaseDoc {
   draftReply: string
   /** Unset on older items: a DM campaign item is a DM, anything else a comment reply. */
   channel?: ReplyChannel
+  /** Where this inbox item originated: unified queue of record across connectors and Buffer Community. */
+  inboxSource?: InboxSource
   status: ReplyStatus
   leadId: string
   note: string
@@ -253,6 +264,98 @@ export interface KeywordRule extends BaseDoc {
   resourceId: string
   /** Only comments on these posts count. Empty: any post. */
   postUrls: string[]
+  /** Per-campaign auto-send switch. Off by default; only the creator can turn it on, with strict server guards. */
+  autoSend?: boolean
+}
+
+/** Immutable audit log for every keyword campaign DM fulfillment: who, when, which post, exact text. */
+export interface CampaignLog extends BaseDoc {
+  campaignId: string
+  keyword: string
+  resourceId: string
+  recipient: string
+  platform: EngagementPlatform
+  postUrl: string
+  messageText: string
+  sentAt: string
+  sentBy: string
+  engagementId?: string
+}
+
+export const DISCOVERY_STATUSES = ['new', 'drafted', 'approved', 'queued', 'completed', 'skipped'] as const
+export type DiscoveryStatus = (typeof DISCOVERY_STATUSES)[number]
+
+/** Daily fresh reply discovery target (Threads search etc.), deduped against all prior contacts and scheduled via stagger queue. */
+export interface DiscoveryTarget extends BaseDoc {
+  platform: EngagementPlatform
+  query: string
+  author: string
+  postUrl: string
+  postText: string
+  discoveredAt: string
+  status: DiscoveryStatus
+  draftText: string
+  groundedRefs: Ref[]
+  groundedNotes: string
+  priorContactIds: string[]
+  staggerSlotAt: string
+  staggerBatch: number
+  engagementId: string
+  note: string
+}
+
+/** Per-video promo/coupon code tied to a content item and an offer (e.g. REVAMP series 50% off AI Audit). */
+export interface Coupon extends BaseDoc {
+  code: string
+  series: string
+  contentItemId: string
+  offerName: string
+  discountPct: number
+  stripeCouponId: string
+  stripePromoCodeId: string
+  active: boolean
+  redemptionCount: number
+  createdAt: string
+}
+
+export const REDEMPTION_SOURCES = ['stripe_webhook', 'manual'] as const
+export type RedemptionSource = (typeof REDEMPTION_SOURCES)[number]
+
+/** A coupon redemption (from Stripe checkout or manual log) that automatically generates a follow-up lead. */
+export interface CouponRedemption extends BaseDoc {
+  couponId: string
+  code: string
+  contentItemId: string
+  customerHandle: string
+  stripeSessionId: string
+  amountPaid?: number
+  discountApplied?: number
+  currency: string
+  redeemedAt: string
+  leadId: string
+  source: RedemptionSource
+}
+
+export const TENANT_INDUSTRIES = ['creator', 'med_spa', 'realtor_team', 'saas', 'agency', 'other'] as const
+export type TenantIndustry = (typeof TENANT_INDUSTRIES)[number]
+
+export interface TenantApprovalGate {
+  requireCreatorApproval: boolean
+  bufferOrganizationId: string
+  bufferChannels: Partial<Record<Platform, string>>
+  allowKeywordAutoSend: boolean
+}
+
+/** Multi-tenant client workspace configuration: a second client is config, not a rewrite. */
+export interface TenantConfig extends BaseDoc {
+  name: string
+  industry: TenantIndustry
+  dbName: string
+  active: boolean
+  profile: Profile
+  approvalGate: TenantApprovalGate
+  discoveryQueries: string[]
+  createdAt: string
 }
 
 /** Something the creator gives out, e.g. a guide or a product link. Agents read it; only the creator edits it. */
@@ -315,6 +418,12 @@ export interface Settings {
   tiktokGoal: number
   weeklyTikTokTarget: number
   planChecks: Record<string, boolean>
+  /** Search queries used for daily Threads/social reply discovery. */
+  discoveryQueries?: string[]
+  /** How many approved reply targets go into each staggered batch. */
+  staggerBatchSize?: number
+  /** Minutes between staggered batches so replies never fire all at once. */
+  staggerIntervalMinutes?: number
 }
 
 /** Singleton documents live in one collection keyed by id. */
@@ -360,7 +469,7 @@ export interface Caption extends CreativeDoc {
   hashtags: string
 }
 
-export const EVENTS = ['daily_audit', 'brief_created', 'analysis_created', 'post_published', 'measure_request', 'x_refresh', 'weekly_refresh', 'engagement_sweep', 'experiment_logged', 'approval_given'] as const
+export const EVENTS = ['daily_audit', 'brief_created', 'analysis_created', 'post_published', 'measure_request', 'x_refresh', 'weekly_refresh', 'engagement_sweep', 'threads_discovery', 'experiment_logged', 'approval_given'] as const
 export type EventName = (typeof EVENTS)[number]
 
 /** Body of every webhook POST. `handoffId` is the idempotency key. */

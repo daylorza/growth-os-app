@@ -1,41 +1,114 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-ink-950: #0d0a12;
-  --color-ink-900: #15121b;
-  --color-ink-800: #1c1823;
-  --color-ink-700: #302839;
-  --color-ink-600: #48404f;
-  --color-fg: #f5f2f8;
-  --color-muted: #c2bac9;
-  --color-faint: #aaa1b3;
-  --color-accent: #c39af5;
-  --color-accent-strong: #8b5cf6;
-  --color-ok: #6ee7b7;
-  --color-warn: #f5b14c;
-  --color-danger: #f87171;
+  /* Warm rose-taupe-beige monochrome palette (TARGET-UI_LOOK_AND_FEEL.png) with WCAG AA+ contrast */
+  --color-ink-950: #c3a69c;
+  --color-ink-900: #efe4df;
+  --color-ink-800: #e7d8d2;
+  --color-ink-700: #f7f0ec;
+  --color-ink-600: #b2968c;
+  --color-fg: #241916;
+  --color-muted: #4e3b35;
+  --color-faint: #5f4a43;
+  --color-accent: #6b3e34;
+  --color-accent-strong: #532e26;
+  --color-ok: #1f5940;
+  --color-warn: #7d4910;
+  --color-danger: #8c2323;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
 }
 
 @layer base {
   html {
-    color-scheme: dark;
+    color-scheme: light;
+    min-height: 100%;
+    background:
+      radial-gradient(ellipse 90% 70% at 18% 6%, #e4cfc6 0%, transparent 56%),
+      radial-gradient(ellipse 75% 65% at 86% 18%, #d4b7ac 0%, transparent 60%),
+      radial-gradient(ellipse 80% 70% at 50% 100%, #b08f84 0%, transparent 65%),
+      linear-gradient(155deg, #d7bfb5 0%, #c6a99e 48%, #b39287 100%);
+    background-attachment: fixed;
   }
   body {
-    @apply bg-ink-950 text-fg font-sans antialiased;
+    @apply text-fg font-sans antialiased;
+    background: transparent;
+    min-height: 100dvh;
   }
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-accent;
+    outline: 2px solid #4a2921;
+    outline-offset: 2px;
   }
   ::selection {
-    @apply bg-accent/30;
+    background: rgba(107, 62, 52, 0.22);
+    color: #241916;
   }
 }
 
+/* Frosted glass surface with thin luminous top-left bevel & soft warm elevation */
+.glass-panel {
+  background: linear-gradient(148deg, rgba(252, 246, 243, 0.68) 0%, rgba(240, 227, 221, 0.48) 58%, rgba(231, 214, 206, 0.54) 100%);
+  backdrop-filter: blur(22px) saturate(112%);
+  -webkit-backdrop-filter: blur(22px) saturate(112%);
+  border: 1px solid rgba(255, 251, 248, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 -1px 0 rgba(124, 92, 82, 0.14),
+    0 18px 44px rgba(74, 48, 41, 0.11),
+    0 2px 6px rgba(74, 48, 41, 0.05);
+}
+
+.glass-rail {
+  background: linear-gradient(180deg, rgba(247, 238, 234, 0.62) 0%, rgba(232, 215, 208, 0.56) 100%);
+  backdrop-filter: blur(26px) saturate(115%);
+  -webkit-backdrop-filter: blur(26px) saturate(115%);
+  border-right: 1px solid rgba(255, 250, 247, 0.65);
+  box-shadow: 4px 0 28px rgba(74, 48, 41, 0.08);
+}
+
+.glass-inset {
+  background: linear-gradient(160deg, rgba(255, 251, 248, 0.58) 0%, rgba(242, 230, 224, 0.42) 100%);
+  border: 1px solid rgba(138, 107, 96, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.glass-pill {
+  background: linear-gradient(180deg, rgba(255, 252, 250, 0.74) 0%, rgba(241, 229, 223, 0.52) 100%);
+  border: 1px solid rgba(255, 252, 250, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 4px 14px rgba(74, 48, 41, 0.08);
+}
+
+.glass-orb {
+  background: radial-gradient(circle at 32% 28%, rgba(255, 253, 251, 0.88) 0%, rgba(235, 217, 209, 0.55) 62%, rgba(199, 169, 158, 0.52) 100%);
+  border: 1px solid rgba(255, 252, 250, 0.84);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.9),
+    0 6px 18px rgba(74, 48, 41, 0.14);
+}
+
+.waveform-glow {
+  background: radial-gradient(ellipse 68% 48% at 50% 62%, rgba(255, 252, 248, 0.68) 0%, rgba(255, 247, 242, 0.18) 54%, transparent 78%);
+}
+
 .overview-stage {
-  background: #17131d;
+  background: linear-gradient(140deg, rgba(252, 246, 243, 0.74) 0%, rgba(237, 222, 215, 0.52) 100%);
+}
+
+/* Forced Colors Mode fallback (WCAG & Modern Web Guidance) */
+@media (forced-colors: active) {
+  .glass-panel,
+  .glass-rail,
+  .glass-inset,
+  .glass-pill,
+  .glass-orb {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

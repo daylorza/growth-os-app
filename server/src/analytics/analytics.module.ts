@@ -1,7 +1,22 @@
 import { BadRequestException, Controller, Get, Injectable, Module, Query } from '@nestjs/common'
 import type { WriteContext } from '../common/actor'
-import { METRICS, SeriesQuery, SummaryQuery, type AudienceSnapshot, type BaseDoc, type MetricName, type Platform } from '@growth-os/contracts'
-import { UNKNOWN } from '@growth-os/contracts'
+import {
+  HOOK_KINDS,
+  METRICS,
+  PLATFORMS,
+  PlatformOptionalQuery,
+  SeriesQuery,
+  SummaryQuery,
+  UNKNOWN,
+  type AudienceReport,
+  type AudienceSnapshot,
+  type BaseDoc,
+  type CampaignLog,
+  type ContentItem,
+  type CouponRedemption,
+  type MetricName,
+  type Platform,
+} from '@growth-os/contracts'
 import { Store } from '../db/store'
 
 /**
@@ -140,6 +155,193 @@ SELECT metric, min_by(value, date) AS start, max_by(value, date) AS end,
 FROM daily GROUP BY metric`,
     }
   }
+
+  /** Extracts observed views and engagement rate for a content item on one platform. Never fabricates 0. */
+  private observedPostMetrics(item: ContentItem, platform: Platform): { views: number | null; engagementRate: number | null; sharesPer1k: number | null; source: string } {
+    const target = (item.targets ?? []).find((t) => t.platform === platform && t.status === 'sent' && t.metrics?.values.length)
+    if (target?.metrics) {
+      const find = (types: string[]) => target.metrics!.values.find((v) => types.includes(v.type.toLowerCase()))?.value ?? null
+      const views = find(['views', 'impressions', 'reach'])
+      const er = find(['engagementrate', 'engagement_rate'])
+      const shares = find(['shares', 'reposts', 'retweets'])
+      const reactions = find(['likes', 'reactions'])
+      const comments = find(['comments', 'replies'])
+      const computedEr =
+        er !== null ? er : views && views > 0 && (reactions !== null || comments !== null || shares !== null)
+          ? Math.round((((reactions ?? 0) + (comments ?? 0) + (shares ?? 0)) / views) * 1000) / 10
+          : null
+      const sharesPer1k = shares !== null && views && views > 0 ? Math.round((shares / views) * 10000) / 10 : null
+      return { views, engagementRate: computedEr, sharesPer1k, source: 'buffer' }
+    }
+    if (item.platform === platform && item.metrics) {
+      const views = typeof item.metrics.views === 'number' ? item.metrics.views : null
+      const shares = typeof item.metrics.shares === 'number' ? item.metrics.shares : null
+      const comments = typeof item.metrics.comments === 'number' ? item.metrics.comments : null
+      const saves = typeof item.metrics.saves === 'number' ? item.metrics.saves : null
+      const engagementRate =
+        views && views > 0 && (shares !== null || comments !== null || saves !== null)
+          ? Math.round((((shares ?? 0) + (comments ?? 0) + (saves ?? 0)) / views) * 1000) / 10
+          : null
+      const sharesPer1k = shares !== null && views && views > 0 ? Math.round((shares / views) * 10000) / 10 : null
+      return { views, engagementRate, sharesPer1k, source: item.metrics.source || 'manual' }
+    }
+    return { views: null, engagementRate: null, sharesPer1k: null, source: '' }
+  }
+
+  /**
+   * Hook format performance query: ties post-level metrics back to the brief and hook kind that produced them,
+   * strictly per-platform (never summed across platforms). Missing metrics stay UNKNOWN.
+   */
+  async hookPerformance(q: PlatformOptionalQuery) {
+    const platforms = q.platform ? [q.platform] : [...PLATFORMS]
+    const items = (await this.store.collection<ContentItem>('content_items').list()).filter((c) => !c.demo)
+
+    const byPlatform = Object.fromEntries(
+      platforms.map((platform) => {
+        const relevant = items.filter((c) => c.status === 'published' && (c.platform === platform || (c.targets ?? []).some((t) => t.platform === platform && t.status === 'sent')))
+        const rows = relevant.map((c) => {
+          const m = this.observedPostMetrics(c, platform)
+          const hookKind = c.selectedHook ?? (c.hookOutcome ? 'outcome' : c.hookCuriosity ? 'curiosity' : c.hookOpinion ? 'opinion' : 'curiosity')
+          const hookText = hookKind === 'outcome' ? c.hookOutcome : hookKind === 'opinion' ? c.hookOpinion : c.hookCuriosity
+          return { item: c, hookKind, hookText: hookText || c.title || 'Untitled', ...m }
+        })
+        const viewVals = rows.map((r) => r.views).filter((v): v is number => v !== null && v > 0).sort((a, b) => a - b)
+        const medianViews = viewVals.length ? viewVals[Math.floor(viewVals.length / 2)] : null
+
+        const scored = rows.map((r) => {
+          const viralVelocity = r.views !== null && medianViews && viewVals.length >= 2 ? Math.round((r.views / medianViews) * 10) / 10 : null
+          const hookScore =
+            r.views !== null || r.engagementRate !== null
+              ? Math.min(100, Math.round((Math.min(1, (r.engagementRate ?? 0) / 10) * 55 + Math.min(1, (viralVelocity ?? 1) / 3) * 45) * 10) / 10)
+              : null
+          return {
+            contentItemId: r.item.id,
+            title: r.item.title || 'Untitled',
+            platform,
+            pillar: r.item.pillar,
+            hookKind: r.hookKind,
+            hookText: r.hookText,
+            views: r.views ?? UNKNOWN,
+            engagementRate: r.engagementRate ?? UNKNOWN,
+            sharesPer1k: r.sharesPer1k ?? UNKNOWN,
+            viralVelocity: viralVelocity ?? UNKNOWN,
+            hookScore: hookScore ?? UNKNOWN,
+            source: r.source || UNKNOWN,
+          }
+        })
+
+        const byHookKind = HOOK_KINDS.map((kind) => {
+          const subset = scored.filter((s) => s.hookKind === kind)
+          const viewsNums = subset.map((s) => s.views).filter((v): v is number => typeof v === 'number')
+          const erNums = subset.map((s) => s.engagementRate).filter((v): v is number => typeof v === 'number')
+          const scoreNums = subset.map((s) => s.hookScore).filter((v): v is number => typeof v === 'number')
+          return {
+            kind,
+            count: subset.length,
+            measuredCount: viewsNums.length,
+            avgViews: viewsNums.length ? Math.round(viewsNums.reduce((a, b) => a + b, 0) / viewsNums.length) : UNKNOWN,
+            avgEngagementRate: erNums.length ? Math.round((erNums.reduce((a, b) => a + b, 0) / erNums.length) * 10) / 10 : UNKNOWN,
+            avgHookScore: scoreNums.length ? Math.round((scoreNums.reduce((a, b) => a + b, 0) / scoreNums.length) * 10) / 10 : UNKNOWN,
+          }
+        })
+
+        const rankedKinds = byHookKind.filter((k) => typeof k.avgHookScore === 'number').sort((a, b) => (b.avgHookScore as number) - (a.avgHookScore as number))
+        const winningHookKind: (typeof HOOK_KINDS)[number] | typeof UNKNOWN = rankedKinds[0]?.kind ?? UNKNOWN
+
+        const topHooks = [...scored]
+          .filter((s) => typeof s.hookScore === 'number')
+          .sort((a, b) => (b.hookScore as number) - (a.hookScore as number))
+          .slice(0, 10)
+
+        const allScores = scored.map((s) => s.hookScore).filter((v): v is number => typeof v === 'number')
+        const allEr = scored.map((s) => s.engagementRate).filter((v): v is number => typeof v === 'number')
+        const allVel = scored.map((s) => s.viralVelocity).filter((v): v is number => typeof v === 'number')
+
+        return [
+          platform,
+          {
+            platform,
+            winningHookKind: winningHookKind as string,
+            avgHookScore: allScores.length ? Math.round((allScores.reduce((a, b) => a + b, 0) / allScores.length) * 10) / 10 : UNKNOWN,
+            avgEngagementRate: allEr.length ? Math.round((allEr.reduce((a, b) => a + b, 0) / allEr.length) * 10) / 10 : UNKNOWN,
+            avgViralVelocity: allVel.length ? Math.round((allVel.reduce((a, b) => a + b, 0) / allVel.length) * 10) / 10 : UNKNOWN,
+            measuredViewsTotal: viewVals.length ? viewVals.reduce((a, b) => a + b, 0) : UNKNOWN,
+            byHookKind,
+            topHooks,
+          },
+        ] as const
+      }),
+    )
+
+    return {
+      scopedPlatform: q.platform ?? 'per_platform_only',
+      note: 'Platforms are never summed together. Missing metrics remain UNKNOWN.',
+      platforms: byPlatform,
+    }
+  }
+
+  /**
+   * Per-platform weekly summary: what grew, what flopped, what to make next.
+   * Never sums platforms and never fabricates missing numbers.
+   */
+  async weeklySummary(q: PlatformOptionalQuery) {
+    const platforms = q.platform ? [q.platform] : [...PLATFORMS]
+    const now = new Date()
+    const from = new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10)
+    const to = now.toISOString().slice(0, 10)
+    const [hooksData, redemptions, campaignLogs, reports] = await Promise.all([
+      this.hookPerformance(q),
+      this.store.collection<CouponRedemption>('coupon_redemptions').list(),
+      this.store.collection<CampaignLog>('campaign_logs').list(),
+      this.store.collection<AudienceReport>('reports').list(),
+    ])
+    const recentRedemptions = redemptions.filter((r) => r.redeemedAt.slice(0, 10) >= from)
+    const recentLogs = campaignLogs.filter((l) => l.sentAt.slice(0, 10) >= from)
+    const latestReport = [...reports].sort((a, b) => b.weekOf.localeCompare(a.weekOf))[0]
+
+    const perPlatform = Object.fromEntries(
+      await Promise.all(
+        platforms.map(async (platform) => {
+          const sum = await this.summary({ platform, from, to })
+          const hp = hooksData.platforms[platform]
+          const top = hp.topHooks[0] ?? null
+          const flop = hp.topHooks.length >= 2 ? hp.topHooks.at(-1)! : null
+          const nextIdeas: string[] = []
+          if (hp.winningHookKind !== UNKNOWN) {
+            nextIdeas.push(`Double down on ${hp.winningHookKind} hooks on ${platform} (top score ${top?.hookScore ?? UNKNOWN}).`)
+          } else {
+            nextIdeas.push(`Log 24h/72h/7d metrics for at least two ${platform} posts so hook format winners can be queried.`)
+          }
+          if (latestReport?.repeatedQuestions) {
+            nextIdeas.push(`Answer recurring audience question: ${latestReport.repeatedQuestions.slice(0, 120)}`)
+          }
+          return [
+            platform,
+            {
+              platform,
+              window: { from, to },
+              whatGrew: {
+                followerNet: sum.metrics.followers.net,
+                followerGrowthPct: sum.metrics.followers.growthPct,
+                topPost: top ? { id: top.contentItemId, title: top.title, views: top.views, hookKind: top.hookKind, hookScore: top.hookScore } : null,
+              },
+              whatFlopped: flop ? { id: flop.contentItemId, title: flop.title, views: flop.views, hookKind: flop.hookKind, hookScore: flop.hookScore } : null,
+              winningHookKind: hp.winningHookKind,
+              whatToMakeNext: nextIdeas,
+            },
+          ]
+        }),
+      ),
+    )
+
+    return {
+      window: { from, to },
+      note: 'Platforms are evaluated separately and never summed.',
+      platforms: perPlatform,
+      couponActivity: { redemptions7d: recentRedemptions.length, leadsCreated7d: recentRedemptions.filter((r) => !!r.leadId).length },
+      keywordActivity: { dmsLogged7d: recentLogs.length },
+    }
+  }
 }
 
 @Controller('api/analytics')
@@ -159,6 +361,16 @@ export class AnalyticsController {
   @Get('summary')
   summary(@Query() q: SummaryQuery) {
     return this.analytics.summary(q)
+  }
+
+  @Get('hooks')
+  hooks(@Query() q: PlatformOptionalQuery) {
+    return this.analytics.hookPerformance(q)
+  }
+
+  @Get('weekly-summary')
+  weeklySummary(@Query() q: PlatformOptionalQuery) {
+    return this.analytics.weeklySummary(q)
   }
 }
 
