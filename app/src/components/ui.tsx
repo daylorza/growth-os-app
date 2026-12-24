@@ -15,14 +15,14 @@ import {
 import { cx } from '../lib/cx'
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cx('rounded-2xl border border-ink-600/80 bg-ink-800 p-5 shadow-[0_8px_28px_rgb(0_0_0/0.12)]', className)}>{children}</section>
+  return <section className={cx('glass-panel rounded-[28px] p-6 sm:p-7', className)}>{children}</section>
 }
 
 export function CardTitle({ icon, children, right }: { icon?: ReactNode; children: ReactNode; right?: ReactNode }) {
   return (
-    <div className="mb-4 flex items-center gap-3">
+    <div className="mb-5 flex flex-wrap items-center gap-3">
       {icon && <span className="text-accent">{icon}</span>}
-      <h2 className="text-base font-medium">{children}</h2>
+      <h2 className="text-[11px] font-medium tracking-[0.2em] text-muted uppercase">{children}</h2>
       {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
     </div>
   )
@@ -30,16 +30,16 @@ export function CardTitle({ icon, children, right }: { icon?: ReactNode; childre
 
 type Tone = 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'
 const tones: Record<Tone, string> = {
-  neutral: 'bg-ink-700 text-fg',
-  accent: 'bg-accent/15 text-accent',
-  ok: 'bg-ok/10 text-ok',
-  warn: 'bg-warn/10 text-warn',
-  danger: 'bg-danger/10 text-danger',
+  neutral: 'bg-white/55 text-fg border border-white/75',
+  accent: 'bg-accent/10 text-accent border border-accent/25',
+  ok: 'bg-[#ebf2ee]/85 text-ok border border-ok/25',
+  warn: 'bg-[#f6ede0]/90 text-warn border border-warn/30',
+  danger: 'bg-[#f7e8e8]/90 text-danger border border-danger/30',
 }
 
 export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
   return (
-    <span className={cx('inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs whitespace-nowrap', tones[tone])}>
+    <span className={cx('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium tracking-wide whitespace-nowrap', tones[tone])}>
       {children}
     </span>
   )
@@ -47,10 +47,10 @@ export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: R
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
-  primary: 'bg-accent text-ink-950 hover:bg-accent/90 font-medium',
-  secondary: 'bg-ink-700 text-fg hover:bg-ink-600 border border-ink-600',
-  ghost: 'text-muted hover:text-fg hover:bg-ink-700',
-  danger: 'text-danger hover:bg-danger/10 border border-danger/30',
+  primary: 'bg-accent text-[#fffaf7] hover:bg-accent-strong font-medium shadow-[0_6px_18px_rgba(83,46,38,0.22)]',
+  secondary: 'glass-pill text-fg hover:bg-white/75 font-medium',
+  ghost: 'text-muted hover:text-fg hover:bg-white/45',
+  danger: 'bg-[#fae6e6]/90 text-danger hover:bg-[#f6d5d5] border border-danger/30 font-medium',
 }
 
 export function Button({
@@ -64,8 +64,8 @@ export function Button({
       type="button"
       {...props}
       className={cx(
-        'inline-flex items-center justify-center gap-1.5 rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-        size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-2 text-sm',
+        'inline-flex items-center justify-center gap-1.5 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-45',
+        size === 'sm' ? 'px-3 py-1 text-xs' : 'px-4 py-2 text-sm',
         variants[variant],
         className,
       )}
@@ -77,7 +77,7 @@ export function ConfirmButton({ message, onConfirm, children, ...props }: Omit<B
   const [confirming, setConfirming] = useState(false)
   if (!confirming) return <Button {...props} onClick={() => setConfirming(true)}>{children}</Button>
   return (
-    <span role="alert" className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-ink-900 p-2 text-sm text-fg">
+    <span role="alert" className="inline-flex flex-wrap items-center gap-2 rounded-2xl border border-warn/40 bg-[#faf2e6] p-2.5 text-sm text-fg shadow-sm">
       <span>{message}</span>
       <Button size="sm" variant="danger" disabled={props.disabled} onClick={() => { if (!props.disabled) { setConfirming(false); onConfirm() } }}>Confirm</Button>
       <Button size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
@@ -86,7 +86,7 @@ export function ConfirmButton({ message, onConfirm, children, ...props }: Omit<B
 }
 
 const inputBase =
-  'w-full rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-fg placeholder:text-faint focus:border-accent/60'
+  'w-full rounded-2xl border border-ink-600/55 bg-white/60 px-3.5 py-2 text-sm text-fg placeholder:text-faint shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] focus:border-accent focus:bg-white/80'
 
 export function Field({
   label,
@@ -102,7 +102,7 @@ export function Field({
   const id = useId()
   return (
     <div className={cx('flex flex-col gap-1.5', className)}>
-      <label htmlFor={id} className="text-xs text-muted">
+      <label htmlFor={id} className="text-[11px] font-medium tracking-[0.08em] text-muted uppercase">
         {label}
       </label>
       {children(id)}
@@ -192,16 +192,16 @@ export function Drawer({
   if (!open) return null
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden />
-      <div ref={dialogRef} role="dialog" aria-modal aria-labelledby={titleId} tabIndex={-1} className="relative flex h-full w-full max-w-2xl flex-col border-l border-ink-600 bg-ink-900">
-        <header className="flex items-center gap-3 border-b border-ink-600 px-4 py-4 sm:px-6">
+      <div className="absolute inset-0 bg-[#3a251f]/35 backdrop-blur-xs" onClick={onClose} aria-hidden />
+      <div ref={dialogRef} role="dialog" aria-modal aria-labelledby={titleId} tabIndex={-1} className="relative flex h-full w-full max-w-2xl flex-col border-l border-white/70 bg-[#f1e5df]/95 shadow-2xl backdrop-blur-xl">
+        <header className="flex items-center gap-3 border-b border-ink-600/35 px-4 py-4 sm:px-6">
           <div id={titleId} className="min-w-0 flex-1 text-base font-medium">{title}</div>
           <Button variant="ghost" size="sm" className="min-h-11 min-w-11" onClick={onClose} aria-label="Close">
-            <X size={16} />
+            <X size={16} strokeWidth={1.6} />
           </Button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">{children}</div>
-        {footer && <footer className="flex flex-wrap items-center gap-2 border-t border-ink-600 px-4 py-4 sm:px-6">{footer}</footer>}
+        {footer && <footer className="flex flex-wrap items-center gap-2 border-t border-ink-600/35 bg-white/40 px-4 py-4 sm:px-6">{footer}</footer>}
       </div>
     </div>
   )
@@ -209,11 +209,11 @@ export function Drawer({
 
 export function PageHeader({ eyebrow, title, right, children }: { eyebrow: string; title: string; right?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="mb-6 flex flex-wrap items-start gap-4">
+    <header className="mb-8 flex flex-wrap items-start gap-4">
       <div className="min-w-0 flex-[1_1_20rem]">
-        <p className="text-xs tracking-widest text-muted uppercase">{eyebrow}</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
-        {children && <p className="mt-2 max-w-2xl text-sm text-muted">{children}</p>}
+        <p className="text-[10px] font-medium tracking-[0.22em] text-muted uppercase">{eyebrow}</p>
+        <h1 className="mt-1.5 text-2xl font-extralight tracking-[0.02em] text-fg sm:text-3xl">{title}</h1>
+        {children && <p className="mt-2.5 max-w-2xl text-sm font-light leading-relaxed text-muted">{children}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {right}
@@ -225,20 +225,20 @@ export function PageHeader({ eyebrow, title, right, children }: { eyebrow: strin
 export function Stat({ label, value, icon, note }: { label: string; value: ReactNode; icon?: ReactNode; note?: ReactNode }) {
   return (
     <Card className="flex flex-col">
-      <div className="flex items-start justify-between text-sm text-muted">
+      <div className="flex items-start justify-between text-[10px] font-medium tracking-[0.18em] text-muted uppercase">
         <span>{label}</span>
-        {icon && <span className="rounded-xl border border-accent/20 bg-accent/10 p-2 text-accent">{icon}</span>}
+        {icon && <span className="glass-orb flex size-9 items-center justify-center rounded-full text-accent">{icon}</span>}
       </div>
-      <div className="mt-4 text-3xl font-semibold tracking-tight tabular-nums">{value}</div>
-      {note && <div className="mt-2 text-sm leading-relaxed text-muted">{note}</div>}
+      <div className="mt-3 text-4xl font-extralight tracking-tight tabular-nums text-fg">{value}</div>
+      {note && <div className="mt-2 text-[11px] leading-relaxed text-muted">{note}</div>}
     </Card>
   )
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-ink-600 px-5 py-8 text-center">
-      <p className="text-sm font-medium">{title}</p>
+    <div className="rounded-2xl border border-dashed border-ink-600/55 bg-white/30 px-5 py-8 text-center">
+      <p className="text-sm font-medium text-fg">{title}</p>
       {children && <div className="mt-2 text-sm text-muted">{children}</div>}
     </div>
   )
@@ -261,7 +261,7 @@ export function CopyButton({ text, label = 'Copy', size = 'sm' }: { text: string
 }
 
 export function Notice({ tone = 'warn', children }: { tone?: Tone; children: ReactNode }) {
-  return <div className={cx('rounded-lg px-3 py-2 text-xs', tones[tone])}>{children}</div>
+  return <div className={cx('rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed', tones[tone])}>{children}</div>
 }
 
 export const Mono = ({ children }: { children: ReactNode }) => <span className="font-mono text-xs text-muted">{children}</span>
@@ -273,7 +273,7 @@ export function Checkbox({ checked, onChange, label, strike = true }: { checked:
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-faint bg-ink-600 checked:border-accent checked:bg-accent"
+        className="mt-0.5 size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-ink-600 bg-white/75 checked:border-accent checked:bg-accent"
       />
       <span className={cx(checked && strike && 'text-muted line-through')}>{label}</span>
     </label>
@@ -282,10 +282,21 @@ export function Checkbox({ checked, onChange, label, strike = true }: { checked:
 
 /** `pct: null` means unknown (no baseline): an empty dashed track, never a bar at zero. A real 0 still renders as 0%. */
 export function ProgressBar({ pct, label }: { pct: number | null; label: string }) {
-  if (pct == null) return <div className="h-2 w-full rounded-full border border-dashed border-ink-600" role="img" aria-label={`${label}: unknown`} />
+  if (pct == null) return <div className="h-2.5 w-full rounded-full border border-dashed border-ink-600/70 bg-white/25" role="img" aria-label={`${label}: unknown`} />
+  const clamped = Math.max(0, Math.min(100, pct))
   return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-ink-600" role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-      <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${pct}%` }} />
+    <div
+      className="relative h-2.5 w-full overflow-hidden rounded-full border border-white/70 bg-[#b89a8f]/35 shadow-[inset_0_1px_2px_rgba(74,48,41,0.16)]"
+      role="progressbar"
+      aria-label={label}
+      aria-valuenow={Math.round(clamped)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <div
+        className="h-full rounded-full bg-gradient-to-r from-[#fff8f4] via-[#fdf1ea] to-[#ffffff] shadow-[0_0_12px_rgba(255,255,255,0.85)] transition-[width] duration-700"
+        style={{ width: `${clamped}%` }}
+      />
     </div>
   )
 }

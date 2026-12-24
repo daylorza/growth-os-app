@@ -11,8 +11,11 @@ export type BriefMode = 'spontaneous' | 'educational' | 'founder'
 export type ContentStatus = 'idea' | 'draft' | 'needs_review' | 'approved' | 'scheduled' | 'published' | 'failed' | 'killed'
 export type Approval = 'pending' | 'approved' | 'changes_requested'
 
+export type MetricCheckpointKey = '24h' | '72h' | '7d'
+
 export interface PostMetrics {
   views?: number
+  likes?: number
   avgWatchSec?: number
   completionPct?: number
   shares?: number
@@ -41,6 +44,8 @@ export interface PublishTarget {
   error: string
   /** Read from Buffer once sent. A metric Buffer did not report is absent, never 0. */
   metrics?: TargetMetrics
+  /** Immutable checkpoints captured by Buffer metrics sync at 24h, 72h, and 7d post-publish. */
+  metricCheckpoints?: Partial<Record<MetricCheckpointKey, TargetMetrics>>
   /** Retrying a failed version: once Buffer's post is deleted, it returns to draft. */
   retry?: boolean
 }
@@ -84,8 +89,17 @@ export interface ContentItem {
   mediaUrl?: string
   /** Platform versions to publish through Buffer. Unset on older items. */
   targets?: PublishTarget[]
+  /** Selected hook format tagged at approval time for analytics attribution. */
+  selectedHook?: HookKind
+  /** Content item whose results inspired this brief. */
+  sourceItemId?: string
+  /** Per-video promo/coupon code revealed in this video. */
+  couponCode?: string
   demo?: boolean
 }
+
+export type HookKind = 'curiosity' | 'opinion' | 'outcome' | 'other'
+export type InboxSource = 'manual' | 'threads_connector' | 'buffer_community' | 'agent_sweep' | 'keyword_campaign'
 
 export type CommentCategory =
   | 'question'
@@ -113,6 +127,8 @@ export interface Engagement {
   draftReply: string
   /** Unset on older items: a DM campaign item is a DM, anything else a comment reply. */
   channel?: ReplyChannel
+  /** Unified inbox source: manual, Threads connector, Buffer Community, agent sweep, or keyword campaign. */
+  inboxSource?: InboxSource
   status: ReplyStatus
   leadId: string
   note: string
@@ -133,7 +149,98 @@ export interface KeywordRule {
   resourceId?: string
   /** Only comments on these posts count. Empty or missing: any post. */
   postUrls?: string[]
+  /** Per-campaign auto-send switch. Off by default; creator-only. */
+  autoSend?: boolean
   demo?: boolean
+}
+
+export interface CampaignLog {
+  id: string
+  campaignId: string
+  keyword: string
+  resourceId: string
+  recipient: string
+  platform: EngagementPlatform
+  postUrl: string
+  messageText: string
+  sentAt: string
+  sentBy: string
+  engagementId?: string
+}
+
+export type DiscoveryStatus = 'new' | 'drafted' | 'approved' | 'queued' | 'completed' | 'skipped'
+
+export interface DiscoveryTarget {
+  id: string
+  platform: EngagementPlatform
+  query: string
+  author: string
+  postUrl: string
+  postText: string
+  discoveredAt: string
+  status: DiscoveryStatus
+  draftText: string
+  groundedRefs: { collection: string; id: string }[]
+  groundedNotes: string
+  priorContactIds: string[]
+  staggerSlotAt: string
+  staggerBatch: number
+  engagementId: string
+  note: string
+  demo?: boolean
+}
+
+export interface Coupon {
+  id: string
+  code: string
+  series: string
+  contentItemId: string
+  offerName: string
+  discountPct: number
+  stripeCouponId: string
+  stripePromoCodeId: string
+  active: boolean
+  redemptionCount: number
+  createdAt: string
+  demo?: boolean
+}
+
+export type RedemptionVerificationStatus = 'verified_stripe' | 'pending_stripe_verification'
+
+export interface CouponRedemption {
+  id: string
+  couponId: string
+  code: string
+  contentItemId: string
+  customerHandle: string
+  stripeSessionId: string
+  amountPaid?: number
+  discountApplied?: number
+  currency: string
+  redeemedAt: string
+  leadId: string
+  source: 'stripe_webhook' | 'manual'
+  verificationStatus?: RedemptionVerificationStatus
+  verifiedAt?: string
+}
+
+export type TenantIndustry = 'creator' | 'med_spa' | 'realtor_team' | 'saas' | 'agency' | 'other'
+
+export interface TenantConfig {
+  id: string
+  name: string
+  industry: TenantIndustry
+  dbName: string
+  active: boolean
+  profile: Profile
+  approvalGate: {
+    requireCreatorApproval: boolean
+    bufferOrganizationId: string
+    bufferChannels: Partial<Record<Platform, string>>
+    allowKeywordAutoSend: boolean
+  }
+  discoveryQueries: string[]
+  createdAt: string
 }
 
 /** Something the creator gives out, e.g. a guide or a product link. */
@@ -268,6 +375,25 @@ export interface Settings {
   tiktokGoal: number
   weeklyTikTokTarget: number
   planChecks: Record<string, boolean>
+  discoveryQueries?: string[]
+  staggerBatchSize?: number
+  staggerIntervalMinutes?: number
+  bufferCommunityEnabled?: boolean
+  threadsDiscoveryEnabled?: boolean
+}
+
+export type IntegrationState = 'on' | 'off' | 'waiting_on_host'
+
+export interface HostIntegrationStatus {
+  bufferPublishing: 'on' | 'waiting_on_host'
+  bufferCommunity: IntegrationState
+  threadsDiscovery: IntegrationState
+  keywordDmSender: 'connected' | 'not_connected'
+  stripeWebhook: 'configured' | 'waiting_on_host'
+  agentHeartbeats: {
+    analyst: string | null
+    creative: string | null
+  }
 }
 
 export type ConnectorId = 'tiktok' | 'x' | 'threads' | 'instagram' | 'youtube' | 'linkedin'
@@ -299,6 +425,11 @@ export interface AppState {
   content: ContentItem[]
   engagements: Engagement[]
   keywords: KeywordRule[]
+  campaignLogs: CampaignLog[]
+  discoveryTargets: DiscoveryTarget[]
+  coupons: Coupon[]
+  couponRedemptions: CouponRedemption[]
+  tenants: TenantConfig[]
   resources: Resource[]
   snapshots: FollowerSnapshot[]
   experiments: Experiment[]
@@ -309,8 +440,10 @@ export interface AppState {
   handoffs: Handoff[]
   /** TikTok exports imported in this browser via Settings (the repo vault is bundled separately). */
   tiktokImport: TikTokSnapshot | null
+  /** Read-only host integration readiness & real agent heartbeats reported by the API. */
+  integrations?: HostIntegrationStatus
 }
 
-export type CollectionKey = {
+export type CollectionKey = NonNullable<{
   [K in keyof AppState]: AppState[K] extends { id: string }[] ? K : never
-}[keyof AppState]
+}[keyof AppState]>

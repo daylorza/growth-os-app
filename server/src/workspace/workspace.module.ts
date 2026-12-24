@@ -1,7 +1,8 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Inject, Injectable, Module, Param, Patch, Post, Put, ValidationPipe } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Inject, Injectable, Module, Param, Patch, Post, Put, ValidationPipe } from '@nestjs/common'
 import { isCreator, Writer, type WriteContext } from '../common/actor'
-import { CollectionService, stamp } from '../common/collection.service'
+import { CollectionService, RuleViolation, stamp } from '../common/collection.service'
 import {
+  CreateCampaignLogDto,
   CreateCheckInDto,
   CreateKeywordDto,
   CreateReportDto,
@@ -15,6 +16,7 @@ import {
   UpdateTaskDto,
   type AudienceReport,
   type BaseDoc,
+  type CampaignLog,
   type CheckIn,
   type KeywordRule,
   type Resource,
@@ -22,18 +24,85 @@ import {
   type Singleton,
   type Task,
 } from '@growth-os/contracts'
+import { checkCampaignFulfillment, checkKeyword } from '../common/draft-only'
 import { VALIDATION } from '../common/validation'
 import { AuditService } from '../db/audit.service'
 import { Store } from '../db/store'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
+const asHttp = (fn: () => void) => {
+  try {
+    fn()
+  } catch (e) {
+    if (e instanceof RuleViolation) throw e.kind === 'forbidden' ? new ForbiddenException(e.message) : new BadRequestException(e.message)
+    throw e
+  }
+}
+
 @Injectable()
 export class KeywordsService extends CollectionService<KeywordRule> {
   protected readonly collectionName = 'keywords'
   protected readonly idPrefix = 'K'
   protected defaults(): Omit<KeywordRule, 'id'> {
-    return { keyword: '', approvedResource: '', deliveryMethod: '', cta: '', replyTemplate: '', active: false, resourceId: '', postUrls: [] }
+    return { keyword: '', approvedResource: '', deliveryMethod: '', cta: '', replyTemplate: '', active: false, resourceId: '', postUrls: [], autoSend: false }
+  }
+
+  async create(ctx: WriteContext, input: Partial<KeywordRule>) {
+    this.own(ctx)
+    const next = { ...this.defaults(), ...input, id: input.id ?? 'pending' } as KeywordRule
+    const resource = next.resourceId ? await this.store.collection<Resource>('resources').get(next.resourceId) : null
+    asHttp(() => checkKeyword(ctx.actor, null, next, resource))
+    return super.create(ctx, { ...input, autoSend: !!input.autoSend })
+  }
+
+  async update(ctx: WriteContext, id: string, changes: Partial<KeywordRule>) {
+    this.own(ctx)
+    const prev = await this.get(id)
+    const next = { ...prev, ...changes }
+    const resource = next.resourceId ? await this.store.collection<Resource>('resources').get(next.resourceId) : null
+    asHttp(() => checkKeyword(ctx.actor, prev, next, resource))
+    return super.update(ctx, id, changes)
+  }
+}
+
+/**
+ * Immutable audit log for keyword campaign DM fulfillments.
+ * Strictly enforces per-campaign auto-send guards server-side: refuses anything except that campaign's
+ * exact rendered DM on one of that campaign's specific posts, and blocks duplicate sends per person + post.
+ */
+@Injectable()
+export class CampaignLogsService extends CollectionService<CampaignLog> {
+  protected readonly collectionName = 'campaign_logs'
+  protected readonly idPrefix = 'CL'
+
+  protected defaults(_: Partial<CampaignLog>, ctx: WriteContext): Omit<CampaignLog, 'id'> {
+    return {
+      campaignId: '',
+      keyword: '',
+      resourceId: '',
+      recipient: '',
+      platform: 'tiktok',
+      postUrl: '',
+      messageText: '',
+      sentAt: new Date().toISOString(),
+      sentBy: ctx.actor.name,
+    }
+  }
+
+  async record(ctx: WriteContext, input: CreateCampaignLogDto) {
+    this.own(ctx)
+    const campaign = await this.store.collection<KeywordRule>('keywords').get(input.campaignId)
+    const resource = campaign?.resourceId ? await this.store.collection<Resource>('resources').get(campaign.resourceId) : null
+    const existing = await this.list()
+    asHttp(() => checkCampaignFulfillment(ctx.actor, campaign, resource, input, existing))
+    return super.create(ctx, {
+      ...input,
+      keyword: campaign!.keyword,
+      resourceId: campaign!.resourceId,
+      sentAt: new Date().toISOString(),
+      sentBy: ctx.actor.name,
+    })
   }
 }
 
@@ -148,10 +217,25 @@ export class SettingsController {
   }
 }
 
-const SERVICES = [KeywordsService, ResourcesService, TasksService, CheckInsService, ReportsService, SettingsService]
+@Controller('api/campaign-logs')
+export class CampaignLogsController {
+  constructor(private readonly logs: CampaignLogsService) {}
+
+  @Get()
+  list() {
+    return this.logs.list()
+  }
+
+  @Post()
+  create(@Writer() w: WriteContext, @Body() body: CreateCampaignLogDto) {
+    return this.logs.record(w, body)
+  }
+}
+
+const SERVICES = [KeywordsService, CampaignLogsService, ResourcesService, TasksService, CheckInsService, ReportsService, SettingsService]
 
 @Module({
-  controllers: [KeywordsController, ResourcesController, TasksController, CheckInsController, ReportsController, SettingsController],
+  controllers: [KeywordsController, CampaignLogsController, ResourcesController, TasksController, CheckInsController, ReportsController, SettingsController],
   providers: SERVICES,
   exports: SERVICES,
 })

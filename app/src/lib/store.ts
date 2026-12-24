@@ -2,7 +2,7 @@ import { createContext, useContext, useSyncExternalStore } from 'react'
 import { today } from './dates'
 import { privateWorkspace, setPrivateData, type PrivateData } from './private'
 import { diff, fetchState, fromEndpoint, send, type EndpointState } from './remote'
-import { createBlankSeed, createSeed, migrateState, type Migrations } from './seed'
+import { createBlankSeed, createEmptySeed, createSampleSeed, createSeed, migrateState, type Migrations } from './seed'
 import type { AppState, CollectionKey } from './types'
 
 const KEY = 'growth-os:v1'
@@ -39,7 +39,8 @@ function loadLocal(): AppState | null {
     const raw = localStorage.getItem(KEY) ?? legacyKeys().map((k) => localStorage.getItem(k)).find(Boolean)
     if (raw) {
       const parsed = JSON.parse(raw) as AppState
-      if (parsed.version === 1) return migrateState(parsed as AppState & Record<string, unknown>, createSeed())
+      // Never silently resurrect old fictional sample data into a real workspace.
+      if (parsed.version === 1 && !parsed.profile?.sample) return migrateState(parsed as AppState & Record<string, unknown>, createEmptySeed())
     }
   } catch {
     /* fall through to a fresh seed */
@@ -50,6 +51,8 @@ function loadLocal(): AppState | null {
 const hasStorage = () => typeof localStorage !== 'undefined'
 
 let state: AppState | null = null
+/** Saved real state while the user explicitly previews Sample Mode, restored cleanly on exit. */
+let realStateBackup: AppState | null = null
 /** Last state confirmed by the endpoint. Edits are diffed against it. */
 let synced: AppState | null = null
 let status: SyncStatus = { mode: 'local', pending: false, error: null, lastSync: null }
@@ -104,13 +107,18 @@ export function initStore(initial: InitialData) {
     status = { mode: 'endpoint', pending: false, error: null, lastSync: new Date().toISOString() }
   } else if (initial.mode === 'endpoint') {
     setPrivateData({})
-    state = createSeed()
+    state = createEmptySeed()
     status = { mode: 'empty', pending: false, error: 'The endpoint has no workspace yet. Run the one-time migration.', lastSync: null }
   } else {
     const cached = hasStorage() ? localStorage.getItem(CACHE_KEY) : null
     if (cached) applyEndpoint(JSON.parse(cached) as EndpointState)
-    else state = createSeed()
+    else state = createEmptySeed()
     status = { mode: 'offline', pending: false, error: `Endpoint unreachable (${initial.error}). Showing the last cached copy, read-only.`, lastSync: null }
+  }
+  // Explicit opt-in URL param `?sample=1` enters obvious SAMPLE mode without overwriting real saved data.
+  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('sample') === '1') {
+    realStateBackup = state
+    state = createSampleSeed(initial.today)
   }
   emit()
 }
@@ -160,6 +168,12 @@ export async function refresh(force = false) {
 }
 
 function commit(next: AppState) {
+  // Never persist fictional sample mode into the live endpoint or overwrite real local storage.
+  if (state?.profile.sample && next.profile.sample) {
+    state = next
+    emit()
+    return
+  }
   if (status.mode === 'offline' || status.mode === 'empty') {
     setStatus({ error: status.mode === 'offline' ? 'Offline: changes are not saved until the endpoint is reachable.' : 'The endpoint has no workspace yet. Run the one-time migration first.' })
     return
@@ -175,6 +189,22 @@ function commit(next: AppState) {
   } catch {
     /* storage full or unavailable: keep in memory */
   }
+  emit()
+}
+
+/** Explicitly switches the whole dashboard into unmistakable SAMPLE mode without touching real saved state. */
+export function enterSampleMode() {
+  const cur = ensure()
+  if (cur.profile.sample) return
+  realStateBackup = cur
+  state = createSampleSeed()
+  emit()
+}
+
+/** Exits SAMPLE mode and restores the real workspace state (empty or personal). */
+export function exitSampleMode() {
+  state = realStateBackup ?? ((hasStorage() && loadLocal()) || createSeed())
+  realStateBackup = null
   emit()
 }
 
@@ -245,4 +275,15 @@ export function importJSON(text: string): string | null {
   }
 }
 
-export const resetAll = (seed: AppState = createSeed()) => commit(seed)
+export const resetAll = (seed: AppState = createEmptySeed()) => {
+  realStateBackup = null
+  state = seed
+  if (status.mode === 'local' && !seed.profile.sample) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state))
+    } catch {
+      /* ignore */
+    }
+  }
+  emit()
+}

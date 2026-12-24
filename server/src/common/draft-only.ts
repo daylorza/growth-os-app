@@ -7,7 +7,7 @@
  */
 import { isCreator, type Actor } from './actor'
 import { RuleViolation } from './collection.service'
-import type { ContentItem, Engagement, Lead, Platform, PublishTarget, TargetStatus } from '@growth-os/contracts'
+import type { CampaignLog, ContentItem, Coupon, DiscoveryTarget, Engagement, KeywordRule, Lead, Platform, PublishTarget, Resource, TargetStatus } from '@growth-os/contracts'
 
 const isUrl = (s: string) => /^https?:\/\/\S+\.\S+/.test(s.trim())
 const creatorOnly = (actor: Actor, what: string) => {
@@ -29,7 +29,7 @@ export function checkContent(actor: Actor, prev: ContentItem | null, next: Conte
 export const MIN_LEAD_MINUTES = 10
 const PLATFORM_NAME: Record<Platform, string> = { tiktok: 'TikTok', threads: 'Threads', x: 'X' }
 /** Publishing state and Buffer's metrics: written by the creator, or by the Buffer connector with her key. Never by an agent. */
-const PUBLISH_FIELDS = ['status', 'bufferPostId', 'liveUrl', 'error', 'metrics', 'retry'] as const
+const PUBLISH_FIELDS = ['status', 'bufferPostId', 'liveUrl', 'error', 'metrics', 'metricCheckpoints', 'retry'] as const
 /** Unset and false mean the same: no retry asked for. */
 const publishValue = (t: PublishTarget, k: (typeof PUBLISH_FIELDS)[number]) => (k === 'retry' ? !!t.retry : t[k])
 /** Key order does not matter: a client echoing the metrics back in another order has not changed them. */
@@ -67,7 +67,7 @@ export function checkTargets(actor: Actor, prev: ContentItem | null, next: Conte
     const name = PLATFORM_NAME[t.platform]
     const p = before.get(t.platform)
     if (!p) {
-      if (t.status !== 'draft' || t.bufferPostId || t.liveUrl || t.error || t.metrics || t.retry) throw new RuleViolation(`A new ${name} version starts as a draft.`)
+      if (t.status !== 'draft' || t.bufferPostId || t.liveUrl || t.error || t.metrics || t.metricCheckpoints || t.retry) throw new RuleViolation(`A new ${name} version starts as a draft.`)
       continue
     }
     if (PUBLISH_FIELDS.some((k) => !same(publishValue(t, k), publishValue(p, k)))) creatorOnly(actor, `change the ${name} version's publishing state`)
@@ -117,4 +117,110 @@ export function checkLead(actor: Actor, prev: Lead | null, next: Lead) {
 
 export function checkVerified(actor: Actor, prevVerified: boolean | undefined, nextVerified: boolean) {
   if (nextVerified && !prevVerified) creatorOnly(actor, 'mark data verified')
+}
+
+/** Normalizes a post link to its video ID when present, else URL without query/fragment/trailing slash. */
+export const postKey = (url: string) => /\/video\/(\d+)/.exec(url)?.[1] ?? url.trim().split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase()
+
+/** Every identifier a person goes by in an author field: each @handle plus the display name around them. */
+export const authorKeys = (s: string) => {
+  const key = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}_.]/gu, '')
+  const handles = [...s.matchAll(/@([\w.]+)/g)].map((m) => key(m[1]))
+  const display = key(s.replace(/@[\w.]+/g, ''))
+  return new Set([...handles, display].filter(Boolean))
+}
+
+export const samePerson = (a: string, b: string) => {
+  const x = authorKeys(a)
+  if (!x.size) return false
+  return [...authorKeys(b)].some((n) => x.has(n))
+}
+
+/** Exact DM text a keyword campaign authorizes for one recipient and resource URL. */
+export function renderCampaignMessage(template: string, recipient: string, resourceUrl: string) {
+  const name = recipient.replace(/^@/, '').trim() || 'there'
+  return template.replaceAll('{name}', name).replaceAll('{resource_url}', resourceUrl).trim()
+}
+
+/**
+ * Per-campaign auto-send guard:
+ * - Off by default.
+ * - Only the creator can turn it on or change it.
+ * - Requires an active campaign, a DM delivery method, a real linked resource URL, at least one explicit post URL,
+ *   and a reply template that includes the resource URL (or {resource_url}).
+ */
+export function checkKeyword(actor: Actor, prev: KeywordRule | null, next: KeywordRule, resource: Resource | null) {
+  if ((next.autoSend ?? false) !== (prev?.autoSend ?? false) || next.autoSend) {
+    creatorOnly(actor, 'configure keyword auto-send')
+  }
+  if (!next.autoSend) return
+  if (!next.active) throw new RuleViolation('Activate the campaign before enabling auto-send.')
+  if (!/\bdm\b/i.test(next.deliveryMethod ?? '')) throw new RuleViolation('Auto-send is only permitted for DM delivery campaigns.')
+  if (!next.resourceId || !resource || !/^https:\/\/\S+$/.test(resource.url)) {
+    throw new RuleViolation('Link a valid https resource before enabling auto-send.')
+  }
+  if (!next.postUrls?.length) throw new RuleViolation('Auto-send requires at least one specific post URL. Wildcard auto-send is not allowed.')
+  if (!next.replyTemplate?.trim()) throw new RuleViolation('Write the exact DM template before enabling auto-send.')
+  const renderedSample = renderCampaignMessage(next.replyTemplate, 'viewer', resource.url)
+  if (!renderedSample.includes(resource.url)) {
+    throw new RuleViolation('Auto-send template must contain the linked resource URL (or {resource_url}).')
+  }
+}
+
+/**
+ * Strict server-side fulfillment guard: refuses any keyword campaign DM except the campaign's exact rendered DM
+ * on one of that campaign's specific posts, and refuses duplicate sends to the same person on the same post.
+ */
+export function checkCampaignFulfillment(
+  actor: Actor,
+  campaign: KeywordRule | null,
+  resource: Resource | null,
+  input: Pick<CampaignLog, 'recipient' | 'postUrl' | 'messageText'>,
+  existingLogs: CampaignLog[],
+) {
+  if (!campaign) throw new RuleViolation('Keyword campaign does not exist.')
+  if (!campaign.active) throw new RuleViolation(`Campaign ${campaign.keyword} is inactive.`)
+  if (!isCreator(actor) && !campaign.autoSend) {
+    throw new RuleViolation(`Auto-send is off for campaign ${campaign.keyword}. Only the creator can turn it on.`, 'forbidden')
+  }
+  if (!resource || !/^https:\/\/\S+$/.test(resource.url)) {
+    throw new RuleViolation(`Campaign ${campaign.keyword} has no valid linked resource.`)
+  }
+  if (!campaign.postUrls?.length) {
+    throw new RuleViolation(`Campaign ${campaign.keyword} must list specific post URLs to allow fulfillment.`)
+  }
+  const targetKey = postKey(input.postUrl)
+  const onAllowedPost = campaign.postUrls.some((u) => postKey(u) === targetKey)
+  if (!onAllowedPost) {
+    throw new RuleViolation(`Post ${input.postUrl} is not on campaign ${campaign.keyword}'s allowed post list.`, 'forbidden')
+  }
+  const expected = renderCampaignMessage(campaign.replyTemplate, input.recipient, resource.url)
+  if (input.messageText.trim() !== expected) {
+    throw new RuleViolation(`Message text must exactly match campaign ${campaign.keyword}'s approved DM template.`, 'forbidden')
+  }
+  const dup = existingLogs.find((l) => l.campaignId === campaign.id && postKey(l.postUrl) === targetKey && samePerson(l.recipient, input.recipient))
+  if (dup) {
+    throw new RuleViolation(`Already sent campaign ${campaign.keyword} to ${input.recipient} on this post (${dup.id}).`)
+  }
+}
+
+const CONTAINS_LINK = /\b(?:https?:\/\/|www\.)\S+/i
+
+/** Discovery targets: agents can discover and draft, never approve, stagger-queue, or mark completed. Never include links in discovery replies. */
+export function checkDiscoveryTarget(actor: Actor, prev: DiscoveryTarget | null, next: DiscoveryTarget) {
+  if (CONTAINS_LINK.test(next.draftText ?? '')) {
+    throw new RuleViolation('Discovery reply drafts must never include links. Keep replies person-first with no pitch; links belong in your own first comment or bio.')
+  }
+  if (next.status === prev?.status) return
+  if (['approved', 'queued', 'completed'].includes(next.status)) {
+    creatorOnly(actor, `mark a discovery target ${next.status}`)
+  }
+  if (next.status === 'approved' && !next.draftText.trim()) {
+    throw new RuleViolation('Write or ground a draft reply before approving this discovery target.')
+  }
+}
+
+export function checkCoupon(actor: Actor, _prev: Coupon | null, next: Coupon) {
+  creatorOnly(actor, 'manage coupon codes')
+  if (next.discountPct < 1 || next.discountPct > 100) throw new RuleViolation('Discount percentage must be between 1 and 100.')
 }

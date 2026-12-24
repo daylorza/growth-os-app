@@ -1,41 +1,145 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-ink-950: #0d0a12;
-  --color-ink-900: #15121b;
-  --color-ink-800: #1c1823;
-  --color-ink-700: #302839;
-  --color-ink-600: #48404f;
-  --color-fg: #f5f2f8;
-  --color-muted: #c2bac9;
-  --color-faint: #aaa1b3;
-  --color-accent: #c39af5;
-  --color-accent-strong: #8b5cf6;
-  --color-ok: #6ee7b7;
-  --color-warn: #f5b14c;
-  --color-danger: #f87171;
+  /* Warm rose-taupe-beige monochrome palette (TARGET-UI_LOOK_AND_FEEL.png) with WCAG AA+ contrast */
+  --color-ink-950: #c1a398;
+  --color-ink-900: #efe5e0;
+  --color-ink-800: #e7d9d3;
+  --color-ink-700: #f7f1ee;
+  --color-ink-600: #b3988e;
+  --color-fg: #261b18;
+  --color-muted: #523f39;
+  --color-faint: #67524b;
+  --color-accent: #5e3930;
+  --color-accent-strong: #462821;
+  --color-ok: #26543f;
+  --color-warn: #784817;
+  --color-danger: #822828;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+}
+
+:root {
+  --in-oklab: ;
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+  }
 }
 
 @layer base {
   html {
-    color-scheme: dark;
+    color-scheme: light;
+    min-height: 100%;
+    background:
+      radial-gradient(ellipse 85% 60% at 50% -6%, rgba(255, 248, 244, 0.42) 0%, transparent 62%),
+      radial-gradient(ellipse 75% 65% at 15% 15%, rgba(235, 214, 205, 0.55) 0%, transparent 58%),
+      radial-gradient(ellipse 80% 70% at 88% 90%, rgba(160, 128, 117, 0.42) 0%, transparent 65%),
+      linear-gradient(162deg var(--in-oklab), #d8c2b8 0%, #c6a99e 48%, #b29287 100%);
+    background-attachment: fixed;
   }
   body {
-    @apply bg-ink-950 text-fg font-sans antialiased;
+    @apply text-fg font-sans antialiased;
+    background: transparent;
+    min-height: 100dvh;
   }
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-accent;
+    outline: 2px solid #462821;
+    outline-offset: 3px;
   }
   ::selection {
-    @apply bg-accent/30;
+    background: rgba(94, 57, 48, 0.2);
+    color: #261b18;
   }
 }
 
-.overview-stage {
-  background: #17131d;
+/* Sculptural frosted rose-taupe glass with razor-thin luminous ivory rim (TARGET-UI_LOOK_AND_FEEL.png) */
+.glass-panel {
+  background: linear-gradient(
+    152deg var(--in-oklab),
+    rgba(252, 247, 244, 0.62) 0%,
+    rgba(239, 226, 220, 0.44) 55%,
+    rgba(227, 210, 202, 0.5) 100%
+  );
+  backdrop-filter: blur(26px) saturate(110%);
+  -webkit-backdrop-filter: blur(26px) saturate(110%);
+  border: 1px solid rgba(255, 252, 249, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -1px 0 rgba(116, 86, 76, 0.14),
+    0 24px 60px rgba(72, 46, 38, 0.13),
+    0 4px 12px rgba(72, 46, 38, 0.05);
+}
+
+.glass-rail {
+  background: linear-gradient(
+    180deg var(--in-oklab),
+    rgba(246, 237, 233, 0.56) 0%,
+    rgba(228, 211, 204, 0.5) 100%
+  );
+  backdrop-filter: blur(28px) saturate(110%);
+  -webkit-backdrop-filter: blur(28px) saturate(110%);
+  border-right: 1px solid rgba(255, 251, 248, 0.72);
+  box-shadow: 4px 0 32px rgba(72, 46, 38, 0.07);
+}
+
+.glass-inset {
+  background: linear-gradient(
+    160deg var(--in-oklab),
+    rgba(255, 252, 249, 0.52) 0%,
+    rgba(240, 228, 222, 0.36) 100%
+  );
+  border: 1px solid rgba(255, 251, 248, 0.65);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 2px 8px rgba(72, 46, 38, 0.04);
+}
+
+.glass-pill {
+  background: linear-gradient(
+    180deg var(--in-oklab),
+    rgba(255, 252, 250, 0.72) 0%,
+    rgba(240, 228, 222, 0.48) 100%
+  );
+  border: 1px solid rgba(255, 252, 250, 0.82);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 4px 14px rgba(72, 46, 38, 0.07);
+}
+
+.glass-orb {
+  background: radial-gradient(
+    circle at 30% 26%,
+    rgba(255, 254, 252, 0.9) 0%,
+    rgba(235, 217, 209, 0.54) 62%,
+    rgba(196, 166, 155, 0.5) 100%
+  );
+  border: 1px solid rgba(255, 253, 251, 0.88);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    0 8px 20px rgba(72, 46, 38, 0.13);
+}
+
+/* Unmistakable SAMPLE MODE framing so sample screenshots can never be mistaken for real data */
+.sample-mode-frame {
+  box-shadow: inset 0 0 0 3px rgba(120, 72, 23, 0.55);
+}
+
+/* Forced Colors Mode fallback (WCAG & Modern Web Guidance) */
+@media (forced-colors: active) {
+  .glass-panel,
+  .glass-rail,
+  .glass-inset,
+  .glass-pill,
+  .glass-orb {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -167,6 +167,64 @@ describe('Buffer connector', () => {
     expect(store.get('C-1')!.targets![0].metrics).toEqual({ source: 'buffer', measuredAt: '', readAt: new Date(NOW).toISOString(), values: [] })
   })
 
+  it('sync: writes immutable 24h, 72h, and 7d metricCheckpoints as a sent post ages, and never writes empty checkpoints', async () => {
+    const sentAt = '2026-11-01T12:00:00.000Z'
+    const sentMs = Date.parse(sentAt)
+    let reported: { type: string; name: string; value: number; unit: 'count' | 'percentage' }[] | null = null
+    let updatedAt: string | null = null
+
+    const { f, store } = fake(
+      [item('C-CP', [t('tiktok', { status: 'sent', scheduledAt: sentAt, bufferPostId: 'bp-cp', liveUrl: 'https://www.tiktok.com/@me/video/777' })])],
+      (op, v) =>
+        op === 'Post'
+          ? { post: { id: (v.input as { id: string }).id, status: 'sent', externalLink: 'https://www.tiktok.com/@me/video/777', metrics: reported, metricsUpdatedAt: updatedAt } }
+          : {},
+    )
+
+    // At 25h with null Buffer metrics: records empty read, NEVER fabricates a 24h checkpoint.
+    await sync(f, sentMs + 25 * 3_600_000)
+    expect(store.get('C-CP')!.targets![0].metricCheckpoints).toBeUndefined()
+
+    // At 38h with real metrics: captures 24h checkpoint.
+    reported = [
+      { type: 'views', name: 'Views', value: 1200, unit: 'count' },
+      { type: 'likes', name: 'Likes', value: 84, unit: 'count' },
+      { type: 'comments', name: 'Comments', value: 12, unit: 'count' },
+      { type: 'shares', name: 'Shares', value: 24, unit: 'count' },
+    ]
+    updatedAt = '2026-11-03T01:00:00.000Z'
+    await sync(f, sentMs + 38 * 3_600_000)
+    expect(store.get('C-CP')!.targets![0].metricCheckpoints?.['24h']?.values[0].value).toBe(1200)
+    expect(store.get('C-CP')!.targets![0].metricCheckpoints?.['72h']).toBeUndefined()
+
+    // At 73h with grown metrics: captures 72h checkpoint while keeping 24h immutable.
+    reported = [
+      { type: 'views', name: 'Views', value: 3400, unit: 'count' },
+      { type: 'likes', name: 'Likes', value: 220, unit: 'count' },
+      { type: 'comments', name: 'Comments', value: 31, unit: 'count' },
+      { type: 'shares', name: 'Shares', value: 55, unit: 'count' },
+    ]
+    updatedAt = '2026-11-04T12:30:00.000Z'
+    await sync(f, sentMs + 73 * 3_600_000)
+    expect(store.get('C-CP')!.targets![0].metricCheckpoints?.['24h']?.values[0].value).toBe(1200)
+    expect(store.get('C-CP')!.targets![0].metricCheckpoints?.['72h']?.values[0].value).toBe(3400)
+    expect(store.get('C-CP')!.targets![0].metricCheckpoints?.['7d']).toBeUndefined()
+
+    // At 169h (7d+1h): captures 7d checkpoint while keeping 24h and 72h immutable.
+    reported = [
+      { type: 'views', name: 'Views', value: 6200, unit: 'count' },
+      { type: 'likes', name: 'Likes', value: 410, unit: 'count' },
+      { type: 'comments', name: 'Comments', value: 60, unit: 'count' },
+      { type: 'shares', name: 'Shares', value: 110, unit: 'count' },
+    ]
+    updatedAt = '2026-11-08T12:30:00.000Z'
+    await sync(f, sentMs + 169 * 3_600_000)
+    const cps = store.get('C-CP')!.targets![0].metricCheckpoints!
+    expect(cps['24h']?.values[0].value).toBe(1200)
+    expect(cps['72h']?.values[0].value).toBe(3400)
+    expect(cps['7d']?.values[0].value).toBe(6200)
+  })
+
   it('sync: a Buffer read that fails is reported and leaves the version as it was', async () => {
     const { f, store } = fake([item('C-1', [t('x', { status: 'scheduled', scheduledAt: '2026-11-10T11:00:00.000Z', bufferPostId: 'bp-gone' })])], (op) =>
       op === 'Post' ? { status: 200, body: { errors: [{ message: 'Post not found' }] } } : {},

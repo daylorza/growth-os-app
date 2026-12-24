@@ -4,7 +4,7 @@ import { ArrowDown, ArrowRight, ChartNoAxesColumnIncreasing, Sparkles } from 'lu
 import { useState, type ReactNode } from 'react'
 import { Badge, Button, Card, CardTitle, Checkbox, CopyButton, Empty, Field, Mono, PageHeader, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
-import { nowStamp, parseDate } from '../lib/dates'
+import { nowStamp, parseDate, shortDateTime } from '../lib/dates'
 import { buildAgentPrompt } from '../lib/agentPrompt'
 import { ownerName, useProfile } from '../lib/profile'
 import { isOverdue, nextId } from '../lib/rules'
@@ -58,18 +58,30 @@ export default function AgentControl() {
       </PageHeader>
 
       <div className="grid gap-4 md:grid-cols-2">
-        {(['analyst', 'creative'] as const).map((role) => (
-          <Card key={role}>
-            <CardTitle icon={ICONS[role]} right={<Badge>Not connected</Badge>}>{p.agents[role].name}</CardTitle>
-            <p className="-mt-2 mb-4 text-sm text-muted">{p.agents[role].role}</p>
-            <ul className="mb-4 flex flex-col gap-1.5 text-sm">
-              {d[role].map((x) => (
-                <li key={x} className="flex gap-2"><span className="text-accent">·</span>{x}</li>
-              ))}
-            </ul>
-            <CopyButton text={buildAgentPrompt(s, role)} label={`Copy ${p.agents[role].name} system prompt`} size="md" />
-          </Card>
-        ))}
+        {(['analyst', 'creative'] as const).map((role) => {
+          const heartbeat = s.integrations?.agentHeartbeats?.[role] ?? null
+          return (
+            <Card key={role}>
+              <CardTitle
+                icon={ICONS[role]}
+                right={
+                  <Badge tone={heartbeat ? 'ok' : 'neutral'}>
+                    {heartbeat ? `Last heartbeat · ${shortDateTime(heartbeat)}` : 'Heartbeat: UNKNOWN'}
+                  </Badge>
+                }
+              >
+                {p.agents[role].name}
+              </CardTitle>
+              <p className="-mt-2 mb-4 text-sm text-muted">{p.agents[role].role}</p>
+              <ul className="mb-4 flex flex-col gap-1.5 text-sm">
+                {d[role].map((x) => (
+                  <li key={x} className="flex gap-2"><span className="text-accent">·</span>{x}</li>
+                ))}
+              </ul>
+              <CopyButton text={buildAgentPrompt(s, role)} label={`Copy ${p.agents[role].name} system prompt`} size="md" />
+            </Card>
+          )
+        })}
       </div>
 
       <Card className="mt-4">

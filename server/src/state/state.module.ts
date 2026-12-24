@@ -18,6 +18,7 @@ import {
   TikTokVaultDto,
   type AudienceSnapshot,
   type BaseDoc,
+  type HostIntegrationStatus,
 } from '@growth-os/contracts'
 import { plainToInstance } from 'class-transformer'
 import { validateSync } from 'class-validator'
@@ -27,14 +28,17 @@ import { BriefModule, BriefService } from '../brief/brief.module'
 import { isCreator, Writer, type AuthedRequest, type WriteContext } from '../common/actor'
 import type { CollectionService } from '../common/collection.service'
 import { ContentModule, ContentService } from '../content/content.module'
+import { CouponsModule, CouponsService } from '../coupons/coupons.module'
 import { AuditService } from '../db/audit.service'
 import { Store } from '../db/store'
+import { DiscoveryModule, DiscoveryService } from '../discovery/discovery.module'
 import { EngagementModule, EngagementService } from '../engagement/engagement.module'
 import { ExperimentsModule, ExperimentsService } from '../experiments/experiments.module'
 import { HandoffsModule, HandoffsService } from '../handoffs/handoffs.module'
 import { LeadsModule, LeadsService } from '../leads/leads.module'
 import { ProfilesModule, ProfilesService } from '../profiles/profiles.module'
-import { CheckInsService, KeywordsService, ReportsService, ResourcesService, SettingsService, TasksService, WorkspaceModule } from '../workspace/workspace.module'
+import { TenantsModule, TenantsService } from '../tenants/tenants.module'
+import { CampaignLogsService, CheckInsService, KeywordsService, ReportsService, ResourcesService, SettingsService, TasksService, WorkspaceModule } from '../workspace/workspace.module'
 
 interface Receipt extends BaseDoc {
   at: string
@@ -82,6 +86,10 @@ export class StateService {
     private readonly engagement: EngagementService,
     private readonly leads: LeadsService,
     private readonly keywords: KeywordsService,
+    private readonly campaignLogs: CampaignLogsService,
+    private readonly discovery: DiscoveryService,
+    private readonly coupons: CouponsService,
+    private readonly tenants: TenantsService,
     private readonly resources: ResourcesService,
     private readonly tasks: TasksService,
     private readonly checkins: CheckInsService,
@@ -90,13 +98,18 @@ export class StateService {
 
   /** Everything the dashboard needs in one read. */
   async state() {
-    const [profile, brief, settings, content, engagements, keywords, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, tiktokVault] = await Promise.all([
+    const [profile, brief, settings, content, engagements, keywords, campaignLogs, discoveryTargets, coupons, couponRedemptions, tenants, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, tiktokVault] = await Promise.all([
       this.profiles.find(),
       this.brief.get(),
       this.settings.get(),
       this.content.list(),
       this.engagement.list(),
       this.keywords.list(),
+      this.campaignLogs.list(),
+      this.discovery.list(),
+      this.coupons.list(),
+      this.coupons.listRedemptions(),
+      this.tenants.list(),
       this.resources.list(),
       this.audience.list(),
       this.experiments.list(),
@@ -107,7 +120,52 @@ export class StateService {
       this.handoffs.list(),
       this.audience.getVault(),
     ])
-    return { initialized: !!profile, profile, brief, settings, content, engagements, keywords, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, tiktokVault }
+    const auditEntries = await this.store.collection<{ id: string; actor?: { role?: string }; at?: string }>('audit_log').list()
+    const latestHeartbeat = (role: 'analyst' | 'creative') => {
+      const fromHandoffs = handoffs.filter((h) => h.from === role && !h.demo).map((h) => h.createdAt)
+      const fromAudit = auditEntries.filter((a) => a.actor?.role === role && a.at).map((a) => a.at!)
+      return [...fromHandoffs, ...fromAudit].sort().at(-1) ?? null
+    }
+
+    const hasBuffer = Boolean(process.env.BUFFER_API_KEY?.trim())
+    const hasThreadsHost = Boolean(process.env.THREADS_ACCESS_TOKEN?.trim() || process.env.GROWTH_OS_CREATIVE_WEBHOOK?.trim())
+    const hasDmSender = process.env.GROWTH_OS_KEYWORD_SENDER_CONNECTED === '1'
+    const integrations: HostIntegrationStatus = {
+      bufferPublishing: hasBuffer ? 'on' : 'waiting_on_host',
+      bufferCommunity: !settings?.bufferCommunityEnabled ? 'off' : hasBuffer && process.env.GROWTH_OS_BUFFER_COMMUNITY === '1' ? 'on' : 'waiting_on_host',
+      threadsDiscovery: !settings?.threadsDiscoveryEnabled ? 'off' : hasThreadsHost ? 'on' : 'waiting_on_host',
+      keywordDmSender: hasDmSender ? 'connected' : 'not_connected',
+      stripeWebhook: process.env.STRIPE_WEBHOOK_SECRET?.trim() ? 'configured' : 'waiting_on_host',
+      agentHeartbeats: {
+        analyst: latestHeartbeat('analyst'),
+        creative: latestHeartbeat('creative'),
+      },
+    }
+
+    return {
+      initialized: !!profile,
+      profile,
+      brief,
+      settings,
+      integrations,
+      content,
+      engagements,
+      keywords,
+      campaignLogs,
+      discoveryTargets,
+      coupons,
+      couponRedemptions,
+      tenants,
+      resources,
+      snapshots,
+      experiments,
+      reports,
+      leads,
+      tasks,
+      checkins,
+      handoffs,
+      tiktokVault,
+    }
   }
 
   /** One-time import. Existing ids are never overwritten; the receipt lists what was inserted and skipped. */
@@ -218,7 +276,7 @@ export class StateController {
 }
 
 @Module({
-  imports: [ProfilesModule, BriefModule, AudienceModule, ContentModule, HandoffsModule, ExperimentsModule, EngagementModule, LeadsModule, WorkspaceModule],
+  imports: [ProfilesModule, BriefModule, AudienceModule, ContentModule, HandoffsModule, ExperimentsModule, EngagementModule, LeadsModule, DiscoveryModule, CouponsModule, TenantsModule, WorkspaceModule],
   controllers: [StateController],
   providers: [StateService],
 })

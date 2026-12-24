@@ -19,7 +19,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main className="flex min-h-dvh items-center justify-center px-4 py-10">
       <Card className="w-full max-w-sm">
         <div className="mb-6 flex items-center gap-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent"><Orbit size={23} /></span>
+          <span className="glass-orb flex size-11 shrink-0 items-center justify-center rounded-full text-accent"><Orbit size={22} strokeWidth={1.5} /></span>
           <div>
             <h1 className="font-semibold tracking-wide">Sign in</h1>
             <div className="text-[11px] tracking-widest text-muted uppercase">Growth Operating System</div>

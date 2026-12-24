@@ -39,14 +39,26 @@ export function CrossPost({ item: c }: { item: ContentItem }) {
   const save = (next: PublishTarget[]) => patch('content', c.id, { targets: next })
   const change = (platform: Platform, changes: Partial<PublishTarget>) => save(targets.map((t) => (t.platform === platform ? { ...t, ...changes } : t)))
   const add = (platform: Platform) => save([...targets, { ...blank(platform), caption: startingCaption(c, platform), scheduledAt: startingTime(c) }])
+  const addAllMissing = () => {
+    const missing = PLATFORMS.filter((pl) => !targets.some((x) => x.platform === pl))
+    if (!missing.length) return
+    save([...targets, ...missing.map((pl) => ({ ...blank(pl), caption: startingCaption(c, pl), scheduledAt: startingTime(c) }))])
+  }
   const drop = (platform: Platform) => save(targets.filter((t) => t.platform !== platform))
   const saveMedia = () => {
     if (!mediaError && media.trim() !== (c.mediaUrl ?? '')) patch('content', c.id, { mediaUrl: media.trim() })
   }
 
   return (
-    <fieldset className="grid gap-4 rounded-xl border border-ink-600 p-4">
-      <legend className="px-1 text-xs text-muted">Publish through Buffer</legend>
+    <fieldset className="glass-inset grid gap-4 rounded-2xl p-4">
+      <legend className="px-2 text-[11px] font-medium tracking-[0.12em] text-muted uppercase">Publish through Buffer (Publisher of Record)</legend>
+      {targets.length < PLATFORMS.length && (
+        <div className="flex justify-end">
+          <Button size="sm" variant="secondary" onClick={addAllMissing}>
+            <Plus size={13} /> Seed all platform captions
+          </Button>
+        </div>
+      )}
       {mode !== 'endpoint' && (
         <Notice tone="accent">Buffer publishing runs on your Growth OS server. In this browser-only workspace, versions are saved here but nothing reaches Buffer.</Notice>
       )}
@@ -110,7 +122,7 @@ function TargetRow({ item, t, who, onChange, onRemove }: { item: ContentItem; t:
           Open the live {name} post
         </a>
       )}
-      {t.status === 'sent' && t.metrics && <BufferMetrics m={t.metrics} />}
+      {t.status === 'sent' && (t.metrics || t.metricCheckpoints) && <BufferMetrics m={t.metrics} checkpoints={t.metricCheckpoints} />}
       <div className="flex flex-wrap gap-2">
         {editable &&
           (blocked ? (
@@ -152,20 +164,40 @@ function TargetRow({ item, t, who, onChange, onRemove }: { item: ContentItem; t:
   )
 }
 
-/** Only the metrics Buffer reported, with when it measured them. Anything else is not shown, never shown as 0. */
-function BufferMetrics({ m }: { m: TargetMetrics }) {
-  if (!m.values.length) return <p className="text-xs text-faint">Buffer has no metrics for this post yet (checked {shortDateTime(m.readAt)}).</p>
+/** Only the metrics Buffer reported, with 24h / 72h / 7d checkpoints and timestamps. Anything else is never shown as 0. */
+function BufferMetrics({ m, checkpoints }: { m?: TargetMetrics; checkpoints?: PublishTarget['metricCheckpoints'] }) {
+  const cpEntries = (['24h', '72h', '7d'] as const).filter((k) => checkpoints?.[k]?.values.length)
+  if (!m?.values.length && cpEntries.length === 0) {
+    return <p className="text-xs text-faint">Buffer has no metrics for this post yet{m ? ` (checked ${shortDateTime(m.readAt)})` : ''}.</p>
+  }
   return (
-    <div className="grid gap-1">
-      <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        {m.values.map((v) => (
-          <div key={v.type} className="flex gap-1">
-            <dt className="text-muted">{v.name}</dt>
-            <dd>{v.unit === 'percentage' ? `${fmt(v.value)}%` : fmt(v.value, 0)}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="text-xs text-faint">From Buffer, measured {shortDateTime(m.measuredAt)}.</p>
+    <div className="grid gap-2">
+      {m && m.values.length > 0 && (
+        <div className="grid gap-1">
+          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {m.values.map((v) => (
+              <div key={v.type} className="flex gap-1">
+                <dt className="text-muted">{v.name}</dt>
+                <dd>{v.unit === 'percentage' ? `${fmt(v.value)}%` : fmt(v.value, 0)}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-xs text-faint">From Buffer, measured {shortDateTime(m.measuredAt)}.</p>
+        </div>
+      )}
+      {cpEntries.length > 0 && (
+        <div className="flex flex-wrap gap-2 text-[11px]">
+          {cpEntries.map((k) => {
+            const cp = checkpoints![k]!
+            const views = cp.values.find((v) => ['views', 'impressions', 'reach'].includes(v.type.toLowerCase()))?.value
+            return (
+              <Badge key={k} tone="neutral">
+                {k}: {views != null ? `${fmt(views, 0)} views` : 'recorded'} · {shortDateTime(cp.measuredAt || cp.readAt)}
+              </Badge>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
@@ -177,7 +209,7 @@ export function BufferQueue({ onOpen }: { onOpen: (id: string) => void }) {
     .flatMap((c) => (c.targets ?? []).filter((t) => t.status === 'approved' || t.status === 'scheduled' || t.status === 'failed').map((t) => ({ c, t })))
     .sort((a, b) => a.t.scheduledAt.localeCompare(b.t.scheduledAt))
   return (
-    <Card className="mt-4">
+    <Card>
       <CardTitle>Publishing through Buffer</CardTitle>
       {rows.length === 0 ? (
         <p className="text-sm text-muted">Approved platform versions show up here with their publish time, until they are live.</p>

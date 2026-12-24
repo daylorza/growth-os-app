@@ -5,7 +5,7 @@
 import type { Handoff as ApiHandoff } from '@growth-os/contracts'
 import type { PrivateData } from './private'
 import type { TikTokSnapshot } from './tiktok'
-import type { AppState, BriefField, BriefKey, CollectionKey, FollowerSnapshot, Handoff, Profile } from './types'
+import type { AppState, BriefField, BriefKey, CollectionKey, FollowerSnapshot, Handoff, HostIntegrationStatus, Profile } from './types'
 
 type Metric = number | 'UNKNOWN'
 
@@ -35,6 +35,7 @@ export interface EndpointState extends Collections {
   profile: (Profile & { masterPrompt?: string }) | null
   brief: Record<BriefKey, BriefField & { source?: string }>
   settings: AppState['settings'] | null
+  integrations?: HostIntegrationStatus
   snapshots: ServerSnapshot[]
   handoffs: ApiHandoff[]
   tiktokVault: TikTokSnapshot | null
@@ -72,6 +73,11 @@ export function fromEndpoint(s: EndpointState, base: AppState): { state: AppStat
       content: s.content,
       engagements: s.engagements,
       keywords: s.keywords,
+      campaignLogs: s.campaignLogs ?? [],
+      discoveryTargets: s.discoveryTargets ?? [],
+      coupons: s.coupons ?? [],
+      couponRedemptions: s.couponRedemptions ?? [],
+      tenants: s.tenants ?? [],
       resources: s.resources ?? [],
       snapshots: s.snapshots.map(toFollowerSnapshot).filter((x): x is FollowerSnapshot => !!x),
       experiments: s.experiments,
@@ -80,6 +86,7 @@ export function fromEndpoint(s: EndpointState, base: AppState): { state: AppStat
       tasks: s.tasks,
       checkins: s.checkins,
       handoffs: s.handoffs.map(toDashboardHandoff),
+      integrations: s.integrations ?? base.integrations,
     },
     private: { tiktok: s.tiktokVault ?? undefined, masterPrompt },
   }
@@ -89,6 +96,11 @@ export const ENDPOINTS: Record<CollectionKey, string> = {
   content: '/api/content',
   engagements: '/api/engagement-queue',
   keywords: '/api/keywords',
+  campaignLogs: '/api/campaign-logs',
+  discoveryTargets: '/api/discovery-targets',
+  coupons: '/api/coupons',
+  couponRedemptions: '/api/coupon-redemptions',
+  tenants: '/api/tenants',
   resources: '/api/resources',
   snapshots: '/api/audience/snapshots',
   experiments: '/api/experiments',

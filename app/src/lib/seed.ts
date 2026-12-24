@@ -42,6 +42,7 @@ const rule = (id: string, keyword: string, replyTemplate: string, demo = true): 
   cta: '',
   replyTemplate,
   active: false,
+  autoSend: false,
   demo,
 })
 
@@ -53,7 +54,18 @@ export const DEFAULT_AGENTS: Profile['agents'] = {
   creative: { name: 'Creative', role: 'Creative Director, Content Strategist and Brand Architect' },
 }
 
-/** Fictional creator for the public demo. Not a real person or account. */
+/** Honest empty default profile when no personal workspace is loaded (never shows fictional sample data by default). */
+export const EMPTY_PROFILE: Profile = {
+  creatorName: 'Creator',
+  brandName: 'GROWTH OS',
+  company: '',
+  projectName: '',
+  handles: {},
+  agents: DEFAULT_AGENTS,
+  sample: false,
+}
+
+/** Fictional creator strictly for explicit Sample Mode previews. Never loaded by default on real dashboards. */
 export const SAMPLE_PROFILE: Profile = {
   creatorName: 'Nova',
   brandName: 'NOVA_BUILDS',
@@ -67,9 +79,28 @@ export const SAMPLE_PROFILE: Profile = {
   sample: true,
 }
 
-const settings = (start: string): AppState['settings'] => ({ campaignStart: start, tiktokGoal: 1000, weeklyTikTokTarget: 5, planChecks: {} })
+export const DEFAULT_INTEGRATIONS: NonNullable<AppState['integrations']> = {
+  bufferPublishing: 'waiting_on_host',
+  bufferCommunity: 'off',
+  threadsDiscovery: 'off',
+  keywordDmSender: 'not_connected',
+  stripeWebhook: 'waiting_on_host',
+  agentHeartbeats: { analyst: null, creative: null },
+}
 
-/** A real person's empty workspace: their profile, nothing invented. */
+const settings = (start: string): AppState['settings'] => ({
+  campaignStart: start,
+  tiktokGoal: 1000,
+  weeklyTikTokTarget: 5,
+  planChecks: {},
+  discoveryQueries: ['applied to 100 jobs', 'ai workflow automation', 'building in public'],
+  staggerBatchSize: 3,
+  staggerIntervalMinutes: 45,
+  bufferCommunityEnabled: false,
+  threadsDiscoveryEnabled: false,
+})
+
+/** A real person's empty workspace: their profile, nothing invented, zero sample data. */
 export function createBlankSeed(profile: Profile, start: string = today()): AppState {
   const brief = unknownBrief()
   brief.approvalPolicy = { value: `Draft-only. ${profile.creatorName} approves every post, reply, message, claim and commitment.`, verified: true }
@@ -83,7 +114,12 @@ export function createBlankSeed(profile: Profile, start: string = today()): AppS
     content: [],
     engagements: [],
     resources: [],
-    keywords: ['AGENT', 'DEMO', 'AUTOMATION', ...(profile.projectName ? [profile.projectName.toUpperCase()] : [])].map((k, i) => rule(`K-00${i + 1}`, k, '', false)),
+    keywords: [],
+    campaignLogs: [],
+    discoveryTargets: [],
+    coupons: [],
+    couponRedemptions: [],
+    tenants: [],
     snapshots: [],
     experiments: [],
     reports: [],
@@ -92,7 +128,13 @@ export function createBlankSeed(profile: Profile, start: string = today()): AppS
     checkins: [],
     handoffs: [],
     tiktokImport: null,
+    integrations: DEFAULT_INTEGRATIONS,
   }
+}
+
+/** Honest empty default state: zero fictional creators, zero placeholder posts or metrics. */
+export function createEmptySeed(start: string = today()): AppState {
+  return createBlankSeed(EMPTY_PROFILE, start)
 }
 
 export function createSampleSeed(start: string = today()): AppState {
@@ -152,13 +194,61 @@ export function createSampleSeed(start: string = today()): AppState {
         demo: true,
       },
     ],
-    resources: [],
-    keywords: [
-      rule('K-001', 'AGENT', 'Thanks for asking! What kind of workflow are you hoping an agent could help with?'),
-      rule('K-002', p.projectName.toUpperCase(), `Glad you're curious about ${p.projectName}. Which part of the demo would you like to see next?`),
-      rule('K-003', 'AUTOMATION', 'Good question. Which task are you doing by hand right now that you wish ran on its own?'),
-      rule('K-004', 'DEMO', ''),
+    resources: [
+      {
+        id: 'RS-001',
+        name: 'AI Workflow Starter Guide',
+        url: 'https://example.com/starter-guide',
+        description: 'Step-by-step playbook delivered via keyword DM campaigns.',
+        demo: true,
+      },
     ],
+    keywords: [
+      rule('K-001', 'AGENT', 'Hey {name}! Here is the starter guide: {resource_url}'),
+      rule('K-002', 'JOB', 'Hey {name}! Here is the outreach playbook we built: {resource_url}'),
+      rule('K-003', 'REVAMP', 'Hey {name}! Here is the AI Audit checklist: {resource_url}'),
+      rule('K-004', p.projectName.toUpperCase(), `Glad you're curious about ${p.projectName}. Which part of the demo would you like to see next?`),
+    ],
+    campaignLogs: [],
+    discoveryTargets: [
+      {
+        id: 'D-001',
+        platform: 'threads',
+        query: 'applied to 100 jobs',
+        author: '@sample_seeker',
+        postUrl: 'https://example.com/threads/sample-1',
+        postText: 'Applied to 100 jobs this month and barely got a single reply.',
+        discoveredAt: nowStamp(),
+        status: 'drafted',
+        draftText: 'sample_seeker, the high-volume application cycle is exhausting right now. Sending one small tailored example of how you think about their actual problem tends to cut through way faster than tweaking another resume. What part has felt slowest lately?',
+        groundedRefs: [],
+        groundedNotes: 'Grounded for sample voice · Person-first reply · no links, no pitch',
+        priorContactIds: [],
+        staggerSlotAt: '',
+        staggerBatch: 0,
+        engagementId: '',
+        note: 'Sample discovery target. Not a real person.',
+        demo: true,
+      },
+    ],
+    coupons: [
+      {
+        id: 'CP-001',
+        code: 'REVAMP01',
+        series: 'REVAMP',
+        contentItemId: 'C-001',
+        offerName: 'AI Audit (50% Off)',
+        discountPct: 50,
+        stripeCouponId: '',
+        stripePromoCodeId: '',
+        active: true,
+        redemptionCount: 0,
+        createdAt: start,
+        demo: true,
+      },
+    ],
+    couponRedemptions: [],
+    tenants: [],
     snapshots: [],
     experiments: [
       {
@@ -217,16 +307,31 @@ export function migrateState(saved: Partial<AppState> & Record<string, unknown>,
     delete brief[old]
   }
   const s = { ...base, ...saved, profile: saved.profile ?? base.profile, brief: brief as AppState['brief'] }
+  const stripDemo = !s.profile.sample
+  const keep = <T extends { demo?: boolean }>(list: T[] | undefined) => (list ?? []).filter((x) => !stripDemo || !x.demo)
   return {
     ...s,
-    content: s.content.map((c) => ({ ...c, owner: owner(c.owner) })),
-    tasks: s.tasks.map((t) => ({ ...t, owner: owner(t.owner) })),
-    handoffs: s.handoffs.map((h) => ({ ...h, from: owner(h.from), to: owner(h.to) })),
+    campaignLogs: s.campaignLogs ?? [],
+    discoveryTargets: keep(s.discoveryTargets),
+    coupons: keep(s.coupons),
+    couponRedemptions: s.couponRedemptions ?? [],
+    tenants: s.tenants ?? [],
+    resources: keep(s.resources),
+    keywords: keep(s.keywords),
+    engagements: keep(s.engagements),
+    snapshots: keep(s.snapshots),
+    experiments: keep(s.experiments),
+    reports: keep(s.reports),
+    leads: keep(s.leads),
+    content: keep(s.content).map((c) => ({ ...c, owner: owner(c.owner) })),
+    tasks: keep(s.tasks).map((t) => ({ ...t, owner: owner(t.owner) })),
+    handoffs: keep(s.handoffs).map((h) => ({ ...h, from: owner(h.from), to: owner(h.to) })),
+    integrations: s.integrations ?? DEFAULT_INTEGRATIONS,
   }
 }
 
-/** The personal workspace from private/workspace.json when present, otherwise the fictional sample. */
+/** The personal workspace from private/workspace.json when present, otherwise an honest empty workspace (never fictional Nova data). */
 export function createSeed(start: string = today()): AppState {
   const ws = privateWorkspace()
-  return ws ? migrateState(ws as AppState & Record<string, unknown>, createSampleSeed(start)) : createSampleSeed(start)
+  return ws ? migrateState(ws as AppState & Record<string, unknown>, createEmptySeed(start)) : createEmptySeed(start)
 }
