@@ -82,10 +82,13 @@ export class CouponsService extends CollectionService<Coupon> {
   }
 
   /**
-   * Logs a coupon redemption, deduplicates on stripeSessionId, increments redemptionCount,
-   * and automatically turns the redemption into a Lead record ready for creator follow-up.
+   * Logs a coupon redemption, deduplicates on stripeSessionId, and enforces Stripe verification before
+   * creating a Lead with revenue evidence (no attestation-only revenue).
+   * - Verified Stripe webhook calls (`stripeVerified === true`) create/upgrade the Lead with revenue evidence.
+   * - Manual entries without an already-verified Stripe checkout session stay `pending_stripe_verification`
+   *   and NEVER create a revenue-evidenced Lead.
    */
-  async recordRedemption(ctx: WriteContext, input: CreateCouponRedemptionDto) {
+  async recordRedemption(ctx: WriteContext, input: CreateCouponRedemptionDto, stripeVerified = false) {
     const code = normalizeCode(input.code)
     const coupons = await this.list()
     const coupon = coupons.find((c) => normalizeCode(c.code) === code)
@@ -93,17 +96,87 @@ export class CouponsService extends CollectionService<Coupon> {
 
     const redemptionsRepo = this.store.collection<CouponRedemption>('coupon_redemptions')
     const allRedemptions = await redemptionsRepo.list()
-    if (input.stripeSessionId?.trim()) {
-      const existing = allRedemptions.find((r) => r.stripeSessionId === input.stripeSessionId!.trim())
+    const sessionId = input.stripeSessionId?.trim() ?? ''
+
+    // If a redemption with this Stripe session already exists, deduplicate — or upgrade a pending manual entry once Stripe verifies it.
+    if (sessionId) {
+      const existing = allRedemptions.find((r) => r.stripeSessionId === sessionId)
       if (existing) {
-        const lead = await this.store.collection<Lead>('leads').get(existing.leadId)
-        return { redemption: existing, lead, deduplicated: true }
+        if (existing.verificationStatus === 'verified_stripe') {
+          const lead = existing.leadId ? await this.store.collection<Lead>('leads').get(existing.leadId) : null
+          return { redemption: existing, lead, deduplicated: true, verified: true }
+        }
+        if (stripeVerified) {
+          const leadId = await this.nextSequentialId('leads', 'L')
+          const evidence = `Stripe verified session ${sessionId}`
+          const lead: Lead = {
+            id: leadId,
+            handle: input.customerHandle.trim() || existing.customerHandle,
+            platform: 'other',
+            type: 'client_inquiry',
+            status: 'new',
+            summary: `Redeemed ${coupon.code} (${coupon.discountPct}% off ${coupon.offerName})${coupon.contentItemId ? ` from video ${coupon.contentItemId}` : ''}.`,
+            nextStep: 'Follow up on audit checkout and onboarding',
+            source: `Coupon ${coupon.code}${coupon.contentItemId ? ` · ${coupon.contentItemId}` : ''}`,
+            ...(input.amountPaid !== undefined ? { attributedRevenue: input.amountPaid } : {}),
+            revenueEvidence: evidence,
+            createdAt: (input.redeemedAt ?? existing.redeemedAt).slice(0, 10),
+            _meta: stamp(ctx),
+          }
+          await this.store.collection<Lead>('leads').insert(lead)
+          await this.audit.record(ctx, 'create', 'leads', leadId)
+          const upgraded: CouponRedemption = {
+            ...existing,
+            ...(input.amountPaid !== undefined ? { amountPaid: input.amountPaid } : {}),
+            ...(input.discountApplied !== undefined ? { discountApplied: input.discountApplied } : {}),
+            leadId,
+            source: 'stripe_webhook',
+            verificationStatus: 'verified_stripe',
+            verifiedAt: new Date().toISOString(),
+            _meta: stamp(ctx, existing._meta),
+          }
+          await redemptionsRepo.replace(upgraded)
+          await this.audit.record(ctx, 'update', 'coupon_redemptions', upgraded.id)
+          const updatedCoupon: Coupon = { ...coupon, redemptionCount: (coupon.redemptionCount ?? 0) + 1, _meta: stamp(ctx, coupon._meta) }
+          await this.store.collection<Coupon>('coupons').replace(updatedCoupon)
+          return { redemption: upgraded, lead, deduplicated: false, verified: true }
+        }
+        return { redemption: existing, lead: null, deduplicated: true, verified: false }
       }
     }
 
     const redeemedAt = input.redeemedAt ?? new Date().toISOString()
+
+    // Manual entries cannot fabricate revenue evidence or revenue-backed leads without Stripe verification.
+    if (!stripeVerified) {
+      const redemptionId = input.id ?? (await this.nextSequentialId('coupon_redemptions', 'CR'))
+      const redemption: CouponRedemption = {
+        id: redemptionId,
+        couponId: coupon.id,
+        code: coupon.code,
+        contentItemId: coupon.contentItemId,
+        customerHandle: input.customerHandle.trim(),
+        stripeSessionId: sessionId,
+        currency: (input.currency ?? 'usd').toLowerCase(),
+        redeemedAt,
+        leadId: '',
+        source: 'manual',
+        verificationStatus: 'pending_stripe_verification',
+        _meta: stamp(ctx),
+      }
+      await redemptionsRepo.insert(redemption)
+      await this.audit.record(ctx, 'create', 'coupon_redemptions', redemptionId)
+      return {
+        redemption,
+        lead: null,
+        deduplicated: false,
+        verified: false,
+        note: 'Pending Stripe verification: manual entry does not create a revenue-evidenced lead until Stripe confirms the checkout session.',
+      }
+    }
+
     const leadId = await this.nextSequentialId('leads', 'L')
-    const evidence = input.stripeSessionId?.trim() ? `Stripe session ${input.stripeSessionId.trim()}` : ''
+    const evidence = sessionId ? `Stripe verified session ${sessionId}` : ''
     const canAttribute = ctx.actor.role === 'creator' && input.amountPaid !== undefined && !!evidence
     const lead: Lead = {
       id: leadId,
@@ -129,13 +202,15 @@ export class CouponsService extends CollectionService<Coupon> {
       code: coupon.code,
       contentItemId: coupon.contentItemId,
       customerHandle: input.customerHandle.trim(),
-      stripeSessionId: input.stripeSessionId?.trim() ?? '',
+      stripeSessionId: sessionId,
       ...(input.amountPaid !== undefined ? { amountPaid: input.amountPaid } : {}),
       ...(input.discountApplied !== undefined ? { discountApplied: input.discountApplied } : {}),
       currency: (input.currency ?? 'usd').toLowerCase(),
       redeemedAt,
       leadId,
-      source: input.source ?? 'manual',
+      source: 'stripe_webhook',
+      verificationStatus: 'verified_stripe',
+      verifiedAt: new Date().toISOString(),
       _meta: stamp(ctx),
     }
     await redemptionsRepo.insert(redemption)
@@ -143,7 +218,7 @@ export class CouponsService extends CollectionService<Coupon> {
 
     const updatedCoupon: Coupon = { ...coupon, redemptionCount: (coupon.redemptionCount ?? 0) + 1, _meta: stamp(ctx, coupon._meta) }
     await this.store.collection<Coupon>('coupons').replace(updatedCoupon)
-    return { redemption, lead, deduplicated: false }
+    return { redemption, lead, deduplicated: false, verified: true }
   }
 
   /**
@@ -152,17 +227,18 @@ export class CouponsService extends CollectionService<Coupon> {
    */
   async handleStripeWebhook(body: StripeCheckoutWebhookDto, signature?: string) {
     const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim()
-    if (secret) {
-      if (!signature) throw new UnauthorizedException('Missing stripe-signature header.')
-      const parts = Object.fromEntries(signature.split(',').map((p) => p.split('=')))
-      const t = parts.t
-      const v1 = parts.v1
-      if (!t || !v1) throw new UnauthorizedException('Invalid stripe-signature header.')
-      const expected = createHmac('sha256', secret).update(`${t}.${JSON.stringify(body)}`).digest('hex')
-      const a = Buffer.from(v1, 'utf8')
-      const b = Buffer.from(expected, 'utf8')
-      if (a.length !== b.length || !timingSafeEqual(a, b)) throw new UnauthorizedException('Invalid Stripe webhook signature.')
+    if (!secret) {
+      throw new BadRequestException('STRIPE_WEBHOOK_SECRET is not configured on this host; cannot verify Stripe webhook.')
     }
+    if (!signature) throw new UnauthorizedException('Missing stripe-signature header.')
+    const parts = Object.fromEntries(signature.split(',').map((p) => p.split('=')))
+    const t = parts.t
+    const v1 = parts.v1
+    if (!t || !v1) throw new UnauthorizedException('Invalid stripe-signature header.')
+    const expected = createHmac('sha256', secret).update(`${t}.${JSON.stringify(body)}`).digest('hex')
+    const a = Buffer.from(v1, 'utf8')
+    const b = Buffer.from(expected, 'utf8')
+    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new UnauthorizedException('Invalid Stripe webhook signature.')
     if (body.type !== 'checkout.session.completed') return { ignored: true, type: body.type }
 
     const obj = (body.data?.object ?? body.data) as Record<string, unknown>
@@ -174,20 +250,25 @@ export class CouponsService extends CollectionService<Coupon> {
 
     const customerHandle = String(metadata.handle ?? customerDetails.name ?? customerDetails.email ?? 'stripe-customer').trim()
     const stripeSessionId = String(obj.id ?? body.id ?? '').trim()
+    if (!stripeSessionId) throw new BadRequestException('Stripe checkout session id is required.')
     const amountTotal = typeof obj.amount_total === 'number' ? Math.round(obj.amount_total) / 100 : undefined
     const discountAmount = typeof totalDetails.amount_discount === 'number' ? Math.round(totalDetails.amount_discount) / 100 : undefined
     const currency = typeof obj.currency === 'string' ? obj.currency : 'usd'
 
     const systemCtx: WriteContext = { actor: { role: 'creator', name: 'stripe-webhook' }, source: 'stripe-webhook' }
-    return this.recordRedemption(systemCtx, {
-      code,
-      customerHandle,
-      stripeSessionId,
-      amountPaid: amountTotal,
-      discountApplied: discountAmount,
-      currency,
-      source: 'stripe_webhook',
-    })
+    return this.recordRedemption(
+      systemCtx,
+      {
+        code,
+        customerHandle,
+        stripeSessionId,
+        amountPaid: amountTotal,
+        discountApplied: discountAmount,
+        currency,
+        source: 'stripe_webhook',
+      },
+      true,
+    )
   }
 }
 

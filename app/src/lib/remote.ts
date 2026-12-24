@@ -5,7 +5,7 @@
 import type { Handoff as ApiHandoff } from '@growth-os/contracts'
 import type { PrivateData } from './private'
 import type { TikTokSnapshot } from './tiktok'
-import type { AppState, BriefField, BriefKey, CollectionKey, FollowerSnapshot, Handoff, Profile } from './types'
+import type { AppState, BriefField, BriefKey, CollectionKey, FollowerSnapshot, Handoff, HostIntegrationStatus, Profile } from './types'
 
 type Metric = number | 'UNKNOWN'
 
@@ -35,6 +35,7 @@ export interface EndpointState extends Collections {
   profile: (Profile & { masterPrompt?: string }) | null
   brief: Record<BriefKey, BriefField & { source?: string }>
   settings: AppState['settings'] | null
+  integrations?: HostIntegrationStatus
   snapshots: ServerSnapshot[]
   handoffs: ApiHandoff[]
   tiktokVault: TikTokSnapshot | null
@@ -85,6 +86,7 @@ export function fromEndpoint(s: EndpointState, base: AppState): { state: AppStat
       tasks: s.tasks,
       checkins: s.checkins,
       handoffs: s.handoffs.map(toDashboardHandoff),
+      integrations: s.integrations ?? base.integrations,
     },
     private: { tiktok: s.tiktokVault ?? undefined, masterPrompt },
   }

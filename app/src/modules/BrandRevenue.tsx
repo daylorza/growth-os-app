@@ -133,22 +133,8 @@ function CouponsSection({
       setMsg('Pick an existing coupon code and enter the customer handle or name.')
       return
     }
-    const leadId = nextId('L', s.leads)
     const session = rForm.stripeSessionId.trim()
-    const paid = rForm.amountPaid !== '' ? Number(rForm.amountPaid) : undefined
-    upsert('leads', {
-      id: leadId,
-      handle: rForm.customerHandle.trim(),
-      platform: 'other',
-      type: 'client_inquiry',
-      status: 'new',
-      summary: `Redeemed ${coupon.code} (${coupon.discountPct}% off ${coupon.offerName})${coupon.contentItemId ? ` from video ${coupon.contentItemId}` : ''}.`,
-      nextStep: 'Follow up on audit checkout and onboarding',
-      source: `Coupon ${coupon.code}${coupon.contentItemId ? ` · ${coupon.contentItemId}` : ''}`,
-      ...(paid !== undefined && session ? { attributedRevenue: paid } : {}),
-      revenueEvidence: session ? `Stripe session ${session}` : '',
-      createdAt: today(),
-    })
+    // Hard rule: manual entry NEVER creates attestation-only revenue or a revenue-evidenced lead without Stripe webhook verification.
     upsert('couponRedemptions', {
       id: nextId('CR', redemptions),
       couponId: coupon.id,
@@ -156,15 +142,14 @@ function CouponsSection({
       contentItemId: coupon.contentItemId,
       customerHandle: rForm.customerHandle.trim(),
       stripeSessionId: session,
-      ...(paid !== undefined ? { amountPaid: paid } : {}),
       currency: 'usd',
       redeemedAt: nowStamp(),
-      leadId,
-      source: session ? 'stripe_webhook' : 'manual',
+      leadId: '',
+      source: 'manual',
+      verificationStatus: 'pending_stripe_verification',
     })
-    patch('coupons', coupon.id, { redemptionCount: (coupon.redemptionCount ?? 0) + 1 })
     setRForm({ ...rForm, customerHandle: '', amountPaid: '', stripeSessionId: '' })
-    setMsg(`Logged ${coupon.code} redemption and automatically created follow-up lead ${leadId}.`)
+    setMsg(`Logged ${coupon.code} as Pending Stripe Verification. Revenue evidence and lead attribution only activate after Stripe confirms the checkout session via webhook.`)
   }
 
   return (
@@ -230,8 +215,11 @@ function CouponsSection({
       </Card>
 
       <Card>
-        <CardTitle icon={<Receipt size={17} strokeWidth={1.6} />}>Redemptions → Follow-Up Leads</CardTitle>
-        {msg && <div className="mb-3"><Notice tone="ok">{msg}</Notice></div>}
+        <CardTitle icon={<Receipt size={17} strokeWidth={1.6} />}>Redemptions → Stripe-Verified Leads</CardTitle>
+        <p className="mb-3 text-xs text-muted">
+          Manual entries wait in <strong>Pending Stripe verification</strong> and never attribute revenue on attestation alone. Once Stripe confirms checkout via webhook, the lead and revenue evidence are created automatically.
+        </p>
+        {msg && <div className="mb-3"><Notice tone="warn">{msg}</Notice></div>}
         <form
           className="glass-inset mb-4 grid gap-3 rounded-2xl p-3.5"
           onSubmit={(e) => {
@@ -251,27 +239,35 @@ function CouponsSection({
               )}
             </Field>
             <Field label="Customer handle / name">{(id) => <Input id={id} placeholder="@client_handle" value={rForm.customerHandle} onChange={(e) => setRForm({ ...rForm, customerHandle: e.target.value })} />}</Field>
-            <Field label="Amount paid ($)">{(id) => <Input id={id} type="number" min={0} placeholder="250" value={rForm.amountPaid} onChange={(e) => setRForm({ ...rForm, amountPaid: e.target.value })} />}</Field>
-            <Field label="Stripe session ID (evidence)">{(id) => <Input id={id} placeholder="cs_live_..." value={rForm.stripeSessionId} onChange={(e) => setRForm({ ...rForm, stripeSessionId: e.target.value })} />}</Field>
+            <Field label="Stripe session ID (to match webhook)" className="sm:col-span-2">{(id) => <Input id={id} placeholder="cs_live_..." value={rForm.stripeSessionId} onChange={(e) => setRForm({ ...rForm, stripeSessionId: e.target.value })} />}</Field>
           </div>
           <Button type="submit" size="sm" variant="primary" disabled={!rForm.code || !rForm.customerHandle.trim()}>
-            Log redemption &amp; create lead
+            Log pending redemption (awaits Stripe verification)
           </Button>
         </form>
 
         {redemptions.length === 0 ? (
-          <Empty title="No redemptions logged yet">Redemptions from Stripe checkout or manual logging appear here with their linked lead.</Empty>
+          <Empty title="No redemptions logged yet">Stripe-verified checkout redemptions appear here with their linked lead.</Empty>
         ) : (
           <ul className="flex flex-col gap-2 text-xs">
             {redemptions.map((r) => (
               <li key={r.id} className="glass-inset flex flex-wrap items-center gap-2 rounded-2xl px-3 py-2">
                 <Badge tone="accent">{r.code}</Badge>
                 <span className="font-medium">{r.customerHandle}</span>
-                {r.amountPaid != null && <span className="tabular-nums text-ok">${r.amountPaid}</span>}
+                {r.verificationStatus === 'verified_stripe' ? (
+                  <Badge tone="ok">Stripe verified</Badge>
+                ) : (
+                  <Badge tone="warn">Pending Stripe verification</Badge>
+                )}
+                {r.verificationStatus === 'verified_stripe' && r.amountPaid != null && <span className="tabular-nums text-ok">${r.amountPaid}</span>}
                 <span className="text-muted">{shortDateTime(r.redeemedAt)}</span>
-                <button type="button" onClick={() => onOpenLead(r.leadId)} className="ml-auto text-accent underline">
-                  Lead {r.leadId}
-                </button>
+                {r.leadId ? (
+                  <button type="button" onClick={() => onOpenLead(r.leadId)} className="ml-auto text-accent underline">
+                    Lead {r.leadId}
+                  </button>
+                ) : (
+                  <span className="ml-auto text-muted">No revenue lead yet</span>
+                )}
               </li>
             ))}
           </ul>

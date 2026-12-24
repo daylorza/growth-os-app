@@ -181,12 +181,21 @@ describe('growth engine: guards, pipelines, reply engine, coupons, analytics and
     expect(fresh1.body.priorContactIds).toEqual([])
     expect(fresh2.body.priorContactIds).toEqual([])
 
-    // Ground drafts using workspace resources/campaigns; stays drafted (never auto-approved).
+    // Ground drafts person-first with ZERO links and ZERO pitches; stays drafted (never auto-approved).
     const g1 = await creative.post(`/api/discovery-targets/${fresh1.body.id}/ground`, {})
     expect(g1.status).toBe(201)
     expect(g1.body.status).toBe('drafted')
     expect(g1.body.draftText).toContain('jordan_builds')
-    expect(g1.body.groundedNotes).toContain('Grounded')
+    expect(g1.body.draftText).not.toMatch(/https?:\/\/|www\./i)
+    expect(g1.body.groundedNotes).toContain('no links')
+    // Server strictly refuses discovery reply drafts containing a URL.
+    expect(
+      (
+        await creative.patch(`/api/discovery-targets/${fresh1.body.id}`, {
+          draftText: 'Check out my guide at https://example.com/guide',
+        })
+      ).status,
+    ).toBe(400)
     await creative.post(`/api/discovery-targets/${fresh2.body.id}/ground`, {})
     await creative.post(`/api/discovery-targets/${dup.body.id}/ground`, {})
 
@@ -210,7 +219,7 @@ describe('growth engine: guards, pipelines, reply engine, coupons, analytics and
     expect(gapMinutes).toBe(60)
   })
 
-  it('tracks per-video coupons, Stripe redemptions, and automatically creates follow-up leads', async () => {
+  it('requires Stripe verification before a coupon redemption becomes a lead with revenue evidence (no attestation-only revenue)', async () => {
     const creator = as(app, basic)
     const creative = as(app, bearer('creative'))
     const worker = as(app, bearer('worker'))
@@ -228,7 +237,21 @@ describe('growth engine: guards, pipelines, reply engine, coupons, analytics and
     expect(coupon.code).toBe('REVAMP01')
     expect(coupon.redemptionCount).toBe(0)
 
-    // Stripe webhook intake with HMAC verification enabled.
+    // Manual entry without Stripe verification stays pending_stripe_verification and creates NO revenue-evidenced lead!
+    const manual = await creator.post('/api/coupon-redemptions', {
+      code: 'REVAMP01',
+      customerHandle: '@mayaclinic',
+      stripeSessionId: 'cs_live_1001',
+      amountPaid: 250,
+      source: 'manual',
+    })
+    expect(manual.status).toBe(201)
+    expect(manual.body.verified).toBe(false)
+    expect(manual.body.lead).toBeNull()
+    expect(manual.body.redemption.verificationStatus).toBe('pending_stripe_verification')
+    expect(manual.body.redemption.leadId).toBe('')
+
+    // Stripe webhook intake with mandatory HMAC verification upgrades the pending redemption and creates the verified lead.
     process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_secret_12345'
     try {
       const payload = {
@@ -253,11 +276,13 @@ describe('growth engine: guards, pipelines, reply engine, coupons, analytics and
       const ok = await worker.post('/api/webhooks/stripe-checkout', payload, { 'stripe-signature': `t=${ts},v1=${sig}` })
       expect(ok.status).toBe(201)
       expect(ok.body.deduplicated).toBe(false)
+      expect(ok.body.verified).toBe(true)
+      expect(ok.body.redemption.verificationStatus).toBe('verified_stripe')
       expect(ok.body.lead).toMatchObject({
         handle: '@mayaclinic',
         type: 'client_inquiry',
         attributedRevenue: 250,
-        revenueEvidence: 'Stripe session cs_live_1001',
+        revenueEvidence: 'Stripe verified session cs_live_1001',
       })
       expect(ok.body.lead.source).toContain('REVAMP01')
       expect(ok.body.lead.source).toContain(video.id)
@@ -274,60 +299,118 @@ describe('growth engine: guards, pipelines, reply engine, coupons, analytics and
     }
   })
 
-  it('closes the content pipeline: 7-day measurement, hook analytics query, weekly summary, and next-brief generation', async () => {
+  it('enforces hook format tagging at approval, raw metrics only, minimum 3 measured posts per format before naming a winner, and cited briefs', async () => {
     const creator = as(app, basic)
     const worker = as(app, bearer('worker'))
-
     const oldDate = new Date(Date.now() - 8 * 86_400_000).toISOString()
-    const { body: p1 } = await creator.post('/api/content', {
-      title: 'Demo hook winner',
+
+    // Untagged post with a question mark in title must NEVER be regex-guessed into "curiosity".
+    const { body: untagged } = await creator.post('/api/content', {
+      title: 'Why did this happen?',
       platform: 'tiktok',
       pillar: 'build',
-      selectedHook: 'outcome',
-      hookOutcome: 'Watch this agent clear 40 replies in 2 minutes',
-      metrics: { views: 8500, shares: 120, comments: 45, saves: 90, source: 'TikTok Studio' },
+      metrics: { views: 5000, likes: 200, comments: 20, shares: 30, source: 'TikTok Studio', measuredAt: '2026-12-20' },
     })
-    await creator.patch(`/api/content/${p1.id}`, { approval: 'approved', status: 'published', url: 'https://example.com/v/1', publishedAt: oldDate })
+    await creator.patch(`/api/content/${untagged.id}`, { approval: 'approved', status: 'published', url: 'https://example.com/v/untagged', publishedAt: oldDate })
 
-    const { body: p2 } = await creator.post('/api/content', {
-      title: 'Curiosity hook test',
-      platform: 'tiktok',
-      pillar: 'build',
-      selectedHook: 'curiosity',
-      hookCuriosity: 'Why most solo builders stall at 300 views',
-      metrics: { views: 1200, shares: 8, comments: 4, saves: 6, source: 'TikTok Studio' },
-    })
-    await creator.patch(`/api/content/${p2.id}`, { approval: 'approved', status: 'published', url: 'https://example.com/v/2', publishedAt: oldDate })
+    // Helper to create, tag at approval via decision route, and walk Buffer target through draft -> approved -> scheduled -> sent with 7d checkpoints.
+    const futureAt = new Date(Date.now() + 3_600_000).toISOString()
+    const publishTagged = async (title: string, hookKind: 'outcome' | 'curiosity' | 'other', views: number, likes: number, comments: number, shares: number) => {
+      const { body: item } = await creator.post('/api/content', { title, platform: 'tiktok', pillar: 'build', mediaUrl: 'https://cdn.example.com/clip.mp4' })
+      const dec = await creator.post(`/api/content-items/${item.id}/decision`, { decision: 'approve', hookKind })
+      expect(dec.status).toBe(201)
+      const checkpoint = {
+        source: 'buffer' as const,
+        measuredAt: '2026-12-20T12:00:00.000Z',
+        readAt: '2026-12-20T13:00:00.000Z',
+        values: [
+          { type: 'views', name: 'Views', value: views, unit: 'count' as const },
+          { type: 'likes', name: 'Likes', value: likes, unit: 'count' as const },
+          { type: 'comments', name: 'Comments', value: comments, unit: 'count' as const },
+          { type: 'shares', name: 'Shares', value: shares, unit: 'count' as const },
+        ],
+      }
+      const baseTarget = { platform: 'tiktok' as const, caption: title, scheduledAt: futureAt, bufferPostId: '', liveUrl: '', error: '' }
+      expect((await creator.patch(`/api/content/${item.id}`, { targets: [{ ...baseTarget, status: 'draft' }] })).status).toBe(200)
+      expect((await creator.patch(`/api/content/${item.id}`, { targets: [{ ...baseTarget, status: 'approved' }] })).status).toBe(200)
+      expect((await creator.patch(`/api/content/${item.id}`, { targets: [{ ...baseTarget, status: 'scheduled', bufferPostId: `bp-${item.id}` }] })).status).toBe(200)
+      expect(
+        (
+          await creator.patch(`/api/content/${item.id}`, {
+            publishedAt: oldDate,
+            targets: [
+              {
+                ...baseTarget,
+                status: 'sent',
+                bufferPostId: `bp-${item.id}`,
+                liveUrl: `https://example.com/v/${item.id}`,
+                metrics: checkpoint,
+                metricCheckpoints: { '7d': checkpoint },
+              },
+            ],
+          })
+        ).status,
+      ).toBe(200)
+      return item
+    }
 
-    // Measure requests include 24h, 72h, AND 7d!
+    // With only 2 outcome + 2 curiosity posts (<3 minimum), winner MUST stay UNKNOWN and state exact shortfalls!
+    const o1 = await publishTagged('Outcome 1', 'outcome', 8000, 400, 80, 120)
+    await publishTagged('Outcome 2', 'outcome', 6000, 300, 60, 90)
+    await publishTagged('Curiosity 1', 'curiosity', 2000, 40, 10, 10)
+    await publishTagged('Curiosity 2', 'curiosity', 1800, 36, 9, 9)
+
+    const belowMin = await creator.get('/api/analytics/hooks')
+    expect(belowMin.status).toBe(200)
+    expect(belowMin.body.platforms.tiktok.winningHookKind).toBe('UNKNOWN')
+    expect(belowMin.body.platforms.tiktok.untaggedCount).toBe(1)
+    expect(belowMin.body.platforms.tiktok.winnerReason).toContain('outcome: 1 more needed')
+    expect(belowMin.body.platforms.tiktok.winnerReason).toContain('curiosity: 1 more needed')
+    // No invented scores anywhere in the response.
+    expect(JSON.stringify(belowMin.body)).not.toContain('hookScore')
+    expect(JSON.stringify(belowMin.body)).not.toContain('viralVelocity')
+
+    // Add the 3rd measured post for BOTH outcome and curiosity -> winner query can now honestly name outcome!
+    await publishTagged('Outcome 3', 'outcome', 7000, 350, 70, 105)
+    await publishTagged('Curiosity 3', 'curiosity', 2200, 44, 11, 11)
+
     const measured = await worker.post('/api/dispatch/measure-requests', {})
     expect(measured.status).toBe(201)
-    expect(measured.body.sent).toContain(`H-MEASURE-${p1.id}-7d`)
+    expect(measured.body.sent).toContain(`H-MEASURE-${o1.id}-7d`)
 
-    // Hook analytics query identifies outcome as the winning hook format on TikTok, never sums X/Threads (which stay UNKNOWN).
     const hooks = await creator.get('/api/analytics/hooks')
     expect(hooks.status).toBe(200)
     expect(hooks.body.platforms.tiktok.winningHookKind).toBe('outcome')
-    expect(hooks.body.platforms.tiktok.topHooks[0].contentItemId).toBe(p1.id)
+    expect(hooks.body.platforms.tiktok.measuredPosts[0].contentItemId).toBe(o1.id)
+    expect(hooks.body.platforms.tiktok.measuredPosts[0].engagementRate).toBe(7.5)
+    expect(hooks.body.platforms.tiktok.measuredPosts[0].checkpoint).toBe('7d')
     expect(hooks.body.platforms.x.winningHookKind).toBe('UNKNOWN')
-    expect(hooks.body.platforms.x.avgHookScore).toBe('UNKNOWN')
+    expect(hooks.body.platforms.x.avgEngagementRate).toBe('UNKNOWN')
 
-    // Weekly summary reports what grew, what flopped, what to make next per platform.
+    // Weekly summary cites measured post IDs behind every claim.
     const weekly = await creator.get('/api/analytics/weekly-summary')
     expect(weekly.status).toBe(200)
-    expect(weekly.body.platforms.tiktok.whatGrew.topPost.id).toBe(p1.id)
-    expect(weekly.body.platforms.tiktok.whatFlopped.id).toBe(p2.id)
+    expect(weekly.body.platforms.tiktok.whatGrew.topPost.id).toBe(o1.id)
+    expect(weekly.body.platforms.tiktok.citedPosts.length).toBeGreaterThanOrEqual(6)
+    expect(weekly.body.platforms.tiktok.whatToMakeNext.join(' ')).toContain(o1.id)
 
-    // Generate next brief directly from winner; always stays draft & pending approval.
-    const next = await creator.post(`/api/content-items/${p1.id}/next-brief`, {})
-    expect(next.status).toBe(201)
-    expect(next.body.sourceItemId).toBe(p1.id)
-    expect(next.body.selectedHook).toBe('outcome')
-    expect(next.body.status).toBe('draft')
-    expect(next.body.approval).toBe('pending')
+    // Next brief from measured post cites exact metrics; next brief from unmeasured post states plainly it has no measurements.
+    const nextMeasured = await creator.post(`/api/content-items/${o1.id}/next-brief`, {})
+    expect(nextMeasured.status).toBe(201)
+    expect(nextMeasured.body.sourceItemId).toBe(o1.id)
+    expect(nextMeasured.body.selectedHook).toBe('outcome')
+    expect(nextMeasured.body.claimSource).toContain('7d checkpoint')
+    expect(nextMeasured.body.status).toBe('draft')
+    expect(nextMeasured.body.approval).toBe('pending')
+
+    const { body: unmeasured } = await creator.post('/api/content', { title: 'Unmeasured idea', platform: 'threads' })
+    const nextUnmeasured = await creator.post(`/api/content-items/${unmeasured.id}/next-brief`, {})
+    expect(nextUnmeasured.status).toBe(201)
+    expect(nextUnmeasured.body.objective).toContain('Generated from no measurements')
+    expect(nextUnmeasured.body.claimSource).toContain('UNKNOWN')
   })
 
-  it('supports multi-tenant client workspaces via configuration with isolated stores and enforced approval gates', async () => {
+  it('routes live API requests into an isolated tenant store via x-growth-tenant without leaking to default workspace', async () => {
     const creator = as(app, basic)
     const creative = as(app, bearer('creative'))
 
@@ -368,7 +451,14 @@ describe('growth engine: guards, pipelines, reply engine, coupons, analytics and
     expect(ok.status).toBe(201)
     expect(ok.body.dbName).toBe('growth_os_glow_medspa')
 
-    // TenantStoreRegistry isolates tenant data completely.
+    // Live HTTP isolation via x-growth-tenant header!
+    const createdInTenant = await creator.post('/api/content', { title: 'Client HydraFacial Reel' }, { 'x-growth-tenant': 'glow-medspa' })
+    expect(createdInTenant.status).toBe(201)
+
+    const defaultList = await creator.get('/api/content')
+    expect(defaultList.body.some((c: { title: string }) => c.title === 'Client HydraFacial Reel')).toBe(false)
+
+    // TenantStoreRegistry also directly isolates stores.
     const rootStore = new MemoryStore()
     await rootStore.collection('tenants').insert(ok.body)
     const registry = new TenantStoreRegistry(rootStore)

@@ -13,7 +13,7 @@
  * than one channel), GROWTH_OS_API (default http://127.0.0.1:8767), GROWTH_OS_CREATOR_KEY (sync only).
  * The key is never printed.
  */
-import { TARGET_METRIC_UNITS, type ContentItem, type Platform, type PublishTarget, type TargetMetric } from '@growth-os/contracts'
+import { TARGET_METRIC_UNITS, type ContentItem, type MetricCheckpointKey, type Platform, type PublishTarget, type TargetMetric, type TargetMetrics } from '@growth-os/contracts'
 
 const BUFFER_API = 'https://api.buffer.com'
 /** Buffer's channel service for each Growth OS platform. */
@@ -133,14 +133,33 @@ const METRICS_FROM = 24 * HOUR
 const METRICS_UNTIL = 30 * 24 * HOUR
 const METRICS_EVERY = 12 * HOUR
 
-/** Whether this version needs a Buffer read: scheduled and due, or sent and missing its link or due a metrics read. */
+/** Checkpoint windows (24h, 72h, 7d): each checkpoint captures once in its honest post-age window. */
+export const CHECKPOINT_WINDOWS: readonly { key: MetricCheckpointKey; minMs: number; maxMs: number }[] = [
+  { key: '24h', minMs: 24 * HOUR, maxMs: 72 * HOUR },
+  { key: '72h', minMs: 72 * HOUR, maxMs: 168 * HOUR },
+  { key: '7d', minMs: 168 * HOUR, maxMs: Infinity },
+]
+
+/** Which checkpoint window (24h, 72h, or 7d) this post age falls in, or null before 24h. */
+export function activeCheckpoint(ageMs: number): MetricCheckpointKey | null {
+  for (const w of CHECKPOINT_WINDOWS) {
+    if (ageMs >= w.minMs && ageMs < w.maxMs) return w.key
+  }
+  return null
+}
+
+/** Whether this version needs a Buffer read: scheduled and due, or sent and missing its link, due a checkpoint, or due a metrics read. */
 export function needsRead(t: PublishTarget, now: number) {
   if (!t.bufferPostId) return false
   const age = now - Date.parse(t.scheduledAt)
   if (t.status === 'scheduled') return age >= 0
   if (t.status !== 'sent' || age > METRICS_UNTIL) return false
   if (!t.liveUrl) return true
-  return age >= METRICS_FROM && !(t.metrics && now - Date.parse(t.metrics.readAt) < METRICS_EVERY)
+  if (age < METRICS_FROM) return false
+  const cp = activeCheckpoint(age)
+  const cpMissing = cp !== null && !t.metricCheckpoints?.[cp]
+  if (cpMissing && (t.metrics?.values.length ?? 0) > 0) return true
+  return !(t.metrics && now - Date.parse(t.metrics.readAt) < METRICS_EVERY)
 }
 
 /** What Buffer reports for one scheduled or sent version, as changes to record; null when there is nothing new. */
@@ -150,12 +169,19 @@ export function readChanges(t: PublishTarget, p: BufferPost, now: number): Parti
   const changes: Partial<PublishTarget> = t.status === 'scheduled' ? { status: 'sent', error: '' } : {}
   const link = p.externalLink?.trim() ?? ''
   if (!t.liveUrl && /^https:\/\/\S+$/.test(link)) changes.liveUrl = link
-  if (now - Date.parse(t.scheduledAt) >= METRICS_FROM) {
+  const age = now - Date.parse(t.scheduledAt)
+  if (age >= METRICS_FROM) {
     // Only what Buffer reported, as Buffer reported it. A metric it did not report stays absent, never 0.
     const values = (p.metrics ?? [])
       .filter((m) => typeof m?.type === 'string' && typeof m.value === 'number' && Number.isFinite(m.value) && m.value >= 0 && (TARGET_METRIC_UNITS as readonly string[]).includes(m.unit))
       .map(({ type, name, value, unit }) => ({ type, name: name || type, value, unit }))
-    changes.metrics = { source: 'buffer', measuredAt: p.metricsUpdatedAt ?? '', readAt: new Date(now).toISOString(), values }
+    const snapshot: TargetMetrics = { source: 'buffer', measuredAt: p.metricsUpdatedAt ?? '', readAt: new Date(now).toISOString(), values }
+    changes.metrics = snapshot
+    // Write immutable 24h / 72h / 7d checkpoint when Buffer actually reported metrics (never fabricate an empty/zero checkpoint).
+    const cp = activeCheckpoint(age)
+    if (cp && values.length > 0 && !t.metricCheckpoints?.[cp]) {
+      changes.metricCheckpoints = { ...(t.metricCheckpoints ?? {}), [cp]: snapshot }
+    }
   }
   return Object.keys(changes).length ? changes : null
 }

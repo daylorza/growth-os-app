@@ -96,6 +96,7 @@ export class RefDto {
 
 export class PostMetricsDto {
   @IsOptional() @IsNumber() views?: number
+  @IsOptional() @IsNumber() likes?: number
   @IsOptional() @IsNumber() avgWatchSec?: number
   @IsOptional() @IsNumber() completionPct?: number
   @IsOptional() @IsNumber() shares?: number
@@ -123,6 +124,12 @@ export class TargetMetricsDto {
   @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => TargetMetricDto) values: TargetMetricDto[]
 }
 
+export class TargetMetricCheckpointsDto {
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetMetricsDto) '24h'?: TargetMetricsDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetMetricsDto) '72h'?: TargetMetricsDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetMetricsDto) '7d'?: TargetMetricsDto
+}
+
 export class PublishTargetDto {
   @IsIn(PLATFORMS) platform: Platform
   @OptionalText() caption?: string
@@ -133,6 +140,7 @@ export class PublishTargetDto {
   @IsOptional() @Matches(/^(|https:\/\/\S+)$/, { message: 'liveUrl must be an https link' }) @MaxLength(2000) liveUrl?: string
   @OptionalText(2000) error?: string
   @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetMetricsDto) metrics?: TargetMetricsDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetMetricCheckpointsDto) metricCheckpoints?: TargetMetricCheckpointsDto
   @IsOptional() @IsBoolean() retry?: boolean
 }
 
@@ -182,6 +190,8 @@ export class NextBriefDto {
 export class DecisionDto {
   @IsIn(DECISIONS) decision: Decision
   @OptionalText() note?: string
+  /** Hook format tagged at approval time (curiosity, opinion, outcome, or other). Never regex-guessed later. */
+  @IsOptional() @IsIn(HOOK_KINDS) hookKind?: (typeof HOOK_KINDS)[number]
 }
 
 // ---------- handoffs ----------
@@ -591,6 +601,8 @@ export class SettingsDto {
   @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(200, { each: true }) discoveryQueries?: string[]
   @IsOptional() @IsNumber() @Min(1) staggerBatchSize?: number
   @IsOptional() @IsNumber() @Min(5) staggerIntervalMinutes?: number
+  @IsOptional() @IsBoolean() bufferCommunityEnabled?: boolean
+  @IsOptional() @IsBoolean() threadsDiscoveryEnabled?: boolean
 }
 
 /** A dashboard backup (Settings → Export backup) or a private workspace file, plus optional extras. */

@@ -29,7 +29,7 @@ export function checkContent(actor: Actor, prev: ContentItem | null, next: Conte
 export const MIN_LEAD_MINUTES = 10
 const PLATFORM_NAME: Record<Platform, string> = { tiktok: 'TikTok', threads: 'Threads', x: 'X' }
 /** Publishing state and Buffer's metrics: written by the creator, or by the Buffer connector with her key. Never by an agent. */
-const PUBLISH_FIELDS = ['status', 'bufferPostId', 'liveUrl', 'error', 'metrics', 'retry'] as const
+const PUBLISH_FIELDS = ['status', 'bufferPostId', 'liveUrl', 'error', 'metrics', 'metricCheckpoints', 'retry'] as const
 /** Unset and false mean the same: no retry asked for. */
 const publishValue = (t: PublishTarget, k: (typeof PUBLISH_FIELDS)[number]) => (k === 'retry' ? !!t.retry : t[k])
 /** Key order does not matter: a client echoing the metrics back in another order has not changed them. */
@@ -67,7 +67,7 @@ export function checkTargets(actor: Actor, prev: ContentItem | null, next: Conte
     const name = PLATFORM_NAME[t.platform]
     const p = before.get(t.platform)
     if (!p) {
-      if (t.status !== 'draft' || t.bufferPostId || t.liveUrl || t.error || t.metrics || t.retry) throw new RuleViolation(`A new ${name} version starts as a draft.`)
+      if (t.status !== 'draft' || t.bufferPostId || t.liveUrl || t.error || t.metrics || t.metricCheckpoints || t.retry) throw new RuleViolation(`A new ${name} version starts as a draft.`)
       continue
     }
     if (PUBLISH_FIELDS.some((k) => !same(publishValue(t, k), publishValue(p, k)))) creatorOnly(actor, `change the ${name} version's publishing state`)
@@ -204,8 +204,13 @@ export function checkCampaignFulfillment(
   }
 }
 
-/** Discovery targets: agents can discover and draft, never approve, stagger-queue, or mark completed. */
+const CONTAINS_LINK = /\b(?:https?:\/\/|www\.)\S+/i
+
+/** Discovery targets: agents can discover and draft, never approve, stagger-queue, or mark completed. Never include links in discovery replies. */
 export function checkDiscoveryTarget(actor: Actor, prev: DiscoveryTarget | null, next: DiscoveryTarget) {
+  if (CONTAINS_LINK.test(next.draftText ?? '')) {
+    throw new RuleViolation('Discovery reply drafts must never include links. Keep replies person-first with no pitch; links belong in your own first comment or bio.')
+  }
   if (next.status === prev?.status) return
   if (['approved', 'queued', 'completed'].includes(next.status)) {
     creatorOnly(actor, `mark a discovery target ${next.status}`)

@@ -91,7 +91,10 @@ export const HOOK_KIND_LABEL: Record<import('./types').HookKind, string> = {
   curiosity: 'Curiosity',
   opinion: 'Opinion',
   outcome: 'Outcome / Demo',
+  other: 'Other',
 }
+
+export const ENGAGEMENT_RATE_FORMULA = '(likes + comments + shares) ÷ views × 100'
 
 export const DISCOVERY_STATUS_LABEL: Record<import('./types').DiscoveryStatus, string> = {
   new: 'Discovered',

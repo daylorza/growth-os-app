@@ -7,10 +7,8 @@ import {
   type BriefField,
   type DiscoveryTarget,
   type Engagement,
-  type KeywordRule,
   type Profile,
   type Ref,
-  type Resource,
   type Settings,
   type Singleton,
 } from '@growth-os/contracts'
@@ -106,64 +104,39 @@ export class DiscoveryService extends CollectionService<DiscoveryTarget> {
     if (['approved', 'queued', 'completed'].includes(target.status)) {
       throw new BadRequestException(`Discovery target ${id} is already ${target.status}; return it to draft before re-grounding.`)
     }
-    const [profileDoc, briefDocs, resources, keywords, prior] = await Promise.all([
+    const [profileDoc, briefDocs, prior] = await Promise.all([
       this.store.collection<Singleton<Profile>>('profiles').get('main'),
       this.store.collection<BriefField & { id: string }>('brief').list(),
-      this.store.collection<Resource>('resources').list(),
-      this.store.collection<KeywordRule>('keywords').list(),
       this.findPriorContacts(target.platform, target.author, id),
     ])
     const brief = Object.fromEntries(briefDocs.map((b) => [b.id, b.value]))
     const textLower = `${target.postText} ${target.query}`.toLowerCase()
-    const chosenResource =
-      (dto.resourceId ? resources.find((r) => r.id === dto.resourceId) : undefined) ??
-      resources.find((r) => {
-        const words = `${r.name} ${r.description}`.toLowerCase().split(/\W+/).filter((w) => w.length >= 4)
-        return words.some((w) => textLower.includes(w))
-      }) ??
-      resources[0]
-    const matchingCampaign = keywords.find((k) => k.active && (chosenResource ? k.resourceId === chosenResource.id : true))
     const refs: Ref[] = []
-    const notes: string[] = []
+    const notes: string[] = ['Person-first reply · no links, no pitch']
 
-    if (chosenResource) {
-      refs.push({ collection: 'resources', id: chosenResource.id })
-      notes.push(`Resource: ${chosenResource.name} (${chosenResource.url})`)
-    }
-    if (matchingCampaign) {
-      refs.push({ collection: 'keywords', id: matchingCampaign.id })
-      notes.push(`Campaign: ${matchingCampaign.keyword}`)
-    }
     if (prior.ids.length) {
       notes.push(`Prior contact: ${prior.summaries.join(', ')}`)
     }
-    if (brief.offers && brief.offers !== 'UNKNOWN') {
-      notes.push(`Brief offers verified`)
+    if (brief.idealAudience && brief.idealAudience !== 'UNKNOWN') {
+      notes.push('Aligned with workspace audience')
     }
 
     const handle = target.author.replace(/^@/, '').trim()
     const greeting = handle ? `${handle}, ` : ''
     const isJobPain = /\b(job|jobs|resume|interview|applied|hiring|rejection)\b/i.test(textLower)
     const creator = profileDoc?.value.creatorName || 'our team'
+    // Hard rule: never include resource links or pitches in replies to other people's posts.
     const opener = dto.angle?.trim()
-      ? dto.angle.trim()
+      ? dto.angle.trim().replace(/\b(?:https?:\/\/|www\.)\S+/gi, '').trim()
       : isJobPain
-        ? `${greeting}the spray-and-pray application cycle is brutal right now. What usually shifts response rates is pairing targeted outreach with a tight 60-second proof of work.`
-        : `${greeting}appreciate you sharing this — the bottleneck is almost never effort, it's having a repeatable workflow you can actually stick to.`
-    const grounding = chosenResource
-      ? ` I put together a practical breakdown (${chosenResource.name}: ${chosenResource.url}) that walks through the exact workflow.`
-      : matchingCampaign
-        ? ` If you want the breakdown we built for this, drop "${matchingCampaign.keyword}" and I can share the link.`
-        : ''
+        ? `${greeting}the high-volume application cycle is exhausting right now. Sending one small tailored example of how you think about their actual problem tends to cut through way faster than tweaking another resume.`
+        : `${greeting}appreciate you sharing this honestly. Most people only post the polished outcome and skip the messy middle.`
     const followUp = prior.ids.length
-      ? ' Good to see you again — happy to pick up from where we left off.'
-      : ' Happy to share what worked if helpful — what part has been slowest so far?'
+      ? ' Good seeing you on here again — how has this week been going compared to last time?'
+      : ' What part of the process has felt the most draining lately?'
 
-    const draftText = `${opener}${grounding}${followUp}`.trim()
-    const groundedNotes = [
-      `Grounded for ${creator}'s voice`,
-      ...notes,
-    ].join(' · ')
+    const draftText = `${opener}${followUp}`.trim()
+    const groundedNotes = [`Grounded for ${creator}'s voice`, ...notes].join(' · ')
 
     return super.update(ctx, id, {
       draftText,

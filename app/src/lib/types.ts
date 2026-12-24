@@ -11,8 +11,11 @@ export type BriefMode = 'spontaneous' | 'educational' | 'founder'
 export type ContentStatus = 'idea' | 'draft' | 'needs_review' | 'approved' | 'scheduled' | 'published' | 'failed' | 'killed'
 export type Approval = 'pending' | 'approved' | 'changes_requested'
 
+export type MetricCheckpointKey = '24h' | '72h' | '7d'
+
 export interface PostMetrics {
   views?: number
+  likes?: number
   avgWatchSec?: number
   completionPct?: number
   shares?: number
@@ -41,6 +44,8 @@ export interface PublishTarget {
   error: string
   /** Read from Buffer once sent. A metric Buffer did not report is absent, never 0. */
   metrics?: TargetMetrics
+  /** Immutable checkpoints captured by Buffer metrics sync at 24h, 72h, and 7d post-publish. */
+  metricCheckpoints?: Partial<Record<MetricCheckpointKey, TargetMetrics>>
   /** Retrying a failed version: once Buffer's post is deleted, it returns to draft. */
   retry?: boolean
 }
@@ -84,8 +89,8 @@ export interface ContentItem {
   mediaUrl?: string
   /** Platform versions to publish through Buffer. Unset on older items. */
   targets?: PublishTarget[]
-  /** Selected hook format for analytics attribution. */
-  selectedHook?: 'curiosity' | 'opinion' | 'outcome'
+  /** Selected hook format tagged at approval time for analytics attribution. */
+  selectedHook?: HookKind
   /** Content item whose results inspired this brief. */
   sourceItemId?: string
   /** Per-video promo/coupon code revealed in this video. */
@@ -93,7 +98,7 @@ export interface ContentItem {
   demo?: boolean
 }
 
-export type HookKind = 'curiosity' | 'opinion' | 'outcome'
+export type HookKind = 'curiosity' | 'opinion' | 'outcome' | 'other'
 export type InboxSource = 'manual' | 'threads_connector' | 'buffer_community' | 'agent_sweep' | 'keyword_campaign'
 
 export type CommentCategory =
@@ -200,6 +205,8 @@ export interface Coupon {
   demo?: boolean
 }
 
+export type RedemptionVerificationStatus = 'verified_stripe' | 'pending_stripe_verification'
+
 export interface CouponRedemption {
   id: string
   couponId: string
@@ -213,6 +220,8 @@ export interface CouponRedemption {
   redeemedAt: string
   leadId: string
   source: 'stripe_webhook' | 'manual'
+  verificationStatus?: RedemptionVerificationStatus
+  verifiedAt?: string
 }
 
 export type TenantIndustry = 'creator' | 'med_spa' | 'realtor_team' | 'saas' | 'agency' | 'other'
@@ -369,6 +378,22 @@ export interface Settings {
   discoveryQueries?: string[]
   staggerBatchSize?: number
   staggerIntervalMinutes?: number
+  bufferCommunityEnabled?: boolean
+  threadsDiscoveryEnabled?: boolean
+}
+
+export type IntegrationState = 'on' | 'off' | 'waiting_on_host'
+
+export interface HostIntegrationStatus {
+  bufferPublishing: 'on' | 'waiting_on_host'
+  bufferCommunity: IntegrationState
+  threadsDiscovery: IntegrationState
+  keywordDmSender: 'connected' | 'not_connected'
+  stripeWebhook: 'configured' | 'waiting_on_host'
+  agentHeartbeats: {
+    analyst: string | null
+    creative: string | null
+  }
 }
 
 export type ConnectorId = 'tiktok' | 'x' | 'threads' | 'instagram' | 'youtube' | 'linkedin'
@@ -415,8 +440,10 @@ export interface AppState {
   handoffs: Handoff[]
   /** TikTok exports imported in this browser via Settings (the repo vault is bundled separately). */
   tiktokImport: TikTokSnapshot | null
+  /** Read-only host integration readiness & real agent heartbeats reported by the API. */
+  integrations?: HostIntegrationStatus
 }
 
-export type CollectionKey = {
+export type CollectionKey = NonNullable<{
   [K in keyof AppState]: AppState[K] extends { id: string }[] ? K : never
-}[keyof AppState]
+}[keyof AppState]>

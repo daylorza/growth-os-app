@@ -4,8 +4,8 @@ import { Activity, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Button, Card, CardTitle, ConfirmButton, CopyButton, Empty, Field, Input, Mono, PageHeader, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
-import { addDays, weekRange } from '../lib/dates'
-import { EXPERIMENT_STATUS, HOOK_KIND_LABEL, PILLARS, PLATFORM, PLATFORMS, UNKNOWN } from '../lib/labels'
+import { addDays, shortDate, weekRange } from '../lib/dates'
+import { ENGAGEMENT_RATE_FORMULA, EXPERIMENT_STATUS, HOOK_KIND_LABEL, PILLARS, PLATFORM, PLATFORMS, UNKNOWN } from '../lib/labels'
 import { computeHookAnalytics, fmt, per1k, periodChange, pillarMix } from '../lib/metrics'
 import { nextId } from '../lib/rules'
 import { patch, remove, upsert, useAppState, useToday } from '../lib/store'
@@ -84,13 +84,13 @@ export default function ContentIntelligence() {
   const hookStats = computeHookAnalytics(s.content, selectedPlatform, tk)
   const { start, end } = weekRange(t)
   const growth = periodChange(snaps, selectedPlatform, addDays(start, -1), end)
-  const topPost = hookStats.topHooks[0] ?? null
-  const flopPost = hookStats.topHooks.length >= 2 ? hookStats.topHooks.at(-1)! : null
+  const topPost = hookStats.measuredPosts[0] ?? null
+  const flopPost = hookStats.measuredPosts.length >= 2 ? hookStats.measuredPosts.at(-1)! : null
 
   return (
     <>
       <PageHeader
-        eyebrow="04 / Viral Hooks & Decision Analytics"
+        eyebrow="04 / Hooks & Decision Analytics"
         title="Which hook format wins — a query, not a guess"
         right={
           <div className="glass-pill flex rounded-full p-0.5 text-xs" role="group" aria-label="Select platform for hook analytics">
@@ -108,68 +108,131 @@ export default function ContentIntelligence() {
           </div>
         }
       >
-        Post-level metrics tied directly back to the brief and hook format that produced them. Platforms are evaluated separately and never summed; missing numbers stay UNKNOWN.
+        Raw measured values only (views, likes, comments, shares, engagement rate) tied to hook formats explicitly tagged at approval time. Engagement rate = {ENGAGEMENT_RATE_FORMULA}, computed identically across Buffer, TikTok Studio, and logged metrics. Platforms are never summed.
       </PageHeader>
 
       {/* Hook Format Performance Query */}
       <Card>
         <CardTitle
-          icon={<Activity size={17} strokeWidth={1.6} />}
+          icon={<Activity size={17} strokeWidth={1.5} />}
           right={
             <Badge tone={hookStats.winningKind ? 'ok' : 'neutral'}>
-              {hookStats.winningKind ? `Winning hook: ${HOOK_KIND_LABEL[hookStats.winningKind]}` : 'Winning hook: UNKNOWN'}
+              {hookStats.winningKind ? `Winner: ${HOOK_KIND_LABEL[hookStats.winningKind]}` : 'Winner: UNKNOWN'}
             </Badge>
           }
         >
-          Hook Format Breakdown // {PLATFORM[selectedPlatform]}
+          Hook Format Comparison · {PLATFORM[selectedPlatform]}
         </CardTitle>
 
-        <div className="grid gap-3 md:grid-cols-3">
+        <p className="mb-4 text-xs leading-relaxed text-muted">
+          {hookStats.winnerReason}
+          {hookStats.untaggedCount > 0 && ` (${hookStats.untaggedCount} untagged post${hookStats.untaggedCount === 1 ? '' : 's'} excluded — never regex-guessed.)`}
+        </p>
+
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           {hookStats.byKind.map((k) => {
             const winner = hookStats.winningKind === k.kind
             return (
-              <div key={k.kind} className={cx('glass-inset rounded-2xl p-4', winner && 'border-accent/60 bg-white/75')}>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold tracking-[0.12em] uppercase">{HOOK_KIND_LABEL[k.kind]}</span>
-                  {winner && <Badge tone="ok">Leader</Badge>}
+              <div key={k.kind} className={cx('glass-inset flex flex-col rounded-2xl p-4', winner && 'border-accent/60 bg-white/75')}>
+                <div className="flex min-h-[2rem] items-start justify-between gap-2">
+                  <span className="text-[11px] font-medium tracking-[0.14em] uppercase">{HOOK_KIND_LABEL[k.kind]}</span>
+                  {winner ? (
+                    <Badge tone="ok">Leader</Badge>
+                  ) : k.moreNeeded > 0 ? (
+                    <Badge tone="neutral">{k.moreNeeded} more</Badge>
+                  ) : (
+                    <Badge tone="accent">{k.measuredCount} measured</Badge>
+                  )}
                 </div>
-                <div className="mt-3 text-2xl font-light tabular-nums">{k.avgScore ?? UNKNOWN} <span className="text-xs text-muted">avg score</span></div>
-                <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
-                  <div><dt className="text-muted">Posts</dt><dd className="tabular-nums font-medium">{k.count}</dd></div>
-                  <div><dt className="text-muted">Avg reach</dt><dd className="tabular-nums font-medium">{k.avgViews != null ? fmt(k.avgViews, 0) : UNKNOWN}</dd></div>
-                  <div><dt className="text-muted">Avg ER</dt><dd className="tabular-nums font-medium">{k.avgEr != null ? `${k.avgEr}%` : UNKNOWN}</dd></div>
+                <div className="mt-3 text-2xl font-extralight tabular-nums">
+                  {k.avgEr != null ? `${k.avgEr}%` : UNKNOWN} <span className="text-xs text-muted">avg ER</span>
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                  <div><dt className="text-muted">Measured</dt><dd className="tabular-nums font-medium">{k.measuredCount} / {hookStats.minPostsPerFormat} min</dd></div>
+                  <div><dt className="text-muted">Avg views</dt><dd className="tabular-nums font-medium">{k.avgViews != null ? fmt(k.avgViews, 0) : UNKNOWN}</dd></div>
+                  <div><dt className="text-muted">Avg likes</dt><dd className="tabular-nums font-medium">{k.avgLikes != null ? fmt(k.avgLikes, 0) : UNKNOWN}</dd></div>
+                  <div><dt className="text-muted">Avg shares</dt><dd className="tabular-nums font-medium">{k.avgShares != null ? fmt(k.avgShares, 0) : UNKNOWN}</dd></div>
                 </dl>
+                {k.postIds.length > 0 && (
+                  <p className="mt-2 truncate text-[10px] text-muted">Cited: {k.postIds.join(', ')}</p>
+                )}
               </div>
             )
           })}
         </div>
 
-        {/* Per-Platform Weekly Summary: What Grew / What Flopped / What to Make Next */}
-        <div className="mt-4 grid gap-3 md:grid-cols-3">
+        {/* Raw measured posts table (collapsed to a single quiet line if none) */}
+        {hookStats.measuredPosts.length === 0 ? (
+          <p className="mt-4 text-xs text-muted">
+            No measured {PLATFORM[selectedPlatform]} posts yet — publish via Buffer to capture 24h / 72h / 7d checkpoints or import TikTok Studio exports.
+          </p>
+        ) : (
+          <div className="mt-5 overflow-x-auto" role="region" aria-label="Measured posts" tabIndex={0}>
+            <table className="w-full min-w-[680px] text-left text-xs">
+              <thead className="text-[10px] tracking-[0.14em] text-muted uppercase">
+                <tr className="border-b border-ink-600/35">
+                  <th scope="col" className="py-2 pr-3 font-medium">Post</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">Hook tag</th>
+                  <th scope="col" className="py-2 px-2 text-right font-medium">Views</th>
+                  <th scope="col" className="py-2 px-2 text-right font-medium">Likes</th>
+                  <th scope="col" className="py-2 px-2 text-right font-medium">Comments</th>
+                  <th scope="col" className="py-2 px-2 text-right font-medium">Shares</th>
+                  <th scope="col" className="py-2 px-2 text-right font-medium">ER</th>
+                  <th scope="col" className="py-2 pl-2 font-medium">Source &amp; Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-600/20">
+                {hookStats.measuredPosts.slice(0, 10).map((row) => (
+                  <tr key={row.id}>
+                    <td className="max-w-[14rem] truncate py-2 pr-3 font-medium text-fg" title={row.title}>
+                      <Mono>{row.id}</Mono> {row.title}
+                    </td>
+                    <td className="py-2 pr-3">{row.hookKind ? HOOK_KIND_LABEL[row.hookKind] : 'Untagged'}</td>
+                    <td className="py-2 px-2 text-right tabular-nums">{row.views != null ? fmt(row.views, 0) : UNKNOWN}</td>
+                    <td className="py-2 px-2 text-right tabular-nums">{row.likes != null ? fmt(row.likes, 0) : UNKNOWN}</td>
+                    <td className="py-2 px-2 text-right tabular-nums">{row.comments != null ? fmt(row.comments, 0) : UNKNOWN}</td>
+                    <td className="py-2 px-2 text-right tabular-nums">{row.shares != null ? fmt(row.shares, 0) : UNKNOWN}</td>
+                    <td className="py-2 px-2 text-right tabular-nums text-accent">{row.engagementRate != null ? `${row.engagementRate}%` : UNKNOWN}</td>
+                    <td className="py-2 pl-2 text-muted">{row.source}{row.measuredAt ? ` · ${shortDate(row.measuredAt)}` : ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Per-Platform Weekly Summary: What Grew / What Flopped / What to Make Next (every claim cites posts) */}
+        <div className="mt-5 grid gap-3 md:grid-cols-3">
           <div className="glass-inset rounded-2xl p-4">
-            <div className="text-[10px] font-semibold tracking-[0.14em] text-ok uppercase">What Grew ({PLATFORM[selectedPlatform]})</div>
-            <p className="mt-2 text-sm font-medium text-fg">
+            <div className="text-[10px] font-medium tracking-[0.16em] text-ok uppercase">What Grew · {PLATFORM[selectedPlatform]}</div>
+            <p className="mt-2 text-sm font-normal text-fg">
               {growth ? `${growth.net >= 0 ? '+' : ''}${growth.net} followers (${fmt(growth.pct)}%)` : 'Follower delta: UNKNOWN'}
             </p>
             <p className="mt-1 text-xs text-muted">
-              {topPost ? `Top hook: "${topPost.title}" (${topPost.views != null ? fmt(topPost.views, 0) : UNKNOWN} views, ${HOOK_KIND_LABEL[topPost.hookKind]})` : 'No measured posts yet.'}
+              {topPost
+                ? `Cited: ${topPost.id} "${topPost.title}" — ${fmt(topPost.views, 0)} views, ${topPost.engagementRate != null ? `${topPost.engagementRate}% ER` : 'ER UNKNOWN'} (${topPost.source}${topPost.measuredAt ? `, ${shortDate(topPost.measuredAt)}` : ''}).`
+                : 'No measured posts yet to cite.'}
             </p>
           </div>
           <div className="glass-inset rounded-2xl p-4">
-            <div className="text-[10px] font-semibold tracking-[0.14em] text-warn uppercase">What Flopped</div>
-            <p className="mt-2 text-sm font-medium text-fg">
-              {flopPost ? flopPost.title : 'UNKNOWN (need ≥ 2 measured posts)'}
+            <div className="text-[10px] font-medium tracking-[0.16em] text-warn uppercase">What Flopped</div>
+            <p className="mt-2 text-sm font-normal text-fg">
+              {flopPost ? `${flopPost.id} · ${flopPost.title}` : 'UNKNOWN (need ≥ 2 measured posts)'}
             </p>
             <p className="mt-1 text-xs text-muted">
-              {flopPost ? `${flopPost.views != null ? fmt(flopPost.views, 0) : UNKNOWN} views · ${flopPost.engagementRate != null ? `${flopPost.engagementRate}% ER` : 'ER UNKNOWN'}` : 'Compare at least two posts at the same age.'}
+              {flopPost
+                ? `${fmt(flopPost.views, 0)} views · ${flopPost.engagementRate != null ? `${flopPost.engagementRate}% ER` : 'ER UNKNOWN'} (${flopPost.source}${flopPost.measuredAt ? `, ${shortDate(flopPost.measuredAt)}` : ''})`
+                : 'Compare at least two measured posts on the same platform.'}
             </p>
           </div>
           <div className="glass-inset rounded-2xl p-4">
-            <div className="text-[10px] font-semibold tracking-[0.14em] text-accent uppercase">What to Make Next</div>
+            <div className="text-[10px] font-medium tracking-[0.16em] text-accent uppercase">What to Make Next</div>
             <p className="mt-2 text-xs leading-relaxed text-fg">
               {hookStats.winningKind
-                ? `Run two ${HOOK_KIND_LABEL[hookStats.winningKind]} briefs next week on ${PLATFORM[selectedPlatform]} and test one variable in the opening 3 seconds.`
-                : `Log 24h / 72h / 7d metrics on ${PLATFORM[selectedPlatform]} posts so Growth OS can surface the winning hook format automatically.`}
+                ? `Run two ${HOOK_KIND_LABEL[hookStats.winningKind]} briefs next week on ${PLATFORM[selectedPlatform]} (cited: ${hookStats.byKind.find((k) => k.kind === hookStats.winningKind)?.postIds.join(', ')}).`
+                : hookStats.measuredPosts.length > 0
+                  ? hookStats.winnerReason
+                  : `No measured ${PLATFORM[selectedPlatform]} posts yet — recommendations cannot cite measured results until 24h / 72h / 7d checkpoints arrive.`}
             </p>
           </div>
         </div>

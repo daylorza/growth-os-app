@@ -2,22 +2,32 @@
 
 @theme {
   /* Warm rose-taupe-beige monochrome palette (TARGET-UI_LOOK_AND_FEEL.png) with WCAG AA+ contrast */
-  --color-ink-950: #c3a69c;
-  --color-ink-900: #efe4df;
-  --color-ink-800: #e7d8d2;
-  --color-ink-700: #f7f0ec;
-  --color-ink-600: #b2968c;
-  --color-fg: #241916;
-  --color-muted: #4e3b35;
-  --color-faint: #5f4a43;
-  --color-accent: #6b3e34;
-  --color-accent-strong: #532e26;
-  --color-ok: #1f5940;
-  --color-warn: #7d4910;
-  --color-danger: #8c2323;
+  --color-ink-950: #c1a398;
+  --color-ink-900: #efe5e0;
+  --color-ink-800: #e7d9d3;
+  --color-ink-700: #f7f1ee;
+  --color-ink-600: #b3988e;
+  --color-fg: #261b18;
+  --color-muted: #523f39;
+  --color-faint: #67524b;
+  --color-accent: #5e3930;
+  --color-accent-strong: #462821;
+  --color-ok: #26543f;
+  --color-warn: #784817;
+  --color-danger: #822828;
 
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+}
+
+:root {
+  --in-oklab: ;
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+  }
 }
 
 @layer base {
@@ -25,10 +35,10 @@
     color-scheme: light;
     min-height: 100%;
     background:
-      radial-gradient(ellipse 90% 70% at 18% 6%, #e4cfc6 0%, transparent 56%),
-      radial-gradient(ellipse 75% 65% at 86% 18%, #d4b7ac 0%, transparent 60%),
-      radial-gradient(ellipse 80% 70% at 50% 100%, #b08f84 0%, transparent 65%),
-      linear-gradient(155deg, #d7bfb5 0%, #c6a99e 48%, #b39287 100%);
+      radial-gradient(ellipse 85% 60% at 50% -6%, rgba(255, 248, 244, 0.42) 0%, transparent 62%),
+      radial-gradient(ellipse 75% 65% at 15% 15%, rgba(235, 214, 205, 0.55) 0%, transparent 58%),
+      radial-gradient(ellipse 80% 70% at 88% 90%, rgba(160, 128, 117, 0.42) 0%, transparent 65%),
+      linear-gradient(162deg var(--in-oklab), #d8c2b8 0%, #c6a99e 48%, #b29287 100%);
     background-attachment: fixed;
   }
   body {
@@ -37,64 +47,85 @@
     min-height: 100dvh;
   }
   :focus-visible {
-    outline: 2px solid #4a2921;
-    outline-offset: 2px;
+    outline: 2px solid #462821;
+    outline-offset: 3px;
   }
   ::selection {
-    background: rgba(107, 62, 52, 0.22);
-    color: #241916;
+    background: rgba(94, 57, 48, 0.2);
+    color: #261b18;
   }
 }
 
-/* Frosted glass surface with thin luminous top-left bevel & soft warm elevation */
+/* Sculptural frosted rose-taupe glass with razor-thin luminous ivory rim (TARGET-UI_LOOK_AND_FEEL.png) */
 .glass-panel {
-  background: linear-gradient(148deg, rgba(252, 246, 243, 0.68) 0%, rgba(240, 227, 221, 0.48) 58%, rgba(231, 214, 206, 0.54) 100%);
-  backdrop-filter: blur(22px) saturate(112%);
-  -webkit-backdrop-filter: blur(22px) saturate(112%);
-  border: 1px solid rgba(255, 251, 248, 0.72);
+  background: linear-gradient(
+    152deg var(--in-oklab),
+    rgba(252, 247, 244, 0.62) 0%,
+    rgba(239, 226, 220, 0.44) 55%,
+    rgba(227, 210, 202, 0.5) 100%
+  );
+  backdrop-filter: blur(26px) saturate(110%);
+  -webkit-backdrop-filter: blur(26px) saturate(110%);
+  border: 1px solid rgba(255, 252, 249, 0.78);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    inset 0 -1px 0 rgba(124, 92, 82, 0.14),
-    0 18px 44px rgba(74, 48, 41, 0.11),
-    0 2px 6px rgba(74, 48, 41, 0.05);
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -1px 0 rgba(116, 86, 76, 0.14),
+    0 24px 60px rgba(72, 46, 38, 0.13),
+    0 4px 12px rgba(72, 46, 38, 0.05);
 }
 
 .glass-rail {
-  background: linear-gradient(180deg, rgba(247, 238, 234, 0.62) 0%, rgba(232, 215, 208, 0.56) 100%);
-  backdrop-filter: blur(26px) saturate(115%);
-  -webkit-backdrop-filter: blur(26px) saturate(115%);
-  border-right: 1px solid rgba(255, 250, 247, 0.65);
-  box-shadow: 4px 0 28px rgba(74, 48, 41, 0.08);
+  background: linear-gradient(
+    180deg var(--in-oklab),
+    rgba(246, 237, 233, 0.56) 0%,
+    rgba(228, 211, 204, 0.5) 100%
+  );
+  backdrop-filter: blur(28px) saturate(110%);
+  -webkit-backdrop-filter: blur(28px) saturate(110%);
+  border-right: 1px solid rgba(255, 251, 248, 0.72);
+  box-shadow: 4px 0 32px rgba(72, 46, 38, 0.07);
 }
 
 .glass-inset {
-  background: linear-gradient(160deg, rgba(255, 251, 248, 0.58) 0%, rgba(242, 230, 224, 0.42) 100%);
-  border: 1px solid rgba(138, 107, 96, 0.24);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  background: linear-gradient(
+    160deg var(--in-oklab),
+    rgba(255, 252, 249, 0.52) 0%,
+    rgba(240, 228, 222, 0.36) 100%
+  );
+  border: 1px solid rgba(255, 251, 248, 0.65);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 2px 8px rgba(72, 46, 38, 0.04);
 }
 
 .glass-pill {
-  background: linear-gradient(180deg, rgba(255, 252, 250, 0.74) 0%, rgba(241, 229, 223, 0.52) 100%);
-  border: 1px solid rgba(255, 252, 250, 0.78);
+  background: linear-gradient(
+    180deg var(--in-oklab),
+    rgba(255, 252, 250, 0.72) 0%,
+    rgba(240, 228, 222, 0.48) 100%
+  );
+  border: 1px solid rgba(255, 252, 250, 0.82);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    0 4px 14px rgba(74, 48, 41, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 4px 14px rgba(72, 46, 38, 0.07);
 }
 
 .glass-orb {
-  background: radial-gradient(circle at 32% 28%, rgba(255, 253, 251, 0.88) 0%, rgba(235, 217, 209, 0.55) 62%, rgba(199, 169, 158, 0.52) 100%);
-  border: 1px solid rgba(255, 252, 250, 0.84);
+  background: radial-gradient(
+    circle at 30% 26%,
+    rgba(255, 254, 252, 0.9) 0%,
+    rgba(235, 217, 209, 0.54) 62%,
+    rgba(196, 166, 155, 0.5) 100%
+  );
+  border: 1px solid rgba(255, 253, 251, 0.88);
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.9),
-    0 6px 18px rgba(74, 48, 41, 0.14);
+    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    0 8px 20px rgba(72, 46, 38, 0.13);
 }
 
-.waveform-glow {
-  background: radial-gradient(ellipse 68% 48% at 50% 62%, rgba(255, 252, 248, 0.68) 0%, rgba(255, 247, 242, 0.18) 54%, transparent 78%);
-}
-
-.overview-stage {
-  background: linear-gradient(140deg, rgba(252, 246, 243, 0.74) 0%, rgba(237, 222, 215, 0.52) 100%);
+/* Unmistakable SAMPLE MODE framing so sample screenshots can never be mistaken for real data */
+.sample-mode-frame {
+  box-shadow: inset 0 0 0 3px rgba(120, 72, 23, 0.55);
 }
 
 /* Forced Colors Mode fallback (WCAG & Modern Web Guidance) */

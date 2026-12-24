@@ -54,7 +54,18 @@ export const DEFAULT_AGENTS: Profile['agents'] = {
   creative: { name: 'Creative', role: 'Creative Director, Content Strategist and Brand Architect' },
 }
 
-/** Fictional creator for the public demo. Not a real person or account. */
+/** Honest empty default profile when no personal workspace is loaded (never shows fictional sample data by default). */
+export const EMPTY_PROFILE: Profile = {
+  creatorName: 'Creator',
+  brandName: 'GROWTH OS',
+  company: '',
+  projectName: '',
+  handles: {},
+  agents: DEFAULT_AGENTS,
+  sample: false,
+}
+
+/** Fictional creator strictly for explicit Sample Mode previews. Never loaded by default on real dashboards. */
 export const SAMPLE_PROFILE: Profile = {
   creatorName: 'Nova',
   brandName: 'NOVA_BUILDS',
@@ -68,6 +79,15 @@ export const SAMPLE_PROFILE: Profile = {
   sample: true,
 }
 
+export const DEFAULT_INTEGRATIONS: NonNullable<AppState['integrations']> = {
+  bufferPublishing: 'waiting_on_host',
+  bufferCommunity: 'off',
+  threadsDiscovery: 'off',
+  keywordDmSender: 'not_connected',
+  stripeWebhook: 'waiting_on_host',
+  agentHeartbeats: { analyst: null, creative: null },
+}
+
 const settings = (start: string): AppState['settings'] => ({
   campaignStart: start,
   tiktokGoal: 1000,
@@ -76,9 +96,11 @@ const settings = (start: string): AppState['settings'] => ({
   discoveryQueries: ['applied to 100 jobs', 'ai workflow automation', 'building in public'],
   staggerBatchSize: 3,
   staggerIntervalMinutes: 45,
+  bufferCommunityEnabled: false,
+  threadsDiscoveryEnabled: false,
 })
 
-/** A real person's empty workspace: their profile, nothing invented. */
+/** A real person's empty workspace: their profile, nothing invented, zero sample data. */
 export function createBlankSeed(profile: Profile, start: string = today()): AppState {
   const brief = unknownBrief()
   brief.approvalPolicy = { value: `Draft-only. ${profile.creatorName} approves every post, reply, message, claim and commitment.`, verified: true }
@@ -92,7 +114,7 @@ export function createBlankSeed(profile: Profile, start: string = today()): AppS
     content: [],
     engagements: [],
     resources: [],
-    keywords: ['AGENT', 'JOB', 'REVAMP', ...(profile.projectName ? [profile.projectName.toUpperCase()] : [])].map((k, i) => rule(`K-00${i + 1}`, k, '', false)),
+    keywords: [],
     campaignLogs: [],
     discoveryTargets: [],
     coupons: [],
@@ -106,7 +128,13 @@ export function createBlankSeed(profile: Profile, start: string = today()): AppS
     checkins: [],
     handoffs: [],
     tiktokImport: null,
+    integrations: DEFAULT_INTEGRATIONS,
   }
+}
+
+/** Honest empty default state: zero fictional creators, zero placeholder posts or metrics. */
+export function createEmptySeed(start: string = today()): AppState {
+  return createBlankSeed(EMPTY_PROFILE, start)
 }
 
 export function createSampleSeed(start: string = today()): AppState {
@@ -192,9 +220,9 @@ export function createSampleSeed(start: string = today()): AppState {
         postText: 'Applied to 100 jobs this month and barely got a single reply.',
         discoveredAt: nowStamp(),
         status: 'drafted',
-        draftText: 'sample_seeker, the spray-and-pray application cycle is brutal right now. Pairing targeted outreach with a 60-second proof of work shifts reply rates fast — happy to share the workflow.',
-        groundedRefs: [{ collection: 'resources', id: 'RS-001' }],
-        groundedNotes: 'Grounded for sample voice · Resource: AI Workflow Starter Guide',
+        draftText: 'sample_seeker, the high-volume application cycle is exhausting right now. Sending one small tailored example of how you think about their actual problem tends to cut through way faster than tweaking another resume. What part has felt slowest lately?',
+        groundedRefs: [],
+        groundedNotes: 'Grounded for sample voice · Person-first reply · no links, no pitch',
         priorContactIds: [],
         staggerSlotAt: '',
         staggerBatch: 0,
@@ -279,21 +307,31 @@ export function migrateState(saved: Partial<AppState> & Record<string, unknown>,
     delete brief[old]
   }
   const s = { ...base, ...saved, profile: saved.profile ?? base.profile, brief: brief as AppState['brief'] }
+  const stripDemo = !s.profile.sample
+  const keep = <T extends { demo?: boolean }>(list: T[] | undefined) => (list ?? []).filter((x) => !stripDemo || !x.demo)
   return {
     ...s,
     campaignLogs: s.campaignLogs ?? [],
-    discoveryTargets: s.discoveryTargets ?? [],
-    coupons: s.coupons ?? [],
+    discoveryTargets: keep(s.discoveryTargets),
+    coupons: keep(s.coupons),
     couponRedemptions: s.couponRedemptions ?? [],
     tenants: s.tenants ?? [],
-    content: s.content.map((c) => ({ ...c, owner: owner(c.owner) })),
-    tasks: s.tasks.map((t) => ({ ...t, owner: owner(t.owner) })),
-    handoffs: s.handoffs.map((h) => ({ ...h, from: owner(h.from), to: owner(h.to) })),
+    resources: keep(s.resources),
+    keywords: keep(s.keywords),
+    engagements: keep(s.engagements),
+    snapshots: keep(s.snapshots),
+    experiments: keep(s.experiments),
+    reports: keep(s.reports),
+    leads: keep(s.leads),
+    content: keep(s.content).map((c) => ({ ...c, owner: owner(c.owner) })),
+    tasks: keep(s.tasks).map((t) => ({ ...t, owner: owner(t.owner) })),
+    handoffs: keep(s.handoffs).map((h) => ({ ...h, from: owner(h.from), to: owner(h.to) })),
+    integrations: s.integrations ?? DEFAULT_INTEGRATIONS,
   }
 }
 
-/** The personal workspace from private/workspace.json when present, otherwise the fictional sample. */
+/** The personal workspace from private/workspace.json when present, otherwise an honest empty workspace (never fictional Nova data). */
 export function createSeed(start: string = today()): AppState {
   const ws = privateWorkspace()
-  return ws ? migrateState(ws as AppState & Record<string, unknown>, createSampleSeed(start)) : createSampleSeed(start)
+  return ws ? migrateState(ws as AppState & Record<string, unknown>, createEmptySeed(start)) : createEmptySeed(start)
 }

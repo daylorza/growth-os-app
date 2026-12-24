@@ -44,8 +44,13 @@ export type Approval = (typeof APPROVALS)[number]
 export const PILLARS = ['build', 'commentary', 'founder', 'travel', 'business'] as const
 export const MODES = ['spontaneous', 'educational', 'founder'] as const
 
+export const ENGAGEMENT_RATE_FORMULA = '(likes + comments + shares) / views × 100'
+export const METRIC_CHECKPOINTS = ['24h', '72h', '7d'] as const
+export type MetricCheckpointKey = (typeof METRIC_CHECKPOINTS)[number]
+
 export interface PostMetrics {
   views?: number
+  likes?: number
   avgWatchSec?: number
   completionPct?: number
   shares?: number
@@ -104,6 +109,8 @@ export interface PublishTarget {
   error: string
   /** Read from Buffer once the version is sent. Unset until then. */
   metrics?: TargetMetrics
+  /** Immutable checkpoints captured by Buffer metrics sync at 24h, 72h, and 7d post-publish. */
+  metricCheckpoints?: Partial<Record<MetricCheckpointKey, TargetMetrics>>
   /** Set by the creator when retrying a failed version: once Buffer's post is deleted, it returns to draft. Only while cancelled. */
   retry?: boolean
 }
@@ -320,8 +327,10 @@ export interface Coupon extends BaseDoc {
 
 export const REDEMPTION_SOURCES = ['stripe_webhook', 'manual'] as const
 export type RedemptionSource = (typeof REDEMPTION_SOURCES)[number]
+export const REDEMPTION_VERIFICATION_STATUSES = ['verified_stripe', 'pending_stripe_verification'] as const
+export type RedemptionVerificationStatus = (typeof REDEMPTION_VERIFICATION_STATUSES)[number]
 
-/** A coupon redemption (from Stripe checkout or manual log) that automatically generates a follow-up lead. */
+/** A coupon redemption (from Stripe checkout or manual log). Revenue evidence requires verified Stripe confirmation. */
 export interface CouponRedemption extends BaseDoc {
   couponId: string
   code: string
@@ -334,6 +343,8 @@ export interface CouponRedemption extends BaseDoc {
   redeemedAt: string
   leadId: string
   source: RedemptionSource
+  verificationStatus?: RedemptionVerificationStatus
+  verifiedAt?: string
 }
 
 export const TENANT_INDUSTRIES = ['creator', 'med_spa', 'realtor_team', 'saas', 'agency', 'other'] as const
@@ -424,6 +435,25 @@ export interface Settings {
   staggerBatchSize?: number
   /** Minutes between staggered batches so replies never fire all at once. */
   staggerIntervalMinutes?: number
+  /** Opt-in switch for Buffer Community inbox ingestion. */
+  bufferCommunityEnabled?: boolean
+  /** Opt-in switch for daily Threads discovery sweeps. */
+  threadsDiscoveryEnabled?: boolean
+}
+
+export type IntegrationState = 'on' | 'off' | 'waiting_on_host'
+
+/** Host-level integration readiness & real agent heartbeats (booleans/timestamps only, never secrets). */
+export interface HostIntegrationStatus {
+  bufferPublishing: 'on' | 'waiting_on_host'
+  bufferCommunity: IntegrationState
+  threadsDiscovery: IntegrationState
+  keywordDmSender: 'connected' | 'not_connected'
+  stripeWebhook: 'configured' | 'waiting_on_host'
+  agentHeartbeats: {
+    analyst: string | null
+    creative: string | null
+  }
 }
 
 /** Singleton documents live in one collection keyed by id. */
@@ -453,7 +483,7 @@ export interface Brief extends CreativeDoc {
   body: string
 }
 
-export const HOOK_KINDS = ['curiosity', 'opinion', 'outcome'] as const
+export const HOOK_KINDS = ['curiosity', 'opinion', 'outcome', 'other'] as const
 export interface Hook extends CreativeDoc {
   kind: (typeof HOOK_KINDS)[number]
   text: string

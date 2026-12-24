@@ -1,12 +1,12 @@
 'use client'
 
-import { Building2, Lock, Plus, Trash2 } from 'lucide-react'
+import { Building2, Lock, Plus, Sliders, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Badge, Button, Card, CardTitle, Checkbox, ConfirmButton, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
 import { BRIEF_FIELDS, TENANT_INDUSTRY_LABEL, UNKNOWN, withProject } from '../lib/labels'
 import { hasPrivateWorkspace } from '../lib/private'
-import { exportJSON, importJSON, remove, resetAll, update, upsert, useAppState, useSyncStatus } from '../lib/store'
-import type { BriefKey, Profile, Settings as SettingsT, TenantConfig, TenantIndustry } from '../lib/types'
+import { enterSampleMode, exitSampleMode, exportJSON, importJSON, remove, resetAll, update, upsert, useAppState, useSyncStatus } from '../lib/store'
+import type { BriefKey, IntegrationState, Profile, Settings as SettingsT, TenantConfig, TenantIndustry } from '../lib/types'
 import ConnectorsCard from './Connectors'
 import { ProfileFields } from './Setup'
 
@@ -83,8 +83,21 @@ export default function Settings() {
 
       <Notice tone="danger">Never enter passwords, two-factor codes or authentication codes anywhere in this dashboard. Secrets live only in host env files.</Notice>
 
+      <HostAutomationsCard setSettings={setSettings} />
+
       <Card className="mt-4">
-        <CardTitle right={s.profile.sample && <Badge>Fictional sample</Badge>}>Workspace profile</CardTitle>
+        <CardTitle right={s.profile.sample ? <Badge tone="warn">SAMPLE MODE ACTIVE</Badge> : <Badge>Real workspace</Badge>}>Workspace profile &amp; Sample Mode</CardTitle>
+        <div className="glass-inset mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs">
+          <div>
+            <div className="font-medium text-fg">Sample preview mode</div>
+            <div className="text-muted">Off by default. Sample mode never mixes with real data and marks the whole viewport chrome as SAMPLE.</div>
+          </div>
+          {s.profile.sample ? (
+            <Button size="sm" variant="primary" onClick={() => exitSampleMode()}>Exit Sample Mode</Button>
+          ) : (
+            <Button size="sm" onClick={() => enterSampleMode()}>Preview Sample Mode</Button>
+          )}
+        </div>
         <ProfileFields value={s.profile} withHandles={false} onChange={(profile: Profile) => update((st) => ({ ...st, profile }))} />
       </Card>
 
@@ -229,6 +242,90 @@ export default function Settings() {
         {importMsg && <p className="mt-3 text-xs text-muted">{importMsg}</p>}
       </Card>
     </>
+  )
+}
+
+function integrationBadge(state: IntegrationState) {
+  if (state === 'on') return <Badge tone="ok">On</Badge>
+  if (state === 'waiting_on_host') return <Badge tone="warn">Waiting on host setup</Badge>
+  return <Badge tone="neutral">Off</Badge>
+}
+
+function HostAutomationsCard({ setSettings }: { setSettings: (c: Partial<SettingsT>) => void }) {
+  const s = useAppState()
+  const sync = useSyncStatus()
+  const host = s.integrations
+  const bufferCommunityState: IntegrationState = !s.settings.bufferCommunityEnabled
+    ? 'off'
+    : sync.mode === 'endpoint' && host?.bufferCommunity === 'on'
+      ? 'on'
+      : 'waiting_on_host'
+  const threadsDiscoveryState: IntegrationState = !s.settings.threadsDiscoveryEnabled
+    ? 'off'
+    : sync.mode === 'endpoint' && host?.threadsDiscovery === 'on'
+      ? 'on'
+      : 'waiting_on_host'
+
+  return (
+    <Card className="mt-4">
+      <CardTitle icon={<Sliders size={16} strokeWidth={1.5} />}>Host Integrations &amp; Opt-In Automations</CardTitle>
+      <p className="mb-4 text-xs text-muted">
+        Plain runtime state for every host-level integration. No silent dead features — each opt-in automation shows whether it is on, off, or waiting on host setup.
+      </p>
+      <ul className="flex flex-col divide-y divide-ink-600/25 text-sm">
+        <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div>
+            <div className="font-medium text-fg">Buffer Publishing &amp; 24h / 72h / 7d Metrics Sync</div>
+            <div className="text-xs text-muted">Requires host env <Mono>BUFFER_API_KEY</Mono> and scheduled worker.</div>
+          </div>
+          {host?.bufferPublishing === 'on' ? <Badge tone="ok">On</Badge> : <Badge tone="warn">Waiting on host setup</Badge>}
+        </li>
+        <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div>
+            <div className="font-medium text-fg">Buffer Community Ingestion (opt-in)</div>
+            <div className="text-xs text-muted">Routes Buffer Community replies into Growth OS as the single inbox of record.</div>
+          </div>
+          <div className="flex items-center gap-3">
+            {integrationBadge(bufferCommunityState)}
+            <Checkbox
+              checked={!!s.settings.bufferCommunityEnabled}
+              strike={false}
+              label="Opt in"
+              onChange={(bufferCommunityEnabled) => setSettings({ bufferCommunityEnabled })}
+            />
+          </div>
+        </li>
+        <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div>
+            <div className="font-medium text-fg">Threads Discovery Sweeps (opt-in)</div>
+            <div className="text-xs text-muted">Daily search for fresh Threads targets using your queries below.</div>
+          </div>
+          <div className="flex items-center gap-3">
+            {integrationBadge(threadsDiscoveryState)}
+            <Checkbox
+              checked={!!s.settings.threadsDiscoveryEnabled}
+              strike={false}
+              label="Opt in"
+              onChange={(threadsDiscoveryEnabled) => setSettings({ threadsDiscoveryEnabled })}
+            />
+          </div>
+        </li>
+        <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div>
+            <div className="font-medium text-fg">Keyword Campaign DM Sender</div>
+            <div className="text-xs text-muted">Auto-send switch requires a host-connected DM sender.</div>
+          </div>
+          {host?.keywordDmSender === 'connected' ? <Badge tone="ok">Connected</Badge> : <Badge tone="warn">No sender connected</Badge>}
+        </li>
+        <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div>
+            <div className="font-medium text-fg">Stripe Checkout Webhook Verification</div>
+            <div className="text-xs text-muted">Required before coupon redemptions attribute revenue evidence (<Mono>STRIPE_WEBHOOK_SECRET</Mono>).</div>
+          </div>
+          {host?.stripeWebhook === 'configured' ? <Badge tone="ok">On</Badge> : <Badge tone="warn">Waiting on host setup</Badge>}
+        </li>
+      </ul>
+    </Card>
   )
 }
 

@@ -13,8 +13,9 @@ import type { AppState, FollowerSnapshot } from './types'
 const samples = new Map<string, TikTokSnapshot>()
 const sampleTikTok = (on: string) => samples.get(on) ?? samples.set(on, buildSampleTikTok(addDays(on, -1))).get(on)!
 
-/** `on` is today's date: the sample data ends the day before, so server and browser build the same sample from the same date. */
-export const vaultSnapshot = (sample: boolean, on: string): TikTokSnapshot => privateTikTok() ?? (sample ? sampleTikTok(on) : emptySnapshot())
+/** `on` is today's date: sample mode NEVER mixes with private vault data, and real mode NEVER falls back to fictional sample data. */
+export const vaultSnapshot = (sample: boolean, on: string): TikTokSnapshot =>
+  sample ? sampleTikTok(on) : (privateTikTok() ?? emptySnapshot())
 
 export function useTikTok(): TikTokSnapshot {
   const s = useAppState()

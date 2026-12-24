@@ -18,6 +18,7 @@ import {
   TikTokVaultDto,
   type AudienceSnapshot,
   type BaseDoc,
+  type HostIntegrationStatus,
 } from '@growth-os/contracts'
 import { plainToInstance } from 'class-transformer'
 import { validateSync } from 'class-validator'
@@ -119,11 +120,34 @@ export class StateService {
       this.handoffs.list(),
       this.audience.getVault(),
     ])
+    const auditEntries = await this.store.collection<{ id: string; actor?: { role?: string }; at?: string }>('audit_log').list()
+    const latestHeartbeat = (role: 'analyst' | 'creative') => {
+      const fromHandoffs = handoffs.filter((h) => h.from === role && !h.demo).map((h) => h.createdAt)
+      const fromAudit = auditEntries.filter((a) => a.actor?.role === role && a.at).map((a) => a.at!)
+      return [...fromHandoffs, ...fromAudit].sort().at(-1) ?? null
+    }
+
+    const hasBuffer = Boolean(process.env.BUFFER_API_KEY?.trim())
+    const hasThreadsHost = Boolean(process.env.THREADS_ACCESS_TOKEN?.trim() || process.env.GROWTH_OS_CREATIVE_WEBHOOK?.trim())
+    const hasDmSender = process.env.GROWTH_OS_KEYWORD_SENDER_CONNECTED === '1'
+    const integrations: HostIntegrationStatus = {
+      bufferPublishing: hasBuffer ? 'on' : 'waiting_on_host',
+      bufferCommunity: !settings?.bufferCommunityEnabled ? 'off' : hasBuffer && process.env.GROWTH_OS_BUFFER_COMMUNITY === '1' ? 'on' : 'waiting_on_host',
+      threadsDiscovery: !settings?.threadsDiscoveryEnabled ? 'off' : hasThreadsHost ? 'on' : 'waiting_on_host',
+      keywordDmSender: hasDmSender ? 'connected' : 'not_connected',
+      stripeWebhook: process.env.STRIPE_WEBHOOK_SECRET?.trim() ? 'configured' : 'waiting_on_host',
+      agentHeartbeats: {
+        analyst: latestHeartbeat('analyst'),
+        creative: latestHeartbeat('creative'),
+      },
+    }
+
     return {
       initialized: !!profile,
       profile,
       brief,
       settings,
+      integrations,
       content,
       engagements,
       keywords,

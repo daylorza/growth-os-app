@@ -130,20 +130,21 @@ function ReplyEngineSection() {
   }
 
   const groundTarget = (d: DiscoveryTarget) => {
-    const res = s.resources[0]
-    const activeKw = s.keywords.find((k) => k.active)
     const handle = d.author.replace(/^@/, '').trim()
     const isJob = /\b(job|jobs|resume|applied|interview)\b/i.test(`${d.postText} ${d.query}`)
+    // Hard rule: person-first, zero links, zero pitches in replies to other people's posts.
     const opener = isJob
-      ? `${handle}, the high-volume application loop is brutal right now. Pairing targeted outreach with a 60-second proof of work shifts response rates quickly.`
-      : `${handle}, appreciate you sharing this — having a repeatable workflow beats grinding harder every time.`
-    const grounding = res ? ` Built a practical breakdown (${res.name}: ${res.url}) that walks through the exact workflow.` : activeKw ? ` Comment "${activeKw.keyword}" if you want the breakdown.` : ''
-    const draftText = `${opener}${grounding} Happy to share what worked if useful.`
+      ? `${handle}, the high-volume application loop is exhausting right now. Sending one short tailored example of how you think about their actual problem usually cuts through faster than tweaking another resume.`
+      : `${handle}, appreciate you sharing this honestly. Most people only post the polished result and skip the messy middle.`
+    const followUp = d.priorContactIds.length
+      ? ' Good seeing you on here again — how has this week been going?'
+      : ' What part has felt slowest lately?'
+    const draftText = `${opener}${followUp}`
     patch('discoveryTargets', d.id, {
       draftText,
       status: 'drafted',
-      groundedRefs: res ? [{ collection: 'resources', id: res.id }] : [],
-      groundedNotes: `Grounded for ${s.profile.creatorName}'s voice${res ? ` · Resource: ${res.name}` : ''}${d.priorContactIds.length ? ` · Prior contact: ${d.priorContactIds.join(', ')}` : ''}`,
+      groundedRefs: [],
+      groundedNotes: `Grounded for ${s.profile.creatorName}'s voice · Person-first · no links, no pitch${d.priorContactIds.length ? ` · Prior contact: ${d.priorContactIds.join(', ')}` : ''}`,
     })
   }
 
@@ -234,8 +235,9 @@ function ReplyEngineSection() {
         <div className="flex flex-col gap-3">
           {targets.map((d) => {
             const dup = d.priorContactIds.length > 0
+            const hasLink = /\b(?:https?:\/\/|www\.)\S+/i.test(d.draftText)
             return (
-              <article key={d.id} className={cx('glass-inset rounded-2xl p-4', dup && 'border-danger/45')}>
+              <article key={d.id} className={cx('glass-inset rounded-2xl p-4', (dup || hasLink) && 'border-danger/45')}>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <Mono>{d.id}</Mono>
                   <Badge tone="neutral">{ENGAGEMENT_PLATFORM[d.platform]}</Badge>
@@ -256,9 +258,14 @@ function ReplyEngineSection() {
                     <Notice tone="danger">Already replied or in queue ({d.priorContactIds.join(', ')}). Blocked from stagger queue to avoid double-messaging.</Notice>
                   </div>
                 )}
+                {hasLink && (
+                  <div className="mt-2">
+                    <Notice tone="danger">No links in other people&apos;s replies. Remove the URL — links belong in your own first comment or bio.</Notice>
+                  </div>
+                )}
                 {d.groundedNotes && <p className="mt-2 text-[11px] text-accent">{d.groundedNotes}</p>}
                 <div className="mt-2">
-                  <Field label="Grounded reply draft (your voice, your resources)">
+                  <Field label="Person-first reply draft (no links, no pitch)">
                     {(id) => (
                       <Textarea
                         id={id}
@@ -273,10 +280,10 @@ function ReplyEngineSection() {
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {d.status !== 'queued' && d.status !== 'completed' && (
                     <Button size="sm" variant="secondary" onClick={() => groundTarget(d)}>
-                      <Sparkles size={13} /> Ground in resources &amp; voice
+                      <Sparkles size={13} /> Draft person-first reply
                     </Button>
                   )}
-                  {d.status === 'drafted' && !dup && d.draftText.trim() && (
+                  {d.status === 'drafted' && !dup && !hasLink && d.draftText.trim() && (
                     <Button size="sm" variant="primary" onClick={() => patch('discoveryTargets', d.id, { status: 'approved' })}>
                       Approve ({s.profile.creatorName})
                     </Button>
@@ -618,6 +625,8 @@ function autoSendError(r: KeywordRule, resources: Resource[]): string | null {
 }
 
 function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: Resource[] }) {
+  const s = useAppState()
+  const senderConnected = s.integrations?.keywordDmSender === 'connected'
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [newKw, setNewKw] = useState('')
   const set = (r: KeywordRule, changes: Partial<KeywordRule>) => {
@@ -675,14 +684,14 @@ function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: R
                 {(id) => <Textarea id={id} value={r.replyTemplate} onChange={(e) => set(r, { replyTemplate: e.target.value })} />}
               </Field>
               <div className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 sm:col-span-2">
-                <div>
-                  <div className="text-xs font-medium text-fg">Per-campaign auto-send switch (creator only)</div>
-                  <div className="text-[11px] text-muted">Server refuses any DM text or post URL outside this exact campaign.</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium text-fg">Per-campaign auto-send switch (creator only)</span>
+                  {!senderConnected && <Badge tone="warn">No sender connected</Badge>}
                 </div>
                 <Checkbox
                   checked={!!r.autoSend}
                   strike={false}
-                  label={r.autoSend ? 'Enabled' : 'Off (default)'}
+                  label={r.autoSend ? 'Enabled' : !senderConnected ? 'Off · no sender connected' : 'Off (default)'}
                   onChange={(on) => {
                     if (!on) {
                       setErrors({ ...errors, [r.id]: '' })

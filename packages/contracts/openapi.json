@@ -367,7 +367,8 @@
             "enum": [
               "curiosity",
               "opinion",
-              "outcome"
+              "outcome",
+              "other"
             ]
           },
           "sourceItemId": {
@@ -895,7 +896,8 @@
             "enum": [
               "curiosity",
               "opinion",
-              "outcome"
+              "outcome",
+              "other"
             ]
           },
           "text": {
@@ -1284,6 +1286,15 @@
           "note": {
             "type": "string",
             "maxLength": 5000
+          },
+          "hookKind": {
+            "type": "string",
+            "enum": [
+              "curiosity",
+              "opinion",
+              "outcome",
+              "other"
+            ]
           }
         },
         "type": "object",
@@ -1752,7 +1763,8 @@
             "enum": [
               "curiosity",
               "opinion",
-              "outcome"
+              "outcome",
+              "other"
             ]
           },
           "sourceItemId": {
@@ -2138,7 +2150,8 @@
             "enum": [
               "curiosity",
               "opinion",
-              "outcome"
+              "outcome",
+              "other"
             ]
           },
           "text": {
@@ -2477,6 +2490,9 @@
           "views": {
             "type": "number"
           },
+          "likes": {
+            "type": "number"
+          },
           "avgWatchSec": {
             "type": "number"
           },
@@ -2602,6 +2618,10 @@
             "$ref": "#/components/schemas/TargetMetricsDto",
             "type": "object"
           },
+          "metricCheckpoints": {
+            "$ref": "#/components/schemas/TargetMetricCheckpointsDto",
+            "type": "object"
+          },
           "retry": {
             "type": "boolean"
           }
@@ -2687,6 +2707,12 @@
           "staggerIntervalMinutes": {
             "minimum": 5,
             "type": "number"
+          },
+          "bufferCommunityEnabled": {
+            "type": "boolean"
+          },
+          "threadsDiscoveryEnabled": {
+            "type": "boolean"
           }
         },
         "type": "object",
@@ -2790,6 +2816,23 @@
         "required": [
           "platform"
         ]
+      },
+      "TargetMetricCheckpointsDto": {
+        "properties": {
+          "24h": {
+            "$ref": "#/components/schemas/TargetMetricsDto",
+            "type": "object"
+          },
+          "72h": {
+            "$ref": "#/components/schemas/TargetMetricsDto",
+            "type": "object"
+          },
+          "7d": {
+            "$ref": "#/components/schemas/TargetMetricsDto",
+            "type": "object"
+          }
+        },
+        "type": "object"
       },
       "TargetMetricDto": {
         "properties": {

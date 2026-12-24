@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, Param, Patch, Post } from '@nestjs/common'
-import { CreateContentDto, DecisionDto, NextBriefDto, UpdateContentDto, type ContentItem, type Decision, type Handoff, type NextStep, type Owner } from '@growth-os/contracts'
+import { CreateContentDto, DecisionDto, ENGAGEMENT_RATE_FORMULA, NextBriefDto, UpdateContentDto, type ContentItem, type Decision, type Handoff, type HOOK_KINDS, type NextStep, type Owner } from '@growth-os/contracts'
 import { Writer, type WriteContext } from '../common/actor'
 import { CollectionService } from '../common/collection.service'
 import { blankTarget, checkContent } from '../common/draft-only'
@@ -104,7 +104,13 @@ const withTargetDefaults = (input: Partial<ContentItem>, prev: ContentItem | nul
         targets: input.targets.map((t) => {
           const p = prev?.targets?.find((x) => x.platform === t.platform)
           const keepRetry = p?.retry && t.retry === undefined && (t.status ?? p.status) === 'cancelled'
-          return { ...blankTarget(t.platform), ...(p?.metrics && { metrics: p.metrics }), ...(keepRetry && { retry: true }), ...t }
+          return {
+            ...blankTarget(t.platform),
+            ...(p?.metrics && { metrics: p.metrics }),
+            ...(p?.metricCheckpoints && { metricCheckpoints: p.metricCheckpoints }),
+            ...(keepRetry && { retry: true }),
+            ...t,
+          }
         }),
       }
     : input
@@ -153,11 +159,11 @@ export class WorkflowService {
     return { contentItem, latestAnalysis, latestResult, latestBrief, openApprovals, overdueHandoffs, recommended: recommend(contentItem, latestAnalysis, latestResult, latestBrief) }
   }
 
-  /** The creator's call on an item. Writes a creator handoff to the creative agent; approval sends approval_given. */
-  async decide(ctx: WriteContext, id: string, decision: Decision, note = '') {
+  /** The creator's call on an item. Writes a creator handoff to the creative agent; approval tags selectedHook and sends approval_given. */
+  async decide(ctx: WriteContext, id: string, decision: Decision, note = '', hookKind?: (typeof HOOK_KINDS)[number]) {
     const item = await this.content.get(id)
     // Repeating the same call (e.g. a double click) changes nothing and sends nothing new.
-    const current = { approve: item.approval === 'approved' && item.status !== 'needs_review', kill: item.status === 'killed', request_changes: false }[decision]
+    const current = { approve: item.approval === 'approved' && item.status !== 'needs_review' && (!hookKind || item.selectedHook === hookKind), kill: item.status === 'killed', request_changes: false }[decision]
     if (current && !note) {
       const previous = (await this.handoffs.thread(id)).filter((h) => h.from === 'creator' && h.type === 'approval').at(-1)
       if (previous) return { decision, handoff: previous, nextStep: await this.nextStep(id), unchanged: true }
@@ -165,53 +171,90 @@ export class WorkflowService {
     const status = { approve: 'approved', request_changes: 'changes_requested', kill: 'killed' } as const
     const brief = await this.briefs.decide(ctx, id, status[decision])
     await Promise.all([this.hooks, this.scripts, this.captions].map((s) => s.decide(ctx, id, status[decision])))
+    const taggedHook = decision === 'approve' ? (hookKind ?? item.selectedHook ?? 'other') : undefined
     const changes: Partial<ContentItem> =
-      decision === 'approve' ? { approval: 'approved', status: 'approved' } : decision === 'kill' ? { status: 'killed' } : { approval: 'changes_requested', status: 'needs_review' }
-    await this.content.update(ctx, id, item.status === 'published' && decision !== 'kill' ? {} : changes)
+      decision === 'approve'
+        ? { approval: 'approved', status: 'approved', selectedHook: taggedHook }
+        : decision === 'kill'
+          ? { status: 'killed' }
+          : { approval: 'changes_requested', status: 'needs_review' }
+    await this.content.update(ctx, id, item.status === 'published' && decision !== 'kill' ? (taggedHook ? { selectedHook: taggedHook } : {}) : changes)
     const words = { approve: 'Approved', request_changes: 'Changes requested', kill: 'Killed' }[decision]
     const h = await this.handoffs.system(
       ctx,
       `H-DECISION-${id}-${Date.now()}`,
-      { contentItemId: id, from: 'creator', to: 'creative', type: 'approval', body: `${words}: ${id}${brief ? ` (brief ${brief.id})` : ''}.${note ? `\n\n${note}` : ''}`, refs: brief ? [{ collection: 'briefs', id: brief.id }] : [] },
+      { contentItemId: id, from: 'creator', to: 'creative', type: 'approval', body: `${words}: ${id}${brief ? ` (brief ${brief.id})` : ''}${taggedHook ? ` · hook format tagged: ${taggedHook}` : ''}.${note ? `\n\n${note}` : ''}`, refs: brief ? [{ collection: 'briefs', id: brief.id }] : [] },
       decision === 'approve' ? 'approval_given' : undefined,
     )
     return { decision, handoff: h.handoff, nextStep: await this.nextStep(id) }
   }
 
   /**
-   * Closes the measure-and-learn loop: generates the next draft content brief directly from a measured item's
-   * observed metrics, winning hook angle, and pillar. Always created as a draft (never auto-approved).
+   * Closes the measure-and-learn loop: generates the next draft content brief citing the source post's
+   * exact measured values (from 24h/72h/7d checkpoints, Buffer metrics, or logged metrics).
+   * If the source post has no measurements, says so plainly. Always created as a draft (never auto-approved).
    */
   async generateNextBrief(ctx: WriteContext, sourceId: string, input: NextBriefDto) {
     const source = await this.content.get(sourceId)
-    const liveTargets = (source.targets ?? []).filter((t) => t.status === 'sent' && t.metrics?.values.length)
-    const bufferSummary = liveTargets
-      .map((t) => `${t.platform}: ${t.metrics!.values.map((v) => `${v.name}=${v.value}${v.unit === 'percentage' ? '%' : ''}`).join(', ')}`)
-      .join(' | ')
-    const manualViews = source.metrics.views
-    const metricNote = bufferSummary || (manualViews !== undefined ? `${manualViews} views (logged ${source.metrics.measuredAt || 'manual'})` : 'No metrics recorded yet (UNKNOWN)')
-    const winningHookKind = source.selectedHook ?? (source.hookOutcome ? 'outcome' : source.hookCuriosity ? 'curiosity' : 'opinion')
-    const winningHookText =
-      winningHookKind === 'outcome' ? source.hookOutcome : winningHookKind === 'curiosity' ? source.hookCuriosity : source.hookOpinion
+    const citations: string[] = []
+    for (const t of source.targets ?? []) {
+      if (t.status !== 'sent') continue
+      const cpKey = t.metricCheckpoints?.['7d'] ? '7d' : t.metricCheckpoints?.['72h'] ? '72h' : t.metricCheckpoints?.['24h'] ? '24h' : null
+      const m = cpKey ? t.metricCheckpoints![cpKey]! : t.metrics
+      if (m?.values.length) {
+        const vals = m.values.map((v) => `${v.name}=${v.value}${v.unit === 'percentage' ? '%' : ''}`).join(', ')
+        const when = m.measuredAt || m.readAt
+        citations.push(`${source.id} [${t.platform}, Buffer ${cpKey ? `${cpKey} checkpoint` : 'latest'}, ${when.slice(0, 10)}]: ${vals}`)
+      }
+    }
+    if (!citations.length && typeof source.metrics.views === 'number') {
+      const likes = source.metrics.likes
+      const comments = source.metrics.comments
+      const shares = source.metrics.shares
+      const hasEng = likes !== undefined || comments !== undefined || shares !== undefined
+      const er = source.metrics.views > 0 && hasEng ? Math.round((((likes ?? 0) + (comments ?? 0) + (shares ?? 0)) / source.metrics.views) * 1000) / 10 : null
+      const parts = [
+        `views=${source.metrics.views}`,
+        likes !== undefined ? `likes=${likes}` : null,
+        comments !== undefined ? `comments=${comments}` : null,
+        shares !== undefined ? `shares=${shares}` : null,
+        er !== null ? `ER=${er}% (${ENGAGEMENT_RATE_FORMULA})` : null,
+      ].filter(Boolean)
+      citations.push(`${source.id} [${source.platform}, ${source.metrics.source || 'manual'}, ${source.metrics.measuredAt || 'date UNKNOWN'}]: ${parts.join(', ')}`)
+    }
+
+    const hasMeasurements = citations.length > 0
+    const metricNote = hasMeasurements
+      ? citations.join(' | ')
+      : `Generated from no measurements (UNKNOWN): ${source.id} has no recorded 24h, 72h, or 7d metrics yet.`
+    const hookKind = source.selectedHook
+    const hookText =
+      hookKind === 'outcome' ? source.hookOutcome : hookKind === 'curiosity' ? source.hookCuriosity : hookKind === 'opinion' ? source.hookOpinion : ''
 
     const plannedDate = input.plannedDate ?? new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)
     const created = await this.content.create(ctx, {
-      title: input.title?.trim() || `Follow-up to ${source.title || source.id} (${winningHookKind} hook)`,
+      title: input.title?.trim() || `Follow-up to ${source.title || source.id}${hookKind ? ` (${hookKind} hook)` : ''}`,
       platform: input.platform ?? source.platform,
       plannedDate,
       pillar: source.pillar,
       format: source.format,
       mode: source.mode,
-      objective: `Iterate on what worked in ${source.id}: double down on ${winningHookKind} hook structure while testing one new angle.`,
+      objective: hasMeasurements
+        ? `Iterate on measured post ${source.id} (${metricNote}).${hookKind ? ` Tagged hook format: ${hookKind}.` : ' Hook format was untagged.'}`
+        : `Generated from no measurements: ${source.id} has no recorded 24h, 72h, or 7d metrics yet. Do not treat this follow-up as evidence-backed.`,
       audience: source.audience,
-      selectedHook: winningHookKind,
+      ...(hookKind ? { selectedHook: hookKind } : {}),
       sourceItemId: source.id,
-      hookCuriosity: winningHookKind === 'curiosity' ? `Part 2: ${winningHookText}` : source.hookCuriosity,
-      hookOpinion: winningHookKind === 'opinion' ? `Follow-up take: ${winningHookText}` : source.hookOpinion,
-      hookOutcome: winningHookKind === 'outcome' ? `Next result: ${winningHookText}` : source.hookOutcome,
-      talkingPoints: `Built from ${source.id} results (${metricNote}).\n1. Reference what audience responded to\n2. Go one level deeper with a live example\n3. Clear single CTA`,
+      hookCuriosity: hookKind === 'curiosity' && hookText ? `Part 2: ${hookText}` : source.hookCuriosity,
+      hookOpinion: hookKind === 'opinion' && hookText ? `Follow-up take: ${hookText}` : source.hookOpinion,
+      hookOutcome: hookKind === 'outcome' && hookText ? `Next result: ${hookText}` : source.hookOutcome,
+      talkingPoints: hasMeasurements
+        ? `Cited evidence: ${metricNote}\n1. Reference what audience responded to\n2. Go one level deeper with a live example\n3. Clear single CTA`
+        : `No measurements yet on ${source.id} (UNKNOWN).\n1. State hypothesis clearly\n2. Tag hook format at approval time\n3. Wait for 24h / 72h / 7d checkpoints before declaring a winner`,
       cta: source.cta,
-      claimSource: `Derived from ${source.id} (${metricNote}). Verify any new numbers before filming.`,
+      claimSource: hasMeasurements
+        ? `Cited post: ${metricNote}. Verify any new numbers before filming.`
+        : `Generated from no measurements (${source.id} metrics: UNKNOWN). No performance claim is implied.`,
       status: 'draft',
       approval: 'pending',
     })
@@ -220,7 +263,9 @@ export class WorkflowService {
       from: ctx.actor.role === 'worker' ? 'creator' : ctx.actor.role,
       to: 'creator',
       type: 'brief',
-      body: `Generated next brief ${created.id} from ${source.id} (${metricNote}). Winning hook format carried forward: ${winningHookKind}.`,
+      body: hasMeasurements
+        ? `Generated next brief ${created.id} citing ${metricNote}.${hookKind ? ` Hook format: ${hookKind}.` : ''}`
+        : `Generated next brief ${created.id} from ${source.id} with NO measurements (UNKNOWN). Do not treat as evidence-backed.`,
       refs: [
         { collection: 'content_items', id: source.id },
         { collection: 'content_items', id: created.id },
@@ -309,7 +354,7 @@ export class ContentItemsController {
 
   @Post(':id/decision')
   decide(@Writer() w: WriteContext, @Param('id') id: string, @Body() body: DecisionDto) {
-    return this.workflow.decide(w, id, body.decision, body.note)
+    return this.workflow.decide(w, id, body.decision, body.note, body.hookKind)
   }
 
   @Post(':id/next-brief')

@@ -66,26 +66,40 @@ export default function ContentStudio() {
 
   const spawnNextBrief = (source: ContentItem) => {
     const id = nextId('C', s.content)
-    const winningHook: HookKind = source.selectedHook ?? (source.hookOutcome ? 'outcome' : source.hookCuriosity ? 'curiosity' : 'opinion')
-    const hookText = winningHook === 'outcome' ? source.hookOutcome : winningHook === 'opinion' ? source.hookOpinion : source.hookCuriosity
+    const hookKind = source.selectedHook
+    const hookText = hookKind === 'outcome' ? source.hookOutcome : hookKind === 'opinion' ? source.hookOpinion : hookKind === 'curiosity' ? source.hookCuriosity : ''
+    const hasBufferMetrics = (source.targets ?? []).some((t) => t.status === 'sent' && (t.metricCheckpoints?.['7d'] || t.metricCheckpoints?.['72h'] || t.metricCheckpoints?.['24h'] || t.metrics?.values.length))
+    const hasManualMetrics = typeof source.metrics.views === 'number'
+    const hasMeasurements = hasBufferMetrics || hasManualMetrics
+    const citation = hasManualMetrics
+      ? `${source.id} (${source.metrics.views} views, ${source.metrics.source || 'logged'}${source.metrics.measuredAt ? `, ${source.metrics.measuredAt}` : ''})`
+      : hasBufferMetrics
+        ? `${source.id} (Buffer checkpoint metrics)`
+        : ''
     const nextDate = addDays(today(), 2)
     upsert('content', {
       ...blankContent(id, nextDate),
-      title: `Follow-up to ${source.title || source.id} (${HOOK_KIND_LABEL[winningHook]})`,
+      title: `Follow-up to ${source.title || source.id}${hookKind ? ` (${HOOK_KIND_LABEL[hookKind]})` : ''}`,
       platform: source.platform,
       pillar: source.pillar,
       format: source.format,
       mode: source.mode,
-      selectedHook: winningHook,
+      ...(hookKind ? { selectedHook: hookKind } : {}),
       sourceItemId: source.id,
-      objective: `Iterate on what worked in ${source.id}: keep ${HOOK_KIND_LABEL[winningHook]} opening and test one focused angle.`,
+      objective: hasMeasurements
+        ? `Iterate on measured post ${citation}.${hookKind ? ` Tagged hook format: ${HOOK_KIND_LABEL[hookKind]}.` : ' Hook format was untagged.'}`
+        : `Generated from no measurements (UNKNOWN): ${source.id} has no recorded 24h, 72h, or 7d metrics yet. Do not treat this brief as evidence-backed.`,
       audience: source.audience,
-      hookCuriosity: winningHook === 'curiosity' ? `Part 2: ${hookText}` : source.hookCuriosity,
-      hookOpinion: winningHook === 'opinion' ? `Follow-up take: ${hookText}` : source.hookOpinion,
-      hookOutcome: winningHook === 'outcome' ? `Next result: ${hookText}` : source.hookOutcome,
-      talkingPoints: `Built from ${source.id} results.\n1. Call back to audience response\n2. Live demonstration / proof\n3. Single clear CTA`,
+      hookCuriosity: hookKind === 'curiosity' && hookText ? `Part 2: ${hookText}` : source.hookCuriosity,
+      hookOpinion: hookKind === 'opinion' && hookText ? `Follow-up take: ${hookText}` : source.hookOpinion,
+      hookOutcome: hookKind === 'outcome' && hookText ? `Next result: ${hookText}` : source.hookOutcome,
+      talkingPoints: hasMeasurements
+        ? `Cited post: ${citation}.\n1. Call back to audience response\n2. Live demonstration / proof\n3. Single clear CTA`
+        : `Generated from no measurements (${source.id} metrics: UNKNOWN).\n1. State hypothesis clearly\n2. Tag hook format at approval time\n3. Wait for 24h / 72h / 7d checkpoints before declaring a winner`,
       cta: source.cta,
-      claimSource: `Derived from ${source.id}. Verify any new metrics before filming.`,
+      claimSource: hasMeasurements
+        ? `Cited post: ${citation}. Verify any new metrics before filming.`
+        : `Generated from no measurements (${source.id} metrics: UNKNOWN). No performance claim is implied.`,
       status: 'draft',
       approval: 'pending',
     })
@@ -312,7 +326,7 @@ function Editor({ item: c, onClose, onNextBrief }: { item: ContentItem; onClose:
           {c.status !== 'published' && c.approval !== 'approved' && (
             <>
               <Button onClick={() => set({ status: 'needs_review' })}>Send to {who} for review</Button>
-              <Button variant="primary" onClick={() => set({ approval: 'approved', status: 'approved' })}>Approve ({who})</Button>
+              <Button variant="primary" onClick={() => set({ approval: 'approved', status: 'approved', selectedHook: c.selectedHook ?? 'other' })}>Approve ({who})</Button>
               <Button variant="ghost" onClick={() => set({ approval: 'changes_requested', status: 'draft' })}>Request changes</Button>
             </>
           )}
@@ -381,12 +395,12 @@ function Editor({ item: c, onClose, onNextBrief }: { item: ContentItem; onClose:
           {text('hookCuriosity', 'Curiosity', 1)}
           {text('hookOpinion', 'Considered opinion', 1)}
           {text('hookOutcome', 'Outcome / demo', 1)}
-          <Field label="Winning / filmed hook format" hint="Tracked into Viral Hook Analytics so hook format winners are a query, not a guess.">
+          <Field label="Hook format tag (tagged at approval)" hint="Explicitly tagged at approval time: curiosity, opinion, outcome, or other. Never regex-guessed later.">
             {(id) => (
               <Select
                 id={id}
-                options={{ curiosity: 'Curiosity', opinion: 'Opinion', outcome: 'Outcome / Demo' }}
-                value={c.selectedHook ?? 'curiosity'}
+                options={HOOK_KIND_LABEL}
+                value={c.selectedHook ?? 'other'}
                 onChange={(selectedHook: HookKind) => set({ selectedHook })}
               />
             )}
@@ -454,11 +468,12 @@ function Editor({ item: c, onClose, onNextBrief }: { item: ContentItem; onClose:
               {(
                 [
                   ['views', c.platform === 'x' ? 'Impressions' : 'Views'],
-                  ['avgWatchSec', 'Avg watch (s)'],
-                  ['completionPct', 'Completion %'],
+                  ['likes', 'Likes'],
+                  ['comments', 'Comments'],
                   ['shares', 'Shares'],
                   ['saves', 'Saves'],
-                  ['comments', 'Comments'],
+                  ['avgWatchSec', 'Avg watch (s)'],
+                  ['completionPct', 'Completion %'],
                   ['profileVisits', 'Profile visits'],
                   ['follows', 'Attributed follows'],
                   ['ageHours', 'Post age (h)'],

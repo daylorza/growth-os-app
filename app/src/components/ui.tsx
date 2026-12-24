@@ -15,14 +15,14 @@ import {
 import { cx } from '../lib/cx'
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cx('glass-panel rounded-3xl p-5 sm:p-6', className)}>{children}</section>
+  return <section className={cx('glass-panel rounded-[28px] p-6 sm:p-7', className)}>{children}</section>
 }
 
 export function CardTitle({ icon, children, right }: { icon?: ReactNode; children: ReactNode; right?: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-3">
+    <div className="mb-5 flex flex-wrap items-center gap-3">
       {icon && <span className="text-accent">{icon}</span>}
-      <h2 className="text-[13px] font-medium tracking-[0.14em] text-fg uppercase">{children}</h2>
+      <h2 className="text-[11px] font-medium tracking-[0.2em] text-muted uppercase">{children}</h2>
       {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
     </div>
   )
@@ -30,11 +30,11 @@ export function CardTitle({ icon, children, right }: { icon?: ReactNode; childre
 
 type Tone = 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'
 const tones: Record<Tone, string> = {
-  neutral: 'bg-ink-700/80 text-fg border border-ink-600/45',
-  accent: 'bg-accent/12 text-accent border border-accent/25',
-  ok: 'bg-[#e6f3ec] text-ok border border-ok/25',
-  warn: 'bg-[#f8edd9] text-warn border border-warn/30',
-  danger: 'bg-[#fae6e6] text-danger border border-danger/30',
+  neutral: 'bg-white/55 text-fg border border-white/75',
+  accent: 'bg-accent/10 text-accent border border-accent/25',
+  ok: 'bg-[#ebf2ee]/85 text-ok border border-ok/25',
+  warn: 'bg-[#f6ede0]/90 text-warn border border-warn/30',
+  danger: 'bg-[#f7e8e8]/90 text-danger border border-danger/30',
 }
 
 export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
@@ -209,11 +209,11 @@ export function Drawer({
 
 export function PageHeader({ eyebrow, title, right, children }: { eyebrow: string; title: string; right?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="mb-6 flex flex-wrap items-start gap-4">
+    <header className="mb-8 flex flex-wrap items-start gap-4">
       <div className="min-w-0 flex-[1_1_20rem]">
-        <p className="text-[11px] font-medium tracking-[0.18em] text-muted uppercase">{eyebrow}</p>
-        <h1 className="mt-1 text-2xl font-light tracking-[0.02em] text-fg sm:text-3xl">{title}</h1>
-        {children && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">{children}</p>}
+        <p className="text-[10px] font-medium tracking-[0.22em] text-muted uppercase">{eyebrow}</p>
+        <h1 className="mt-1.5 text-2xl font-extralight tracking-[0.02em] text-fg sm:text-3xl">{title}</h1>
+        {children && <p className="mt-2.5 max-w-2xl text-sm font-light leading-relaxed text-muted">{children}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {right}
@@ -225,12 +225,12 @@ export function PageHeader({ eyebrow, title, right, children }: { eyebrow: strin
 export function Stat({ label, value, icon, note }: { label: string; value: ReactNode; icon?: ReactNode; note?: ReactNode }) {
   return (
     <Card className="flex flex-col">
-      <div className="flex items-start justify-between text-[11px] font-medium tracking-[0.12em] text-muted uppercase">
+      <div className="flex items-start justify-between text-[10px] font-medium tracking-[0.18em] text-muted uppercase">
         <span>{label}</span>
         {icon && <span className="glass-orb flex size-9 items-center justify-center rounded-full text-accent">{icon}</span>}
       </div>
-      <div className="mt-3 text-3xl font-light tracking-tight tabular-nums text-fg">{value}</div>
-      {note && <div className="mt-2 text-xs leading-relaxed text-muted">{note}</div>}
+      <div className="mt-3 text-4xl font-extralight tracking-tight tabular-nums text-fg">{value}</div>
+      {note && <div className="mt-2 text-[11px] leading-relaxed text-muted">{note}</div>}
     </Card>
   )
 }

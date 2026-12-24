@@ -1,6 +1,8 @@
-import { PILLARS } from './labels'
+import { ENGAGEMENT_RATE_FORMULA, PILLARS } from './labels'
 import type { TikTokSnapshot } from './tiktok'
-import type { ContentItem, FollowerSnapshot, HookKind, Pillar, Platform } from './types'
+import type { ContentItem, FollowerSnapshot, HookKind, MetricCheckpointKey, Pillar, Platform } from './types'
+
+export const MIN_POSTS_PER_FORMAT = 3
 
 export const netFollowers = (start: number, end: number) => end - start
 
@@ -16,8 +18,23 @@ export const profileToFollow = (
   sameCohort: boolean | undefined,
 ): number | null => (sameCohort && follows != null && visits ? (follows / visits) * 100 : null)
 
+/** Canonical engagement rate formula used identically across Buffer, TikTok Studio, and logged post metrics. */
+export function engagementRate(views: number | null | undefined, likes: number | null | undefined, comments: number | null | undefined, shares: number | null | undefined): number | null {
+  if (views == null || views <= 0) return null
+  if (likes == null && comments == null && shares == null) return null
+  return Math.round((((likes ?? 0) + (comments ?? 0) + (shares ?? 0)) / views) * 1000) / 10
+}
+
 export const fmt = (v: number | null | undefined, digits = 1) =>
-  v == null || Number.isNaN(v) ? 'Unavailable' : v.toLocaleString('en-US', { maximumFractionDigits: digits })
+  v == null || Number.isNaN(v) ? 'UNKNOWN' : v.toLocaleString('en-US', { maximumFractionDigits: digits })
+
+export function ageDays(dateIso: string | null | undefined, onIso: string): number | null {
+  if (!dateIso || !onIso) return null
+  const a = Date.parse(`${dateIso.slice(0, 10)}T00:00:00Z`)
+  const b = Date.parse(`${onIso.slice(0, 10)}T00:00:00Z`)
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null
+  return Math.max(0, Math.round((b - a) / 86_400_000))
+}
 
 export function sortedSnapshots(snaps: FollowerSnapshot[], platform: Platform) {
   return snaps.filter((s) => s.platform === platform).sort((a, b) => a.date.localeCompare(b.date))
@@ -59,108 +76,171 @@ export interface HookRow {
   id: string
   title: string
   platform: Platform
-  hookKind: HookKind
+  /** Explicitly tagged at approval time (`curiosity`, `opinion`, `outcome`, `other`), or null if untagged. Never regex-guessed. */
+  hookKind: HookKind | null
   hookText: string
   views: number | null
+  likes: number | null
+  comments: number | null
+  shares: number | null
   engagementRate: number | null
-  viralVelocity: number | null
-  hookScore: number | null
+  checkpoint: MetricCheckpointKey | null
   source: string
+  measuredAt: string
 }
 
 /**
- * Computes live hook analytics for one platform from published content items (including Buffer target metrics)
- * and TikTok Studio video exports. Never sums across platforms; missing values remain null (displayed as UNKNOWN).
+ * Computes hook format performance strictly per platform using ONLY raw measured values
+ * (views, likes, comments, shares, engagement rate) and ONLY explicitly tagged hook formats.
+ * Zero invented scores, zero regex guessing, minimum 3 measured posts per format before naming a winner.
  */
 export function computeHookAnalytics(content: ContentItem[], platform: Platform, tk?: TikTokSnapshot | null) {
-  const raw: { id: string; title: string; hookKind: HookKind; hookText: string; views: number | null; er: number | null; source: string }[] = []
+  const rows: HookRow[] = []
 
   for (const c of content) {
     if (c.status !== 'published') continue
-    const target = (c.targets ?? []).find((t) => t.platform === platform && t.status === 'sent' && t.metrics?.values.length)
-    let views: number | null = null
-    let er: number | null = null
-    let source = ''
+    const target = (c.targets ?? []).find((t) => t.platform === platform && t.status === 'sent')
+    const cpKey: MetricCheckpointKey | null = target?.metricCheckpoints?.['7d']
+      ? '7d'
+      : target?.metricCheckpoints?.['72h']
+        ? '72h'
+        : target?.metricCheckpoints?.['24h']
+          ? '24h'
+          : null
+    const targetMetrics = cpKey ? target?.metricCheckpoints?.[cpKey] : target?.metrics?.values.length ? target.metrics : undefined
 
-    if (target?.metrics) {
-      const find = (types: string[]) => target.metrics!.values.find((v) => types.includes(v.type.toLowerCase()))?.value ?? null
+    let views: number | null = null
+    let likes: number | null = null
+    let comments: number | null = null
+    let shares: number | null = null
+    let source = ''
+    let measuredAt = ''
+
+    if (targetMetrics && targetMetrics.values.length) {
+      const find = (types: string[]) => targetMetrics.values.find((v) => types.includes(v.type.toLowerCase()))?.value ?? null
       views = find(['views', 'impressions', 'reach'])
-      const reportedEr = find(['engagementrate', 'engagement_rate'])
-      const likes = find(['likes', 'reactions'])
-      const comments = find(['comments', 'replies'])
-      const shares = find(['shares', 'reposts', 'retweets'])
-      er = reportedEr ?? (views && views > 0 && (likes != null || comments != null || shares != null) ? (((likes ?? 0) + (comments ?? 0) + (shares ?? 0)) / views) * 100 : null)
-      source = 'Buffer'
+      likes = find(['likes', 'reactions'])
+      comments = find(['comments', 'replies'])
+      shares = find(['shares', 'reposts', 'retweets'])
+      source = cpKey ? `Buffer (${cpKey} checkpoint)` : 'Buffer metrics'
+      measuredAt = (targetMetrics.measuredAt || targetMetrics.readAt).slice(0, 10)
     } else if (c.platform === platform && c.metrics) {
       views = typeof c.metrics.views === 'number' ? c.metrics.views : null
-      const engaged = (c.metrics.shares ?? 0) + (c.metrics.comments ?? 0) + (c.metrics.saves ?? 0)
-      er = views && views > 0 && (c.metrics.shares != null || c.metrics.comments != null || c.metrics.saves != null) ? (engaged / views) * 100 : null
-      source = c.metrics.source || 'Logged'
+      likes = typeof c.metrics.likes === 'number' ? c.metrics.likes : null
+      comments = typeof c.metrics.comments === 'number' ? c.metrics.comments : null
+      shares = typeof c.metrics.shares === 'number' ? c.metrics.shares : null
+      source = c.metrics.source || 'Logged post metrics'
+      measuredAt = (c.metrics.measuredAt || c.publishedAt || '').slice(0, 10)
     } else {
       continue
     }
 
-    const hookKind: HookKind = c.selectedHook ?? (c.hookOutcome ? 'outcome' : c.hookOpinion ? 'opinion' : 'curiosity')
-    const hookText = hookKind === 'outcome' ? c.hookOutcome : hookKind === 'opinion' ? c.hookOpinion : c.hookCuriosity
-    raw.push({ id: c.id, title: c.title || 'Untitled', hookKind, hookText: hookText || c.title || 'Untitled', views, er, source })
+    const hookKind: HookKind | null = c.selectedHook ?? null
+    const hookText =
+      hookKind === 'outcome' ? c.hookOutcome : hookKind === 'opinion' ? c.hookOpinion : hookKind === 'curiosity' ? c.hookCuriosity : c.title
+    rows.push({
+      id: c.id,
+      title: c.title || 'Untitled',
+      platform,
+      hookKind,
+      hookText: hookText || c.title || 'Untitled',
+      views,
+      likes,
+      comments,
+      shares,
+      engagementRate: engagementRate(views, likes, comments, shares),
+      checkpoint: cpKey,
+      source,
+      measuredAt,
+    })
   }
 
-  // Enrich TikTok with real exported videos not already matched by published content items.
+  // TikTok Studio videos without a Growth OS brief are included strictly as untagged (hookKind: null) — NEVER regex-guessed!
   if (platform === 'tiktok' && tk?.videos?.length) {
     for (const v of tk.videos.slice(0, 20)) {
-      if (raw.some((r) => r.title.toLowerCase() === (v.title ?? '').toLowerCase())) continue
+      if (rows.some((r) => r.title.toLowerCase() === (v.title ?? '').toLowerCase())) continue
       const views = typeof v.views === 'number' ? v.views : null
-      const er = views && views > 0 ? (((v.likes ?? 0) + (v.comments ?? 0) + (v.shares ?? 0)) / views) * 100 : null
-      const inferredKind: HookKind = /\?|\bwhy\b|\bhow\b|\bsecret\b/i.test(v.title) ? 'curiosity' : /\bstop\b|\bwrong\b|\bnever\b|\bunpopular\b/i.test(v.title) ? 'opinion' : 'outcome'
-      raw.push({ id: v.id, title: v.title || 'TikTok video', hookKind: inferredKind, hookText: v.title || 'TikTok video', views, er, source: 'TikTok Studio' })
+      const likes = typeof v.likes === 'number' ? v.likes : null
+      const comments = typeof v.comments === 'number' ? v.comments : null
+      const shares = typeof v.shares === 'number' ? v.shares : null
+      rows.push({
+        id: v.id,
+        title: v.title || 'TikTok video',
+        platform: 'tiktok',
+        hookKind: null,
+        hookText: v.title || 'TikTok video',
+        views,
+        likes,
+        comments,
+        shares,
+        engagementRate: engagementRate(views, likes, comments, shares),
+        checkpoint: null,
+        source: 'TikTok Studio export',
+        measuredAt: (v.postedDate || tk.generatedAt || '').slice(0, 10),
+      })
     }
   }
 
-  const viewNums = raw.map((r) => r.views).filter((v): v is number => v != null && v > 0).sort((a, b) => a - b)
-  const medianViews = viewNums.length ? viewNums[Math.floor(viewNums.length / 2)] : null
+  const measuredRows = rows
+    .filter((r) => r.views != null)
+    .sort((a, b) => {
+      const erA = a.engagementRate ?? -1
+      const erB = b.engagementRate ?? -1
+      if (erB !== erA) return erB - erA
+      return (b.views ?? 0) - (a.views ?? 0)
+    })
 
-  const rows: HookRow[] = raw.map((r) => {
-    const viralVelocity = r.views != null && medianViews && viewNums.length >= 2 ? Math.round((r.views / medianViews) * 10) / 10 : null
-    const hookScore =
-      r.views != null || r.er != null
-        ? Math.min(100, Math.round((Math.min(1, (r.er ?? 0) / 10) * 55 + Math.min(1, (viralVelocity ?? 1) / 3) * 45) * 10) / 10)
-        : null
-    return {
-      id: r.id,
-      title: r.title,
-      platform,
-      hookKind: r.hookKind,
-      hookText: r.hookText,
-      views: r.views,
-      engagementRate: r.er != null ? Math.round(r.er * 10) / 10 : null,
-      viralVelocity,
-      hookScore,
-      source: r.source,
-    }
-  })
+  const untaggedCount = rows.filter((r) => r.hookKind === null).length
 
-  const scored = rows.filter((r) => r.hookScore != null).sort((a, b) => (b.hookScore ?? 0) - (a.hookScore ?? 0))
-  const byKind = (['curiosity', 'opinion', 'outcome'] as const).map((kind) => {
+  const byKind = (['curiosity', 'opinion', 'outcome', 'other'] as const).map((kind) => {
     const sub = rows.filter((r) => r.hookKind === kind)
-    const scores = sub.map((x) => x.hookScore).filter((v): v is number => v != null)
-    const views = sub.map((x) => x.views).filter((v): v is number => v != null)
-    const ers = sub.map((x) => x.engagementRate).filter((v): v is number => v != null)
+    const measured = sub.filter((r) => r.views != null)
+    const views = measured.map((x) => x.views).filter((v): v is number => v != null)
+    const likes = measured.map((x) => x.likes).filter((v): v is number => v != null)
+    const comments = measured.map((x) => x.comments).filter((v): v is number => v != null)
+    const shares = measured.map((x) => x.shares).filter((v): v is number => v != null)
+    const ers = measured.map((x) => x.engagementRate).filter((v): v is number => v != null)
+    const moreNeeded = Math.max(0, MIN_POSTS_PER_FORMAT - measured.length)
     return {
       kind,
       count: sub.length,
-      avgScore: scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null,
+      measuredCount: measured.length,
+      moreNeeded,
+      eligible: measured.length >= MIN_POSTS_PER_FORMAT,
+      postIds: measured.map((x) => x.id),
       avgViews: views.length ? Math.round(views.reduce((a, b) => a + b, 0) / views.length) : null,
+      avgLikes: likes.length ? Math.round(likes.reduce((a, b) => a + b, 0) / likes.length) : null,
+      avgComments: comments.length ? Math.round(comments.reduce((a, b) => a + b, 0) / comments.length) : null,
+      avgShares: shares.length ? Math.round(shares.reduce((a, b) => a + b, 0) / shares.length) : null,
       avgEr: ers.length ? Math.round((ers.reduce((a, b) => a + b, 0) / ers.length) * 10) / 10 : null,
     }
   })
 
-  const winningKind = [...byKind].filter((k) => k.avgScore != null).sort((a, b) => (b.avgScore ?? 0) - (a.avgScore ?? 0))[0]?.kind ?? null
-  const avgHookScore = scored.length ? Math.round((scored.reduce((a, b) => a + (b.hookScore ?? 0), 0) / scored.length) * 10) / 10 : null
-  const ers = rows.map((r) => r.engagementRate).filter((v): v is number => v != null)
-  const avgEngagementRate = ers.length ? Math.round((ers.reduce((a, b) => a + b, 0) / ers.length) * 10) / 10 : null
-  const vels = rows.map((r) => r.viralVelocity).filter((v): v is number => v != null)
-  const avgViralVelocity = vels.length ? Math.round((vels.reduce((a, b) => a + b, 0) / vels.length) * 10) / 10 : null
-  const totalMeasuredViews = viewNums.length ? viewNums.reduce((a, b) => a + b, 0) : null
+  const eligible = byKind
+    .filter((k) => k.eligible)
+    .sort((a, b) => (b.avgEr ?? -1) - (a.avgEr ?? -1) || (b.avgViews ?? -1) - (a.avgViews ?? -1))
 
-  return { rows, topHooks: scored.slice(0, 6), byKind, winningKind, avgHookScore, avgEngagementRate, avgViralVelocity, totalMeasuredViews }
+  const winningKind: HookKind | null = eligible.length >= 2 ? eligible[0].kind : null
+  const winnerReason = winningKind
+    ? `${winningKind} leads across ${eligible.map((e) => `${e.kind} (${e.measuredCount} posts: ${e.postIds.join(', ')})`).join(' vs ')}.`
+    : eligible.length === 1
+      ? `${eligible[0].kind} has ${eligible[0].measuredCount} measured posts, but another format needs ${MIN_POSTS_PER_FORMAT} measured posts before naming a winner (${byKind.filter((k) => !k.eligible).map((k) => `${k.kind}: ${k.moreNeeded} more`).join(', ')}).`
+      : `Needs at least ${MIN_POSTS_PER_FORMAT} measured posts per format before naming a winner (${byKind.map((k) => `${k.kind}: ${k.moreNeeded} more`).join(', ')}).`
+
+  const ers = measuredRows.map((r) => r.engagementRate).filter((v): v is number => v != null)
+  const avgEngagementRate = ers.length ? Math.round((ers.reduce((a, b) => a + b, 0) / ers.length) * 10) / 10 : null
+  const totalMeasuredViews = measuredRows.length ? measuredRows.reduce((a, b) => a + (b.views ?? 0), 0) : null
+
+  return {
+    formula: ENGAGEMENT_RATE_FORMULA,
+    minPostsPerFormat: MIN_POSTS_PER_FORMAT,
+    rows,
+    measuredPosts: measuredRows,
+    untaggedCount,
+    byKind,
+    winningKind,
+    winnerReason,
+    avgEngagementRate,
+    totalMeasuredViews,
+  }
 }
