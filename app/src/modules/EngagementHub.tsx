@@ -1,15 +1,15 @@
 'use client'
 
 import Link from 'next/link'
-import { Plus, Trash2 } from 'lucide-react'
+import { Clock, Plus, Search, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Badge, Button, Card, CardTitle, ConfirmButton, CopyButton, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
+import { Badge, Button, Card, CardTitle, Checkbox, ConfirmButton, CopyButton, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
-import { nowStamp, today } from '../lib/dates'
-import { CATEGORY, ENGAGEMENT_PLATFORM, NEEDS_ACTION, REPLY_CHANNEL, REPLY_STATUS } from '../lib/labels'
+import { nowStamp, shortDateTime, today } from '../lib/dates'
+import { CATEGORY, DISCOVERY_STATUS_LABEL, ENGAGEMENT_PLATFORM, INBOX_SOURCE, NEEDS_ACTION, REPLY_CHANNEL, REPLY_STATUS } from '../lib/labels'
 import { alreadyHandled, campaignFor, channelFor, earlierContact, fillTemplate, isPostLink, isRepeatReply, keywordActivationError, matchKeywords, nextId, replyApproveError, replyRiskWarnings, sameRecipient } from '../lib/rules'
 import { patch, remove, upsert, useAppState } from '../lib/store'
-import type { CommentCategory, Engagement, EngagementPlatform, KeywordRule, LeadType, ReplyChannel, ReplyStatus, Resource } from '../lib/types'
+import type { CommentCategory, DiscoveryTarget, Engagement, EngagementPlatform, InboxSource, KeywordRule, LeadType, ReplyChannel, ReplyStatus, Resource } from '../lib/types'
 
 const TABS: Record<string, { label: string; statuses: ReplyStatus[] }> = {
   todo: { label: 'Needs action', statuses: NEEDS_ACTION },
@@ -26,14 +26,19 @@ export default function EngagementHub() {
 
   return (
     <>
-      <PageHeader eyebrow="Engagement Hub" title="Comments, keywords and conversations">
-        Everyone who needs an answer, with a draft reply in your voice. Approve a reply, then post it yourself or send it via {s.profile.agents.creative.name}. Nothing is sent without your approval.
+      <PageHeader eyebrow="Growth Loop // Single Inbox & Reply Engine" title="Unified inbox, Threads discovery & keyword campaigns">
+        One inbox of record across TikTok, Threads, Instagram and Buffer Community — with repeat-contact dedupe, voice-grounded Threads reply drafts, staggered batching, and guarded keyword DMs.
       </PageHeader>
 
-      <CommentForm />
+      <ReplyEngineSection />
+
+      <div className="mt-4">
+        <CommentForm />
+      </div>
 
       <Card className="mt-4">
-        <div className="mb-4 flex flex-wrap gap-1" role="group" aria-label="Filter engagement queue">
+        <CardTitle right={<Badge tone="neutral">Single Inbox of Record</Badge>}>Unified Engagement Queue</CardTitle>
+        <div className="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Filter engagement queue">
           {Object.entries(TABS).map(([k, t]) => {
             const n = s.engagements.filter((e) => t.statuses.includes(e.status)).length
             return (
@@ -41,16 +46,19 @@ export default function EngagementHub() {
                 key={k}
                 onClick={() => setTab(k)}
                 aria-pressed={tab === k}
-                className={cx('rounded-lg px-3 py-1.5 text-sm', tab === k ? 'bg-ink-700 text-fg' : 'text-muted hover:text-fg')}
+                className={cx(
+                  'rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors',
+                  tab === k ? 'bg-accent text-[#fffaf7]' : 'glass-pill text-muted hover:text-fg',
+                )}
               >
-                {t.label} <span className="ml-1 text-xs text-faint tabular-nums">{n}</span>
+                {t.label} <span className="ml-1 opacity-80 tabular-nums">{n}</span>
               </button>
             )
           })}
         </div>
         {list.length === 0 ? (
           <Empty title={tab === 'todo' ? 'Inbox clear' : 'Nothing here yet'}>
-            {tab === 'todo' && 'Paste the next comment worth answering above.'}
+            {tab === 'todo' && 'Paste the next comment or Buffer Community item above.'}
           </Empty>
         ) : (
           <div className="flex flex-col gap-3">
@@ -63,13 +71,233 @@ export default function EngagementHub() {
 
       <Resources resources={s.resources} keywords={s.keywords} />
       <KeywordRules rules={s.keywords} resources={s.resources} />
+      <CampaignAuditLog />
     </>
+  )
+}
+
+/** Reply Engine: daily fresh Threads discovery, cross-spelling dedupe, grounded drafts, and stagger queue. */
+function ReplyEngineSection() {
+  const s = useAppState()
+  const queries = s.settings.discoveryQueries?.length ? s.settings.discoveryQueries : ['applied to 100 jobs', 'ai workflow automation', 'building in public']
+  const targets = s.discoveryTargets ?? []
+  const [form, setForm] = useState({ query: queries[0] ?? 'applied to 100 jobs', author: '', postUrl: '', postText: '' })
+  const [batchSize, setBatchSize] = useState(s.settings.staggerBatchSize ?? 3)
+  const [intervalMin, setIntervalMin] = useState(s.settings.staggerIntervalMinutes ?? 45)
+  const [staggerMsg, setStaggerMsg] = useState<string | null>(null)
+
+  const addTarget = () => {
+    if (!form.author.trim() || !form.postText.trim()) return
+    const tempEng: Engagement = {
+      id: 'TEMP',
+      platform: 'threads',
+      sourcePost: form.postUrl.trim(),
+      author: form.author.trim(),
+      comment: form.postText.trim(),
+      keyword: '',
+      category: 'question',
+      draftReply: '',
+      status: 'new',
+      leadId: '',
+      note: '',
+      createdAt: '',
+      updatedAt: '',
+    }
+    const priorEng = sameRecipient(tempEng, s.engagements).map((e) => e.id)
+    const priorDisc = targets
+      .filter((d) => d.author.replace(/^@/, '').toLowerCase() === form.author.trim().replace(/^@/, '').toLowerCase())
+      .map((d) => d.id)
+    const priorContactIds = [...priorEng, ...priorDisc]
+    upsert('discoveryTargets', {
+      id: nextId('D', targets),
+      platform: 'threads',
+      query: form.query.trim() || queries[0],
+      author: form.author.trim(),
+      postUrl: form.postUrl.trim() || 'https://example.com/threads/post',
+      postText: form.postText.trim(),
+      discoveredAt: nowStamp(),
+      status: 'new',
+      draftText: '',
+      groundedRefs: [],
+      groundedNotes: '',
+      priorContactIds,
+      staggerSlotAt: '',
+      staggerBatch: 0,
+      engagementId: '',
+      note: priorContactIds.length ? `Dedupe warning: prior contact found (${priorContactIds.join(', ')}).` : '',
+    })
+    setForm({ ...form, author: '', postUrl: '', postText: '' })
+  }
+
+  const groundTarget = (d: DiscoveryTarget) => {
+    const res = s.resources[0]
+    const activeKw = s.keywords.find((k) => k.active)
+    const handle = d.author.replace(/^@/, '').trim()
+    const isJob = /\b(job|jobs|resume|applied|interview)\b/i.test(`${d.postText} ${d.query}`)
+    const opener = isJob
+      ? `${handle}, the high-volume application loop is brutal right now. Pairing targeted outreach with a 60-second proof of work shifts response rates quickly.`
+      : `${handle}, appreciate you sharing this — having a repeatable workflow beats grinding harder every time.`
+    const grounding = res ? ` Built a practical breakdown (${res.name}: ${res.url}) that walks through the exact workflow.` : activeKw ? ` Comment "${activeKw.keyword}" if you want the breakdown.` : ''
+    const draftText = `${opener}${grounding} Happy to share what worked if useful.`
+    patch('discoveryTargets', d.id, {
+      draftText,
+      status: 'drafted',
+      groundedRefs: res ? [{ collection: 'resources', id: res.id }] : [],
+      groundedNotes: `Grounded for ${s.profile.creatorName}'s voice${res ? ` · Resource: ${res.name}` : ''}${d.priorContactIds.length ? ` · Prior contact: ${d.priorContactIds.join(', ')}` : ''}`,
+    })
+  }
+
+  const runStagger = () => {
+    const approved = targets.filter((d) => d.status === 'approved' && d.draftText.trim() && d.priorContactIds.length === 0)
+    if (!approved.length) {
+      setStaggerMsg('Approve at least one non-duplicate grounded draft before staggering.')
+      return
+    }
+    const startMs = Date.now() + 15 * 60_000
+    approved.forEach((d, idx) => {
+      const batch = Math.floor(idx / Math.max(1, batchSize)) + 1
+      const offsetMin = (batch - 1) * Math.max(5, intervalMin) + (idx % Math.max(1, batchSize)) * 4
+      patch('discoveryTargets', d.id, {
+        status: 'queued',
+        staggerBatch: batch,
+        staggerSlotAt: new Date(startMs + offsetMin * 60_000).toISOString(),
+      })
+    })
+    setStaggerMsg(`Staggered ${approved.length} approved replies across ${Math.ceil(approved.length / Math.max(1, batchSize))} batch(es), ${intervalMin}m apart.`)
+  }
+
+  return (
+    <Card>
+      <CardTitle
+        icon={<Search size={17} strokeWidth={1.6} />}
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="accent">{targets.filter((d) => d.status === 'queued').length} stagger queued</Badge>
+            <Button size="sm" variant="primary" onClick={runStagger}>
+              <Clock size={13} /> Run stagger queue
+            </Button>
+          </div>
+        }
+      >
+        Reply Engine // Threads Discovery &amp; Stagger Queue
+      </CardTitle>
+
+      <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-muted">
+        <span className="font-medium text-fg">Active search terms:</span>
+        {queries.map((q) => (
+          <button
+            key={q}
+            type="button"
+            onClick={() => setForm({ ...form, query: q })}
+            className={cx('rounded-full px-2.5 py-0.5 text-[11px] transition-colors', form.query === q ? 'bg-accent text-[#fffaf7]' : 'glass-pill text-fg hover:bg-white/75')}
+          >
+            &ldquo;{q}&rdquo;
+          </button>
+        ))}
+        <span className="ml-auto flex items-center gap-2">
+          <label className="inline-flex items-center gap-1">
+            Batch
+            <input type="number" min={1} max={10} value={batchSize} onChange={(e) => setBatchSize(Math.max(1, Number(e.target.value)))} className="w-12 rounded-full border border-ink-600/45 bg-white/70 px-2 py-0.5 text-center text-xs" />
+          </label>
+          <label className="inline-flex items-center gap-1">
+            Gap (m)
+            <input type="number" min={5} max={240} value={intervalMin} onChange={(e) => setIntervalMin(Math.max(5, Number(e.target.value)))} className="w-14 rounded-full border border-ink-600/45 bg-white/70 px-2 py-0.5 text-center text-xs" />
+          </label>
+        </span>
+      </div>
+
+      {staggerMsg && <div className="mb-3"><Notice tone="ok">{staggerMsg}</Notice></div>}
+
+      <form
+        className="glass-inset mb-4 grid gap-3 rounded-2xl p-3.5 sm:grid-cols-[12rem_12rem_1fr]"
+        onSubmit={(ev) => {
+          ev.preventDefault()
+          addTarget()
+        }}
+      >
+        <Field label="Discovery query">{(id) => <Input id={id} value={form.query} onChange={(e) => setForm({ ...form, query: e.target.value })} />}</Field>
+        <Field label="Threads handle">{(id) => <Input id={id} placeholder="@handle" value={form.author} onChange={(e) => setForm({ ...form, author: e.target.value })} />}</Field>
+        <Field label="Post link">{(id) => <Input id={id} placeholder="https://..." value={form.postUrl} onChange={(e) => setForm({ ...form, postUrl: e.target.value })} />}</Field>
+        <Field label="Their post" className="sm:col-span-3">
+          {(id) => <Input id={id} placeholder="Paste the fresh Threads post to ground a reply against..." value={form.postText} onChange={(e) => setForm({ ...form, postText: e.target.value })} />}
+        </Field>
+        <div className="sm:col-span-3 flex justify-end">
+          <Button type="submit" size="sm" variant="primary" disabled={!form.author.trim() || !form.postText.trim()}>
+            <Plus size={13} /> Add discovery target
+          </Button>
+        </div>
+      </form>
+
+      {targets.length === 0 ? (
+        <Empty title="No Threads discovery targets yet">Add a fresh target above or trigger the daily discovery sweep.</Empty>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {targets.map((d) => {
+            const dup = d.priorContactIds.length > 0
+            return (
+              <article key={d.id} className={cx('glass-inset rounded-2xl p-4', dup && 'border-danger/45')}>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Mono>{d.id}</Mono>
+                  <Badge tone="neutral">{ENGAGEMENT_PLATFORM[d.platform]}</Badge>
+                  <span className="font-medium text-fg">@{d.author.replace(/^@/, '')}</span>
+                  <Badge tone="accent">&ldquo;{d.query}&rdquo;</Badge>
+                  {d.staggerBatch > 0 && d.staggerSlotAt && (
+                    <Badge tone="ok">Batch {d.staggerBatch} · {shortDateTime(d.staggerSlotAt)}</Badge>
+                  )}
+                  <span className="ml-auto">
+                    <Badge tone={d.status === 'queued' || d.status === 'approved' ? 'ok' : d.status === 'drafted' ? 'accent' : 'neutral'}>
+                      {DISCOVERY_STATUS_LABEL[d.status]}
+                    </Badge>
+                  </span>
+                </div>
+                <p className="mt-2 text-sm text-fg">&ldquo;{d.postText}&rdquo;</p>
+                {dup && (
+                  <div className="mt-2">
+                    <Notice tone="danger">Already replied or in queue ({d.priorContactIds.join(', ')}). Blocked from stagger queue to avoid double-messaging.</Notice>
+                  </div>
+                )}
+                {d.groundedNotes && <p className="mt-2 text-[11px] text-accent">{d.groundedNotes}</p>}
+                <div className="mt-2">
+                  <Field label="Grounded reply draft (your voice, your resources)">
+                    {(id) => (
+                      <Textarea
+                        id={id}
+                        rows={2}
+                        value={d.draftText}
+                        readOnly={d.status === 'queued' || d.status === 'completed'}
+                        onChange={(e) => patch('discoveryTargets', d.id, { draftText: e.target.value, status: d.status === 'new' ? 'drafted' : d.status })}
+                      />
+                    )}
+                  </Field>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {d.status !== 'queued' && d.status !== 'completed' && (
+                    <Button size="sm" variant="secondary" onClick={() => groundTarget(d)}>
+                      <Sparkles size={13} /> Ground in resources &amp; voice
+                    </Button>
+                  )}
+                  {d.status === 'drafted' && !dup && d.draftText.trim() && (
+                    <Button size="sm" variant="primary" onClick={() => patch('discoveryTargets', d.id, { status: 'approved' })}>
+                      Approve ({s.profile.creatorName})
+                    </Button>
+                  )}
+                  {d.draftText.trim() && <CopyButton text={d.draftText} label="Copy draft" />}
+                  <ConfirmButton size="sm" variant="ghost" className="ml-auto" message={`Remove ${d.id}?`} onConfirm={() => remove('discoveryTargets', d.id)}>
+                    <Trash2 size={13} />
+                  </ConfirmButton>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
+    </Card>
   )
 }
 
 function CommentForm() {
   const s = useAppState()
-  const empty = { platform: 'tiktok' as EngagementPlatform, sourcePost: '', author: '', comment: '' }
+  const empty = { platform: 'tiktok' as EngagementPlatform, inboxSource: 'manual' as InboxSource, sourcePost: '', author: '', comment: '' }
   const [f, setF] = useState(empty)
   const matches = f.comment ? matchKeywords(f.comment, s.keywords, f.sourcePost) : []
   return (
@@ -81,10 +309,15 @@ function CommentForm() {
           ev.preventDefault()
           if (!f.comment.trim()) return
           const rule = matches[0]
-          const draft = rule ? fillTemplate(rule.replyTemplate, f.author) : ''
+          const res = rule?.resourceId ? s.resources.find((r) => r.id === rule.resourceId) : undefined
+          const draft = rule ? fillTemplate(rule.replyTemplate.replaceAll('{resource_url}', res?.url ?? ''), f.author) : ''
           upsert('engagements', {
             id: nextId('E', s.engagements),
-            ...f,
+            platform: f.platform,
+            inboxSource: rule ? 'keyword_campaign' : f.inboxSource,
+            sourcePost: f.sourcePost,
+            author: f.author,
+            comment: f.comment,
             keyword: matches.map((m) => m.keyword).join(', '),
             category: 'question',
             draftReply: draft,
@@ -97,8 +330,9 @@ function CommentForm() {
           setF(empty)
         }}
       >
-        <div className="grid gap-3 sm:grid-cols-[8rem_1fr_1fr]">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[8rem_10rem_1fr_1fr]">
           <Field label="Platform">{(id) => <Select id={id} options={ENGAGEMENT_PLATFORM} value={f.platform} onChange={(platform) => setF({ ...f, platform })} />}</Field>
+          <Field label="Inbox source">{(id) => <Select id={id} options={INBOX_SOURCE} value={f.inboxSource} onChange={(inboxSource) => setF({ ...f, inboxSource })} />}</Field>
           <Field label="Source post (ID or URL)">{(id) => <Input id={id} value={f.sourcePost} onChange={(e) => setF({ ...f, sourcePost: e.target.value })} />}</Field>
           <Field label="Handle" hint="Public handle only. No personal details.">
             {(id) => <Input id={id} value={f.author} onChange={(e) => setF({ ...f, author: e.target.value })} />}
@@ -110,6 +344,7 @@ function CommentForm() {
             <Badge key={m.id} tone={m.active ? 'accent' : 'neutral'}>
               {m.keyword}
               {!m.active && ' · inactive'}
+              {m.autoSend && ' · auto-send ON'}
             </Badge>
           ))}
           <Button type="submit" variant="primary" className="ml-auto" disabled={!f.comment.trim()}>
@@ -128,7 +363,6 @@ function EngagementCard({ e }: { e: Engagement }) {
     patch('engagements', e.id, { ...changes, updatedAt: nowStamp() })
     setError(null)
   }
-  // A DM from an active campaign is the approved delivery, and its text is meant to repeat.
   const campaign = campaignFor(e, s.keywords)
   const resource = campaign && s.resources.find((r) => r.id === campaign.resourceId)
   const warnings = replyRiskWarnings(e.draftReply, s.profile.creatorName).filter((w) => !(campaign && w.startsWith('Mentions a DM')))
@@ -140,10 +374,8 @@ function EngagementCard({ e }: { e: Engagement }) {
   const link = /^https?:\/\/\S+$/.test(e.sourcePost.trim()) ? e.sourcePost.trim() : null
   const creative = s.profile.agents.creative.name
   const creativeLane = (['tiktok', 'threads', 'instagram'] as const).includes(e.platform as 'tiktok')
-  // A send request counts only for the text it carried: after the reply is edited and re-approved, it can be sent again.
   const sendRequested = !!e.draftReply.trim() && s.handoffs.some((h) => h.to === 'creative' && h.refs?.some((r) => r.collection === 'engagement_queue' && r.id === e.id) && h.message.includes(e.draftReply))
   const channel = channelFor(e, s.keywords)
-  // A comment reply needs the post or comment itself; a profile link sends the agent looking, and it ends up in DMs.
   const noTarget = channel === 'comment' && !(link && isPostLink(link))
   const sendBlocked = sendRequested ? `Already asked ${creative}` : answered || contacted.length ? 'Already answered or dismissed for this person. Check the conversation and reply yourself.' : noTarget ? 'Add the link to the post or comment first (not the profile).' : null
   const askToSend = () => {
@@ -182,11 +414,13 @@ function EngagementCard({ e }: { e: Engagement }) {
   }
 
   return (
-    <article className={cx('rounded-xl border bg-ink-900 p-4', e.status === 'escalated' ? 'border-danger/40' : 'border-ink-600')}>
+    <article className={cx('glass-inset rounded-2xl p-4', e.status === 'escalated' ? 'border-danger/50' : '')}>
       <header className="flex flex-wrap items-center gap-2 text-xs">
         <Mono>{e.id}</Mono>
-        <span className="text-muted">{ENGAGEMENT_PLATFORM[e.platform]}{e.account ? ` · ${e.account}` : ''}</span>
-        {e.author && <span className="text-muted">@{e.author.replace(/^@/, '')}</span>}
+        <Badge tone="neutral">{ENGAGEMENT_PLATFORM[e.platform]}{e.account ? ` · ${e.account}` : ''}</Badge>
+        <Badge tone={channel === 'dm' ? 'accent' : 'neutral'}>{REPLY_CHANNEL[channel]}</Badge>
+        {e.inboxSource && e.inboxSource !== 'manual' && <Badge tone="neutral">{INBOX_SOURCE[e.inboxSource]}</Badge>}
+        {e.author && <span className="font-medium text-fg">@{e.author.replace(/^@/, '')}</span>}
         {link ? (
           <a href={link} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
             Open on {ENGAGEMENT_PLATFORM[e.platform]} ↗
@@ -197,7 +431,7 @@ function EngagementCard({ e }: { e: Engagement }) {
         {e.keyword && <Badge tone="accent">{e.keyword}</Badge>}
         <span className="ml-auto"><Badge tone={e.status === 'escalated' ? 'danger' : e.status === 'approved' || e.status === 'sent_by_agent' ? 'ok' : 'neutral'}>{e.status === 'sent_by_agent' ? `Sent by ${creative}` : REPLY_STATUS[e.status]}</Badge></span>
       </header>
-      <p className="mt-3 text-sm">“{e.comment}”</p>
+      <p className="mt-3 text-sm text-fg">&ldquo;{e.comment}&rdquo;</p>
       {e.note && <p className="mt-1 text-xs text-muted">Note: {e.note}</p>}
 
       <div className="mt-3 grid gap-3 sm:grid-cols-[14rem_1fr]">
@@ -234,13 +468,13 @@ function EngagementCard({ e }: { e: Engagement }) {
       {creativeLane && e.status === 'approved' && noTarget && !sendRequested && <Notice>Comment reply without a link to the post or comment. Add it before sending via {creative}.</Notice>}
       {campaign && (
         <p className="mt-2 text-xs text-muted">
-          Campaign DM: <Mono>{campaign.keyword}</Mono>{resource ? ` → ${resource.name}` : ''}
+          Campaign DM: <Mono>{campaign.keyword}</Mono>{resource ? ` → ${resource.name}` : ''}{campaign.autoSend ? ' · Auto-send guard ON' : ' · Manual approval'}
         </p>
       )}
-      {answered && <Notice tone="danger">Already answered: {e.note}. Don't send this again.</Notice>}
+      {answered && <Notice tone="danger">Already answered: {e.note}. Don&apos;t send this again.</Notice>}
       {already.length > 0 && (
         <Notice tone={contacted.length ? 'danger' : 'neutral'}>
-          {contacted.length ? 'Earlier contact with' : 'Already in the queue for'} @{e.author.replace(/^@/, '')}: {already.map((o) => `${o.id} (${REPLY_STATUS[o.status]}${alreadyHandled(o) ? ', answered' : ''})`).join(', ')}. Don't DM them twice.
+          {contacted.length ? 'Earlier contact with' : 'Already in the queue for'} @{e.author.replace(/^@/, '')}: {already.map((o) => `${o.id} (${REPLY_STATUS[o.status]}${alreadyHandled(o) ? ', answered' : ''})`).join(', ')}. Don&apos;t DM them twice.
         </Notice>
       )}
       {(warnings.length > 0 || repeat || error) && (
@@ -268,7 +502,7 @@ function EngagementCard({ e }: { e: Engagement }) {
             <>
               <CopyButton text={e.draftReply} label="Copy reply" />
               {link && (
-                <a href={link} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-ink-600 px-3 py-1.5 text-sm hover:bg-ink-800">
+                <a href={link} target="_blank" rel="noopener noreferrer" className="glass-pill rounded-full px-3 py-1 text-xs font-medium hover:bg-white/80">
                   Open to reply ↗
                 </a>
               )}
@@ -285,7 +519,7 @@ function EngagementCard({ e }: { e: Engagement }) {
           {['client_inquiry', 'collaboration'].includes(e.category) && !e.leadId && (
             <Button size="sm" onClick={() => flagLead(e.category === 'collaboration' ? 'collaboration' : 'client_inquiry')}>Flag as lead</Button>
           )}
-          {e.leadId && <Link href="/revenue" className="text-xs text-accent">Lead {e.leadId}</Link>}
+          {e.leadId && <Link href="/revenue" className="text-xs text-accent underline">Lead {e.leadId}</Link>}
           <Button
             size="sm"
             className="ml-auto"
@@ -311,7 +545,7 @@ function Resources({ resources, keywords }: { resources: Resource[]; keywords: K
       <p className="mb-4 text-sm text-muted">What you give out: guides, templates, product links. Keyword campaigns deliver one of these, and only these.</p>
       <div className="flex flex-col gap-2">
         {resources.map((r) => (
-          <div key={r.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-ink-600 bg-ink-900 px-4 py-3 text-sm">
+          <div key={r.id} className="glass-inset flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm">
             <Mono>{r.id}</Mono>
             <span className="font-medium">{r.name}</span>
             <a href={r.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-accent hover:underline">{r.url}</a>
@@ -322,7 +556,7 @@ function Resources({ resources, keywords }: { resources: Resource[]; keywords: K
               variant="ghost"
               message={`Delete resource ${r.name}? Campaigns using it switch off.`}
               onConfirm={() => {
-                for (const k of keywords.filter((x) => x.resourceId === r.id)) patch('keywords', k.id, { resourceId: '', approvedResource: '', active: false })
+                for (const k of keywords.filter((x) => x.resourceId === r.id)) patch('keywords', k.id, { resourceId: '', approvedResource: '', active: false, autoSend: false })
                 remove('resources', r.id)
               }}
             >
@@ -350,7 +584,6 @@ function Resources({ resources, keywords }: { resources: Resource[]; keywords: K
   )
 }
 
-/** One link per line. Typing stays free; the list is saved when the box loses focus. */
 function PostUrls({ id, urls, onChange }: { id: string; urls: string[]; onChange: (urls: string[]) => void }) {
   const [text, setText] = useState(urls.join('\n'))
   const parsed = text.split(/\s+/).map((u) => u.trim()).filter(Boolean)
@@ -373,29 +606,46 @@ function PostUrls({ id, urls, onChange }: { id: string; urls: string[]; onChange
   )
 }
 
+function autoSendError(r: KeywordRule, resources: Resource[]): string | null {
+  if (!r.active) return 'Activate this campaign before enabling auto-send.'
+  if (!/\bdm\b/i.test(r.deliveryMethod)) return 'Set Delivery method to a DM (e.g. TikTok DM) before enabling auto-send.'
+  const res = resources.find((x) => x.id === r.resourceId)
+  if (!res || !/^https:\/\/\S+$/.test(res.url)) return 'Link a valid https resource before enabling auto-send.'
+  if (!r.postUrls?.length) return 'Add at least one specific post URL. Wildcard auto-send is refused by the server.'
+  const rendered = r.replyTemplate.replaceAll('{resource_url}', res.url)
+  if (!rendered.includes(res.url)) return 'Include {resource_url} (or the exact resource link) in the DM template.'
+  return null
+}
+
 function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: Resource[] }) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [newKw, setNewKw] = useState('')
   const set = (r: KeywordRule, changes: Partial<KeywordRule>) => {
     const next = { ...r, ...changes }
-    // Editing a live rule re-checks it; a rule that loses its resource is switched off.
-    patch('keywords', r.id, keywordActivationError(next) ? { ...changes, active: false } : changes)
+    const actErr = keywordActivationError(next)
+    const autoErr = next.autoSend ? autoSendError(next, resources) : null
+    patch('keywords', r.id, {
+      ...changes,
+      ...(actErr ? { active: false, autoSend: false } : {}),
+      ...(autoErr ? { autoSend: false } : {}),
+    })
   }
   return (
     <Card className="mt-4">
-      <CardTitle>Keyword campaigns</CardTitle>
+      <CardTitle icon={<ShieldCheck size={17} strokeWidth={1.6} />}>Keyword campaigns (AGENT · JOB · REVAMP)</CardTitle>
       <p className="mb-4 text-sm text-muted">
-        Only ask viewers to comment a keyword once there is a real, approved resource and a delivery method you can actually fulfil. Never promise a DM that cannot be sent.
+        Per-campaign auto-send is OFF by default. Only you can turn it on, and the server refuses anything except that campaign&apos;s exact DM on that campaign&apos;s specific posts.
       </p>
       <div className="flex flex-col gap-3">
         {rules.map((r) => (
-          <details key={r.id} className="group rounded-xl border border-ink-600 bg-ink-900">
-            <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3">
-              <span className="font-mono text-sm">{r.keyword}</span>
+          <details key={r.id} className="glass-inset group rounded-2xl">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2.5 px-4 py-3">
+              <span className="font-mono text-sm font-semibold">{r.keyword}</span>
               <Badge tone={r.active ? 'ok' : 'neutral'}>{r.active ? 'Active' : 'Inactive'}</Badge>
+              <Badge tone={r.autoSend ? 'accent' : 'neutral'}>{r.autoSend ? 'Auto-send ON' : 'Auto-send OFF'}</Badge>
               <span className="min-w-0 flex-1 truncate text-xs text-muted">{r.approvedResource || 'No approved resource yet'}</span>
             </summary>
-            <div className="grid gap-3 border-t border-ink-600 p-4 sm:grid-cols-2">
+            <div className="grid gap-3 border-t border-ink-600/30 p-4 sm:grid-cols-2">
               <Field label="Resource">
                 {(id) => (
                   <Select
@@ -409,7 +659,7 @@ function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: R
                   />
                 )}
               </Field>
-              <Field label="Delivery method" hint="e.g. Link in bio, pinned comment">{(id) => <Input id={id} value={r.deliveryMethod} onChange={(e) => set(r, { deliveryMethod: e.target.value })} />}</Field>
+              <Field label="Delivery method" hint="e.g. TikTok DM, Threads DM">{(id) => <Input id={id} value={r.deliveryMethod} onChange={(e) => set(r, { deliveryMethod: e.target.value })} />}</Field>
               <Field label="Exact CTA" className="sm:col-span-2">
                 {(id) => (
                   <>
@@ -418,12 +668,33 @@ function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: R
                   </>
                 )}
               </Field>
-              <Field label="Only on these posts" hint="One link per line. Empty: any post." className="sm:col-span-2">
+              <Field label="Only on these posts" hint="One link per line. Specific post URLs are required to enable auto-send." className="sm:col-span-2">
                 {(id) => <PostUrls id={id} urls={r.postUrls ?? []} onChange={(postUrls) => set(r, { postUrls })} />}
               </Field>
-              <Field label="Starting reply (edit per comment)" hint="{name} becomes the person's name or handle." className="sm:col-span-2">
+              <Field label="Starting reply (edit per comment)" hint="{name} becomes their handle; {resource_url} becomes the linked resource URL." className="sm:col-span-2">
                 {(id) => <Textarea id={id} value={r.replyTemplate} onChange={(e) => set(r, { replyTemplate: e.target.value })} />}
               </Field>
+              <div className="glass-inset flex flex-wrap items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 sm:col-span-2">
+                <div>
+                  <div className="text-xs font-medium text-fg">Per-campaign auto-send switch (creator only)</div>
+                  <div className="text-[11px] text-muted">Server refuses any DM text or post URL outside this exact campaign.</div>
+                </div>
+                <Checkbox
+                  checked={!!r.autoSend}
+                  strike={false}
+                  label={r.autoSend ? 'Enabled' : 'Off (default)'}
+                  onChange={(on) => {
+                    if (!on) {
+                      setErrors({ ...errors, [r.id]: '' })
+                      patch('keywords', r.id, { autoSend: false })
+                      return
+                    }
+                    const err = autoSendError(r, resources)
+                    setErrors({ ...errors, [r.id]: err ?? '' })
+                    if (!err) patch('keywords', r.id, { autoSend: true })
+                  }}
+                />
+              </div>
               {errors[r.id] && <div className="sm:col-span-2"><Notice tone="danger">{errors[r.id]}</Notice></div>}
               <div className="flex gap-2 sm:col-span-2">
                 <Button
@@ -432,7 +703,7 @@ function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: R
                   onClick={() => {
                     const err = r.active ? null : keywordActivationError(r)
                     setErrors({ ...errors, [r.id]: err ?? '' })
-                    if (!err) patch('keywords', r.id, { active: !r.active })
+                    if (!err) patch('keywords', r.id, { active: !r.active, ...(r.active ? { autoSend: false } : {}) })
                   }}
                 >
                   {r.active ? 'Deactivate' : 'Activate'}
@@ -451,13 +722,51 @@ function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: R
           e.preventDefault()
           const kw = newKw.trim().toUpperCase()
           if (!kw) return
-          upsert('keywords', { id: nextId('K', rules), keyword: kw, approvedResource: '', deliveryMethod: '', cta: '', replyTemplate: '', active: false, resourceId: '', postUrls: [] })
+          upsert('keywords', { id: nextId('K', rules), keyword: kw, approvedResource: '', deliveryMethod: 'TikTok DM', cta: '', replyTemplate: 'Hey {name}! Here is the link: {resource_url}', active: false, autoSend: false, resourceId: '', postUrls: [] })
           setNewKw('')
         }}
       >
-        <Input value={newKw} onChange={(e) => setNewKw(e.target.value)} placeholder="New keyword" aria-label="New keyword" />
+        <Input value={newKw} onChange={(e) => setNewKw(e.target.value)} placeholder="New keyword (e.g. REVAMP)" aria-label="New keyword" />
         <Button type="submit" disabled={!newKw.trim()}>Add keyword</Button>
       </form>
+    </Card>
+  )
+}
+
+function CampaignAuditLog() {
+  const s = useAppState()
+  const logs = s.campaignLogs ?? []
+  return (
+    <Card className="mt-4">
+      <CardTitle right={<Badge tone="neutral">{logs.length} logged</Badge>}>Keyword DM Fulfillment Audit Log</CardTitle>
+      {logs.length === 0 ? (
+        <Empty title="No keyword DMs sent yet">Every verified keyword DM fulfillment is logged here with who, when, and which post.</Empty>
+      ) : (
+        <div className="overflow-x-auto" role="region" aria-label="Keyword DM fulfillment log" tabIndex={0}>
+          <table className="w-full min-w-[640px] text-left text-xs">
+            <thead className="text-[10px] tracking-[0.12em] text-muted uppercase">
+              <tr className="border-b border-ink-600/35">
+                <th scope="col" className="py-2 pr-3 font-medium">When</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Keyword</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Recipient</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Post</th>
+                <th scope="col" className="py-2 font-medium">Sent By</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-ink-600/20">
+              {logs.map((l) => (
+                <tr key={l.id}>
+                  <td className="py-2 pr-3 tabular-nums text-muted">{shortDateTime(l.sentAt)}</td>
+                  <td className="py-2 pr-3"><Badge tone="accent">{l.keyword}</Badge></td>
+                  <td className="py-2 pr-3 font-medium">{l.recipient}</td>
+                  <td className="max-w-xs truncate py-2 pr-3 text-muted">{l.postUrl}</td>
+                  <td className="py-2 text-muted">{l.sentBy}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Card>
   )
 }

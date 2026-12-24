@@ -49,7 +49,26 @@ export class HandoffsService extends CollectionService<Handoff> {
   }
 
   private async exists(collection: string, id: string) {
-    const known = ['content_items', 'handoffs', 'audience_snapshots', 'experiments', 'briefs', 'hooks', 'scripts', 'captions', 'engagement_queue', 'reports', 'leads'] as const
+    const known = [
+      'content_items',
+      'handoffs',
+      'audience_snapshots',
+      'experiments',
+      'briefs',
+      'hooks',
+      'scripts',
+      'captions',
+      'engagement_queue',
+      'reports',
+      'leads',
+      'keywords',
+      'resources',
+      'campaign_logs',
+      'discovery_targets',
+      'coupons',
+      'coupon_redemptions',
+      'tenants',
+    ] as const
     const c = known.find((k) => k === collection)
     return !!c && !!(await this.store.collection(c).get(id))
   }
@@ -176,8 +195,17 @@ export class HandoffsService extends CollectionService<Handoff> {
     return this.system(ctx, `H-SWEEP-${date}-${window}`, { contentItemId: `AUDIT-${date}`, from: 'creator', to: 'creative', type: 'question', body, refs: [] }, 'engagement_sweep')
   }
 
+  /** Daily fresh Threads discovery dispatch using configured search terms. Idempotent per UTC date. */
+  async threadsDiscovery(ctx: WriteContext, now = Date.now()) {
+    const date = new Date(now).toISOString().slice(0, 10)
+    const settingsDoc = await this.store.collection<{ id: string; value: { discoveryQueries?: string[] } }>('settings').get('main')
+    const queries = settingsDoc?.value.discoveryQueries?.filter((q) => q.trim()) ?? ['applied to 100 jobs', 'ai workflow automation', 'building in public']
+    const body = `Daily Threads target discovery for ${date}. Search Threads (read-only) for fresh posts matching: ${queries.map((q) => `"${q}"`).join(', ')}.\n\nFor each fresh target, POST /api/discovery-targets (the server automatically dedupes against everyone already replied to across all name spellings). Then call POST /api/discovery-targets/<id>/ground to draft a reply grounded in our resources, active keyword campaigns, and contact history. Everything stays a draft until the creator approves and staggers it.`
+    return this.system(ctx, `H-DISCOVERY-${date}`, { contentItemId: `AUDIT-${date}`, from: 'creator', to: 'creative', type: 'question', body, refs: [] }, 'threads_discovery')
+  }
+
   /**
-   * measure_request 24h and 72h after a post was published. Idempotent per item and window.
+   * measure_request at 24h, 72h, and 7d (168h) after a post was published. Idempotent per item and window.
    * A post published through Buffer waits until the Buffer connector has read every live version's metrics past that
    * age (or MEASURE_GRACE_HOURS more have passed), and the request carries what Buffer reported.
    */
@@ -188,14 +216,15 @@ export class HandoffsService extends CollectionService<Handoff> {
       const at = Date.parse(c.publishedAt)
       if (!Number.isFinite(at)) continue
       const live = (c.targets ?? []).filter((t) => t.status === 'sent')
-      for (const hours of [24, 72]) {
+      for (const hours of [24, 72, 168]) {
         if (now < at + hours * HOUR_MS) continue
         const read = live.every((t) => t.metrics && Date.parse(t.metrics.readAt) >= Date.parse(t.scheduledAt) + hours * HOUR_MS)
         if (live.length && !read && now < at + (hours + MEASURE_GRACE_HOURS) * HOUR_MS) continue
         const refs: Ref[] = [{ collection: 'content_items', id: c.id }]
+        const windowLabel = hours === 168 ? '7d' : `${hours}h`
         const buffer = live.length ? `\n\nBuffer's latest metrics per platform (as Buffer reported them; anything not listed is UNKNOWN, never 0):\n${live.map(bufferLine).join('\n')}` : ''
-        const body = `Measure ${c.id} at ${hours}h after publishing (${c.url}). Record the results in the experiment log${c.experimentId ? ` (${c.experimentId})` : ''}; compare with similar posts at the same age.${buffer}`
-        const r = await this.system(ctx, `H-MEASURE-${c.id}-${hours}h`, { contentItemId: c.id, from: 'creator', to: 'analyst', type: 'question', body, refs }, 'measure_request')
+        const body = `Measure ${c.id} at ${windowLabel} after publishing (${c.url}). Record the results in the experiment log${c.experimentId ? ` (${c.experimentId})` : ''}; compare with similar posts at the same age.${buffer}`
+        const r = await this.system(ctx, `H-MEASURE-${c.id}-${windowLabel}`, { contentItemId: c.id, from: 'creator', to: 'analyst', type: 'question', body, refs }, 'measure_request')
         if (r.created) sent.push(r.handoff.id)
       }
     }
@@ -246,6 +275,11 @@ export class DispatchController {
   @Post('engagement-sweep')
   sweep(@Writer() w: WriteContext) {
     return this.handoffs.engagementSweep(w)
+  }
+
+  @Post('threads-discovery')
+  threadsDiscovery(@Writer() w: WriteContext) {
+    return this.handoffs.threadsDiscovery(w)
   }
 
   @Post('x-refresh')

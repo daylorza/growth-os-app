@@ -28,35 +28,44 @@ import {
   COMMENT_CATEGORIES,
   CONTENT_STATUSES,
   DECISIONS,
+  DISCOVERY_STATUSES,
   DRAFT_STATUSES,
   ENGAGEMENT_PLATFORMS,
   EXPERIMENT_STATUSES,
   HANDOFF_TYPES,
   HOOK_KINDS,
+  INBOX_SOURCES,
   LEAD_STATUSES,
   LEAD_TYPES,
   MODES,
   OWNERS,
   PILLARS,
   PLATFORMS,
+  REDEMPTION_SOURCES,
   REPLY_CHANNELS,
   REPLY_STATUSES,
   SNAPSHOT_SOURCE_TYPES,
   TARGET_METRIC_UNITS,
   TARGET_STATUSES,
+  TENANT_INDUSTRIES,
   type AudienceSnapshot,
   type CheckIn,
   type ContentItem,
   type Decision,
+  type DiscoveryStatus,
   type DraftStatus,
   type Engagement,
+  type EngagementPlatform,
   type Experiment,
   type HandoffType,
+  type InboxSource,
   type Lead,
   type Owner,
   type Platform,
+  type RedemptionSource,
   type TargetStatus,
   type Task,
+  type TenantIndustry,
 } from './domain'
 import { UNKNOWN } from './unknown'
 import { ID_PATTERN, ISO_DATE, OptionalText, RequiredText } from './validation'
@@ -157,9 +166,18 @@ export class CreateContentDto {
   /** Public https link Buffer fetches at publish time. Not a signed or expiring link. */
   @IsOptional() @Matches(/^(|https:\/\/\S+)$/, { message: 'mediaUrl must be a public https link' }) @MaxLength(2000) mediaUrl?: string
   @IsOptional() @IsArray() @ArrayMaxSize(PLATFORMS.length) @ValidateNested({ each: true }) @Type(() => PublishTargetDto) targets?: PublishTargetDto[]
+  @IsOptional() @IsIn(HOOK_KINDS) selectedHook?: (typeof HOOK_KINDS)[number]
+  @IsOptional() @Matches(ID_PATTERN) sourceItemId?: string
+  @OptionalText(64) couponCode?: string
   @IsOptional() @IsBoolean() demo?: boolean
 }
 export class UpdateContentDto extends PartialType(CreateContentDto) {}
+
+export class NextBriefDto {
+  @OptionalText(200) title?: string
+  @IsOptional() @Matches(ISO_DATE) plannedDate?: string
+  @IsOptional() @IsIn(PLATFORMS) platform?: Platform
+}
 
 export class DecisionDto {
   @IsIn(DECISIONS) decision: Decision
@@ -264,6 +282,7 @@ export class CreateEngagementDto {
   @IsOptional() @IsIn(COMMENT_CATEGORIES) category?: Engagement['category']
   @OptionalText() draftReply?: string
   @IsOptional() @IsIn(REPLY_CHANNELS) channel?: Engagement['channel']
+  @IsOptional() @IsIn(INBOX_SOURCES) inboxSource?: InboxSource
   @IsOptional() @IsIn(REPLY_STATUSES) status?: Engagement['status']
   @OptionalText() leadId?: string
   @OptionalText() note?: string
@@ -349,6 +368,10 @@ export class SummaryQuery {
   @IsOptional() @Matches(ISO_DATE) to?: string
 }
 
+export class PlatformOptionalQuery {
+  @IsOptional() @IsIn(PLATFORMS, { message: 'platform must be tiktok, x or threads. Platforms are never combined.' }) platform?: Platform
+}
+
 // ---------- profile, brief, workspace ----------
 
 export class AgentProfileDto {
@@ -416,9 +439,107 @@ export class CreateKeywordDto {
   /** A resource id, or empty for none (the dashboard clears it with ''). */
   @IsOptional() @Matches(/^(|[A-Za-z0-9][A-Za-z0-9_.:-]{0,63})$/) resourceId?: string
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) @Matches(/^https?:\/\/\S+$/, { each: true, message: 'postUrls must be links' }) @MaxLength(500, { each: true }) postUrls?: string[]
+  /** Per-campaign auto-send switch. Off by default; creator-only. */
+  @IsOptional() @IsBoolean() autoSend?: boolean
   @IsOptional() @IsBoolean() demo?: boolean
 }
 export class UpdateKeywordDto extends PartialType(CreateKeywordDto) {}
+
+export class CreateCampaignLogDto {
+  @IsOptional() @Matches(ID_PATTERN) id?: string
+  @Matches(ID_PATTERN) campaignId: string
+  @RequiredText(200) recipient: string
+  @IsIn(ENGAGEMENT_PLATFORMS) platform: EngagementPlatform
+  @Matches(/^https?:\/\/\S+$/, { message: 'postUrl must be a link' }) @MaxLength(2000) postUrl: string
+  @RequiredText(5000) messageText: string
+  @IsOptional() @Matches(ID_PATTERN) engagementId?: string
+}
+
+// ---------- discovery targets & stagger queue ----------
+
+export class CreateDiscoveryTargetDto {
+  @IsOptional() @Matches(ID_PATTERN) id?: string
+  @IsOptional() @IsIn(ENGAGEMENT_PLATFORMS) platform?: EngagementPlatform
+  @RequiredText(300) query: string
+  @RequiredText(200) author: string
+  @Matches(/^https?:\/\/\S+$/, { message: 'postUrl must be a link' }) @MaxLength(2000) postUrl: string
+  @RequiredText(5000) postText: string
+  @IsOptional() @IsISO8601() discoveredAt?: string
+  @IsOptional() @IsIn(DISCOVERY_STATUSES) status?: DiscoveryStatus
+  @OptionalText(5000) draftText?: string
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => RefDto) groundedRefs?: RefDto[]
+  @OptionalText(2000) groundedNotes?: string
+  @OptionalText(2000) note?: string
+  @IsOptional() @IsBoolean() demo?: boolean
+}
+export class UpdateDiscoveryTargetDto extends PartialType(CreateDiscoveryTargetDto) {}
+
+export class GroundDraftDto {
+  @OptionalText(500) angle?: string
+  @IsOptional() @Matches(ID_PATTERN) resourceId?: string
+}
+
+export class StaggerQueueDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @Matches(ID_PATTERN, { each: true }) targetIds?: string[]
+  @IsOptional() @IsNumber() @Min(1) batchSize?: number
+  @IsOptional() @IsNumber() @Min(5) intervalMinutes?: number
+  @IsOptional() @IsISO8601() startAt?: string
+}
+
+// ---------- coupons & redemptions ----------
+
+export class CreateCouponDto {
+  @IsOptional() @Matches(ID_PATTERN) id?: string
+  @Matches(/^[A-Za-z0-9_-]{3,40}$/, { message: 'code must be 3-40 letters, numbers, dashes or underscores' }) code: string
+  @OptionalText(100) series?: string
+  @IsOptional() @Matches(ID_PATTERN) contentItemId?: string
+  @RequiredText(200) offerName: string
+  @IsNumber() @Min(1) discountPct: number
+  @OptionalText(200) stripeCouponId?: string
+  @OptionalText(200) stripePromoCodeId?: string
+  @IsOptional() @IsBoolean() active?: boolean
+  @IsOptional() @IsBoolean() demo?: boolean
+}
+export class UpdateCouponDto extends PartialType(CreateCouponDto) {}
+
+export class CreateCouponRedemptionDto {
+  @IsOptional() @Matches(ID_PATTERN) id?: string
+  @RequiredText(40) code: string
+  @RequiredText(200) customerHandle: string
+  @OptionalText(200) stripeSessionId?: string
+  @IsOptional() @IsNumber() @Min(0) amountPaid?: number
+  @IsOptional() @IsNumber() @Min(0) discountApplied?: number
+  @OptionalText(16) currency?: string
+  @IsOptional() @IsISO8601() redeemedAt?: string
+  @IsOptional() @IsIn(REDEMPTION_SOURCES) source?: RedemptionSource
+}
+
+export class StripeCheckoutWebhookDto {
+  @OptionalText(100) id?: string
+  @RequiredText(100) type: string
+  @IsObject() data: Record<string, unknown>
+}
+
+// ---------- multi-tenant client workspaces ----------
+
+export class TenantApprovalGateDto {
+  @IsBoolean() requireCreatorApproval: boolean
+  @OptionalText(200) bufferOrganizationId?: string
+  @IsOptional() @IsObject() bufferChannels?: Partial<Record<Platform, string>>
+  @IsBoolean() allowKeywordAutoSend: boolean
+}
+
+export class CreateTenantDto {
+  @Matches(/^[a-z0-9][a-z0-9-]{1,40}$/, { message: 'id must be lowercase slug (a-z, 0-9, -)' }) id: string
+  @RequiredText(200) name: string
+  @IsIn(TENANT_INDUSTRIES) industry: TenantIndustry
+  @OptionalText(100) dbName?: string
+  @IsOptional() @IsBoolean() active?: boolean
+  @ValidateNested() @Type(() => ProfileDto) profile: ProfileDto
+  @IsOptional() @ValidateNested() @Type(() => TenantApprovalGateDto) approvalGate?: TenantApprovalGateDto
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(200, { each: true }) discoveryQueries?: string[]
+}
+export class UpdateTenantDto extends PartialType(CreateTenantDto) {}
 
 export class CreateResourceDto {
   @IsOptional() @Matches(ID_PATTERN) id?: string
@@ -467,6 +588,9 @@ export class SettingsDto {
   @IsNumber() tiktokGoal: number
   @IsNumber() weeklyTikTokTarget: number
   @IsObject() planChecks: Record<string, boolean>
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(200, { each: true }) discoveryQueries?: string[]
+  @IsOptional() @IsNumber() @Min(1) staggerBatchSize?: number
+  @IsOptional() @IsNumber() @Min(5) staggerIntervalMinutes?: number
 }
 
 /** A dashboard backup (Settings → Export backup) or a private workspace file, plus optional extras. */

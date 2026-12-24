@@ -27,14 +27,17 @@ import { BriefModule, BriefService } from '../brief/brief.module'
 import { isCreator, Writer, type AuthedRequest, type WriteContext } from '../common/actor'
 import type { CollectionService } from '../common/collection.service'
 import { ContentModule, ContentService } from '../content/content.module'
+import { CouponsModule, CouponsService } from '../coupons/coupons.module'
 import { AuditService } from '../db/audit.service'
 import { Store } from '../db/store'
+import { DiscoveryModule, DiscoveryService } from '../discovery/discovery.module'
 import { EngagementModule, EngagementService } from '../engagement/engagement.module'
 import { ExperimentsModule, ExperimentsService } from '../experiments/experiments.module'
 import { HandoffsModule, HandoffsService } from '../handoffs/handoffs.module'
 import { LeadsModule, LeadsService } from '../leads/leads.module'
 import { ProfilesModule, ProfilesService } from '../profiles/profiles.module'
-import { CheckInsService, KeywordsService, ReportsService, ResourcesService, SettingsService, TasksService, WorkspaceModule } from '../workspace/workspace.module'
+import { TenantsModule, TenantsService } from '../tenants/tenants.module'
+import { CampaignLogsService, CheckInsService, KeywordsService, ReportsService, ResourcesService, SettingsService, TasksService, WorkspaceModule } from '../workspace/workspace.module'
 
 interface Receipt extends BaseDoc {
   at: string
@@ -82,6 +85,10 @@ export class StateService {
     private readonly engagement: EngagementService,
     private readonly leads: LeadsService,
     private readonly keywords: KeywordsService,
+    private readonly campaignLogs: CampaignLogsService,
+    private readonly discovery: DiscoveryService,
+    private readonly coupons: CouponsService,
+    private readonly tenants: TenantsService,
     private readonly resources: ResourcesService,
     private readonly tasks: TasksService,
     private readonly checkins: CheckInsService,
@@ -90,13 +97,18 @@ export class StateService {
 
   /** Everything the dashboard needs in one read. */
   async state() {
-    const [profile, brief, settings, content, engagements, keywords, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, tiktokVault] = await Promise.all([
+    const [profile, brief, settings, content, engagements, keywords, campaignLogs, discoveryTargets, coupons, couponRedemptions, tenants, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, tiktokVault] = await Promise.all([
       this.profiles.find(),
       this.brief.get(),
       this.settings.get(),
       this.content.list(),
       this.engagement.list(),
       this.keywords.list(),
+      this.campaignLogs.list(),
+      this.discovery.list(),
+      this.coupons.list(),
+      this.coupons.listRedemptions(),
+      this.tenants.list(),
       this.resources.list(),
       this.audience.list(),
       this.experiments.list(),
@@ -107,7 +119,29 @@ export class StateService {
       this.handoffs.list(),
       this.audience.getVault(),
     ])
-    return { initialized: !!profile, profile, brief, settings, content, engagements, keywords, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, tiktokVault }
+    return {
+      initialized: !!profile,
+      profile,
+      brief,
+      settings,
+      content,
+      engagements,
+      keywords,
+      campaignLogs,
+      discoveryTargets,
+      coupons,
+      couponRedemptions,
+      tenants,
+      resources,
+      snapshots,
+      experiments,
+      reports,
+      leads,
+      tasks,
+      checkins,
+      handoffs,
+      tiktokVault,
+    }
   }
 
   /** One-time import. Existing ids are never overwritten; the receipt lists what was inserted and skipped. */
@@ -218,7 +252,7 @@ export class StateController {
 }
 
 @Module({
-  imports: [ProfilesModule, BriefModule, AudienceModule, ContentModule, HandoffsModule, ExperimentsModule, EngagementModule, LeadsModule, WorkspaceModule],
+  imports: [ProfilesModule, BriefModule, AudienceModule, ContentModule, HandoffsModule, ExperimentsModule, EngagementModule, LeadsModule, DiscoveryModule, CouponsModule, TenantsModule, WorkspaceModule],
   controllers: [StateController],
   providers: [StateService],
 })

@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, Param, Patch, Post } from '@nestjs/common'
-import { CreateContentDto, DecisionDto, UpdateContentDto, type ContentItem, type Decision, type Handoff, type NextStep, type Owner } from '@growth-os/contracts'
+import { CreateContentDto, DecisionDto, NextBriefDto, UpdateContentDto, type ContentItem, type Decision, type Handoff, type NextStep, type Owner } from '@growth-os/contracts'
 import { Writer, type WriteContext } from '../common/actor'
 import { CollectionService } from '../common/collection.service'
 import { blankTarget, checkContent } from '../common/draft-only'
@@ -87,7 +87,7 @@ export class ContentService extends CollectionService<ContentItem> {
     if (next.status === 'published' && prev.status !== 'published') {
       const sent = (next.targets ?? []).filter((t) => t.status === 'sent')
       const body = sent.length ? `Published through Buffer: ${sent.map((t) => `${t.platform} ${t.liveUrl}`).join(', ')}.` : `Published by the creator: ${next.url}.`
-      await this.handoffs.system(ctx, `H-PUBLISHED-${id}`, { contentItemId: id, from: 'creator', to: 'analyst', type: 'question', body: `${body} Measure at 24h and 72h.`, refs: [{ collection: 'content_items', id }] }, 'post_published')
+      await this.handoffs.system(ctx, `H-PUBLISHED-${id}`, { contentItemId: id, from: 'creator', to: 'analyst', type: 'question', body: `${body} Measure at 24h, 72h and 7d.`, refs: [{ collection: 'content_items', id }] }, 'post_published')
     }
     return next
   }
@@ -177,6 +177,57 @@ export class WorkflowService {
     )
     return { decision, handoff: h.handoff, nextStep: await this.nextStep(id) }
   }
+
+  /**
+   * Closes the measure-and-learn loop: generates the next draft content brief directly from a measured item's
+   * observed metrics, winning hook angle, and pillar. Always created as a draft (never auto-approved).
+   */
+  async generateNextBrief(ctx: WriteContext, sourceId: string, input: NextBriefDto) {
+    const source = await this.content.get(sourceId)
+    const liveTargets = (source.targets ?? []).filter((t) => t.status === 'sent' && t.metrics?.values.length)
+    const bufferSummary = liveTargets
+      .map((t) => `${t.platform}: ${t.metrics!.values.map((v) => `${v.name}=${v.value}${v.unit === 'percentage' ? '%' : ''}`).join(', ')}`)
+      .join(' | ')
+    const manualViews = source.metrics.views
+    const metricNote = bufferSummary || (manualViews !== undefined ? `${manualViews} views (logged ${source.metrics.measuredAt || 'manual'})` : 'No metrics recorded yet (UNKNOWN)')
+    const winningHookKind = source.selectedHook ?? (source.hookOutcome ? 'outcome' : source.hookCuriosity ? 'curiosity' : 'opinion')
+    const winningHookText =
+      winningHookKind === 'outcome' ? source.hookOutcome : winningHookKind === 'curiosity' ? source.hookCuriosity : source.hookOpinion
+
+    const plannedDate = input.plannedDate ?? new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)
+    const created = await this.content.create(ctx, {
+      title: input.title?.trim() || `Follow-up to ${source.title || source.id} (${winningHookKind} hook)`,
+      platform: input.platform ?? source.platform,
+      plannedDate,
+      pillar: source.pillar,
+      format: source.format,
+      mode: source.mode,
+      objective: `Iterate on what worked in ${source.id}: double down on ${winningHookKind} hook structure while testing one new angle.`,
+      audience: source.audience,
+      selectedHook: winningHookKind,
+      sourceItemId: source.id,
+      hookCuriosity: winningHookKind === 'curiosity' ? `Part 2: ${winningHookText}` : source.hookCuriosity,
+      hookOpinion: winningHookKind === 'opinion' ? `Follow-up take: ${winningHookText}` : source.hookOpinion,
+      hookOutcome: winningHookKind === 'outcome' ? `Next result: ${winningHookText}` : source.hookOutcome,
+      talkingPoints: `Built from ${source.id} results (${metricNote}).\n1. Reference what audience responded to\n2. Go one level deeper with a live example\n3. Clear single CTA`,
+      cta: source.cta,
+      claimSource: `Derived from ${source.id} (${metricNote}). Verify any new numbers before filming.`,
+      status: 'draft',
+      approval: 'pending',
+    })
+    await this.handoffs.system(ctx, `H-NEXTBRIEF-${source.id}-${created.id}`, {
+      contentItemId: created.id,
+      from: ctx.actor.role === 'worker' ? 'creator' : ctx.actor.role,
+      to: 'creator',
+      type: 'brief',
+      body: `Generated next brief ${created.id} from ${source.id} (${metricNote}). Winning hook format carried forward: ${winningHookKind}.`,
+      refs: [
+        { collection: 'content_items', id: source.id },
+        { collection: 'content_items', id: created.id },
+      ],
+    })
+    return created
+  }
 }
 
 /** One recommended action and its owner, from where the thread stands. */
@@ -259,6 +310,11 @@ export class ContentItemsController {
   @Post(':id/decision')
   decide(@Writer() w: WriteContext, @Param('id') id: string, @Body() body: DecisionDto) {
     return this.workflow.decide(w, id, body.decision, body.note)
+  }
+
+  @Post(':id/next-brief')
+  nextBrief(@Writer() w: WriteContext, @Param('id') id: string, @Body() body: NextBriefDto) {
+    return this.workflow.generateNextBrief(w, id, body)
   }
 }
 

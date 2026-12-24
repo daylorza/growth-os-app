@@ -39,14 +39,26 @@ export function CrossPost({ item: c }: { item: ContentItem }) {
   const save = (next: PublishTarget[]) => patch('content', c.id, { targets: next })
   const change = (platform: Platform, changes: Partial<PublishTarget>) => save(targets.map((t) => (t.platform === platform ? { ...t, ...changes } : t)))
   const add = (platform: Platform) => save([...targets, { ...blank(platform), caption: startingCaption(c, platform), scheduledAt: startingTime(c) }])
+  const addAllMissing = () => {
+    const missing = PLATFORMS.filter((pl) => !targets.some((x) => x.platform === pl))
+    if (!missing.length) return
+    save([...targets, ...missing.map((pl) => ({ ...blank(pl), caption: startingCaption(c, pl), scheduledAt: startingTime(c) }))])
+  }
   const drop = (platform: Platform) => save(targets.filter((t) => t.platform !== platform))
   const saveMedia = () => {
     if (!mediaError && media.trim() !== (c.mediaUrl ?? '')) patch('content', c.id, { mediaUrl: media.trim() })
   }
 
   return (
-    <fieldset className="grid gap-4 rounded-xl border border-ink-600 p-4">
-      <legend className="px-1 text-xs text-muted">Publish through Buffer</legend>
+    <fieldset className="glass-inset grid gap-4 rounded-2xl p-4">
+      <legend className="px-2 text-[11px] font-medium tracking-[0.12em] text-muted uppercase">Publish through Buffer (Publisher of Record)</legend>
+      {targets.length < PLATFORMS.length && (
+        <div className="flex justify-end">
+          <Button size="sm" variant="secondary" onClick={addAllMissing}>
+            <Plus size={13} /> Seed all platform captions
+          </Button>
+        </div>
+      )}
       {mode !== 'endpoint' && (
         <Notice tone="accent">Buffer publishing runs on your Growth OS server. In this browser-only workspace, versions are saved here but nothing reaches Buffer.</Notice>
       )}
@@ -177,7 +189,7 @@ export function BufferQueue({ onOpen }: { onOpen: (id: string) => void }) {
     .flatMap((c) => (c.targets ?? []).filter((t) => t.status === 'approved' || t.status === 'scheduled' || t.status === 'failed').map((t) => ({ c, t })))
     .sort((a, b) => a.t.scheduledAt.localeCompare(b.t.scheduledAt))
   return (
-    <Card className="mt-4">
+    <Card>
       <CardTitle>Publishing through Buffer</CardTitle>
       {rows.length === 0 ? (
         <p className="text-sm text-muted">Approved platform versions show up here with their publish time, until they are live.</p>

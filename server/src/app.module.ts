@@ -7,7 +7,9 @@ import { BriefModule } from './brief/brief.module'
 import { VALIDATION } from './common/validation'
 import { CONFIG, type AppConfig } from './config'
 import { ContentModule } from './content/content.module'
+import { CouponsModule } from './coupons/coupons.module'
 import { CreativeModule } from './creative/creative.module'
+import { DiscoveryModule } from './discovery/discovery.module'
 import { EventsModule } from './events/events.module'
 import { McpModule } from './mcp/mcp.module'
 import { OpenApiModule } from './openapi/openapi.module'
@@ -20,6 +22,7 @@ import { HealthModule } from './health/health.module'
 import { LeadsModule } from './leads/leads.module'
 import { ProfilesModule } from './profiles/profiles.module'
 import { StateModule } from './state/state.module'
+import { TenantsModule } from './tenants/tenants.module'
 import { WorkspaceModule } from './workspace/workspace.module'
 
 @Module({})
@@ -42,6 +45,9 @@ export class AppModule {
         HandoffsModule,
         ExperimentsModule,
         EngagementModule,
+        DiscoveryModule,
+        CouponsModule,
+        TenantsModule,
         LeadsModule,
         WorkspaceModule,
         StateModule,

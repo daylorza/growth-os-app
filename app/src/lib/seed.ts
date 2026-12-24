@@ -42,6 +42,7 @@ const rule = (id: string, keyword: string, replyTemplate: string, demo = true): 
   cta: '',
   replyTemplate,
   active: false,
+  autoSend: false,
   demo,
 })
 
@@ -67,7 +68,15 @@ export const SAMPLE_PROFILE: Profile = {
   sample: true,
 }
 
-const settings = (start: string): AppState['settings'] => ({ campaignStart: start, tiktokGoal: 1000, weeklyTikTokTarget: 5, planChecks: {} })
+const settings = (start: string): AppState['settings'] => ({
+  campaignStart: start,
+  tiktokGoal: 1000,
+  weeklyTikTokTarget: 5,
+  planChecks: {},
+  discoveryQueries: ['applied to 100 jobs', 'ai workflow automation', 'building in public'],
+  staggerBatchSize: 3,
+  staggerIntervalMinutes: 45,
+})
 
 /** A real person's empty workspace: their profile, nothing invented. */
 export function createBlankSeed(profile: Profile, start: string = today()): AppState {
@@ -83,7 +92,12 @@ export function createBlankSeed(profile: Profile, start: string = today()): AppS
     content: [],
     engagements: [],
     resources: [],
-    keywords: ['AGENT', 'DEMO', 'AUTOMATION', ...(profile.projectName ? [profile.projectName.toUpperCase()] : [])].map((k, i) => rule(`K-00${i + 1}`, k, '', false)),
+    keywords: ['AGENT', 'JOB', 'REVAMP', ...(profile.projectName ? [profile.projectName.toUpperCase()] : [])].map((k, i) => rule(`K-00${i + 1}`, k, '', false)),
+    campaignLogs: [],
+    discoveryTargets: [],
+    coupons: [],
+    couponRedemptions: [],
+    tenants: [],
     snapshots: [],
     experiments: [],
     reports: [],
@@ -152,13 +166,61 @@ export function createSampleSeed(start: string = today()): AppState {
         demo: true,
       },
     ],
-    resources: [],
-    keywords: [
-      rule('K-001', 'AGENT', 'Thanks for asking! What kind of workflow are you hoping an agent could help with?'),
-      rule('K-002', p.projectName.toUpperCase(), `Glad you're curious about ${p.projectName}. Which part of the demo would you like to see next?`),
-      rule('K-003', 'AUTOMATION', 'Good question. Which task are you doing by hand right now that you wish ran on its own?'),
-      rule('K-004', 'DEMO', ''),
+    resources: [
+      {
+        id: 'RS-001',
+        name: 'AI Workflow Starter Guide',
+        url: 'https://example.com/starter-guide',
+        description: 'Step-by-step playbook delivered via keyword DM campaigns.',
+        demo: true,
+      },
     ],
+    keywords: [
+      rule('K-001', 'AGENT', 'Hey {name}! Here is the starter guide: {resource_url}'),
+      rule('K-002', 'JOB', 'Hey {name}! Here is the outreach playbook we built: {resource_url}'),
+      rule('K-003', 'REVAMP', 'Hey {name}! Here is the AI Audit checklist: {resource_url}'),
+      rule('K-004', p.projectName.toUpperCase(), `Glad you're curious about ${p.projectName}. Which part of the demo would you like to see next?`),
+    ],
+    campaignLogs: [],
+    discoveryTargets: [
+      {
+        id: 'D-001',
+        platform: 'threads',
+        query: 'applied to 100 jobs',
+        author: '@sample_seeker',
+        postUrl: 'https://example.com/threads/sample-1',
+        postText: 'Applied to 100 jobs this month and barely got a single reply.',
+        discoveredAt: nowStamp(),
+        status: 'drafted',
+        draftText: 'sample_seeker, the spray-and-pray application cycle is brutal right now. Pairing targeted outreach with a 60-second proof of work shifts reply rates fast — happy to share the workflow.',
+        groundedRefs: [{ collection: 'resources', id: 'RS-001' }],
+        groundedNotes: 'Grounded for sample voice · Resource: AI Workflow Starter Guide',
+        priorContactIds: [],
+        staggerSlotAt: '',
+        staggerBatch: 0,
+        engagementId: '',
+        note: 'Sample discovery target. Not a real person.',
+        demo: true,
+      },
+    ],
+    coupons: [
+      {
+        id: 'CP-001',
+        code: 'REVAMP01',
+        series: 'REVAMP',
+        contentItemId: 'C-001',
+        offerName: 'AI Audit (50% Off)',
+        discountPct: 50,
+        stripeCouponId: '',
+        stripePromoCodeId: '',
+        active: true,
+        redemptionCount: 0,
+        createdAt: start,
+        demo: true,
+      },
+    ],
+    couponRedemptions: [],
+    tenants: [],
     snapshots: [],
     experiments: [
       {
@@ -219,6 +281,11 @@ export function migrateState(saved: Partial<AppState> & Record<string, unknown>,
   const s = { ...base, ...saved, profile: saved.profile ?? base.profile, brief: brief as AppState['brief'] }
   return {
     ...s,
+    campaignLogs: s.campaignLogs ?? [],
+    discoveryTargets: s.discoveryTargets ?? [],
+    coupons: s.coupons ?? [],
+    couponRedemptions: s.couponRedemptions ?? [],
+    tenants: s.tenants ?? [],
     content: s.content.map((c) => ({ ...c, owner: owner(c.owner) })),
     tasks: s.tasks.map((t) => ({ ...t, owner: owner(t.owner) })),
     handoffs: s.handoffs.map((h) => ({ ...h, from: owner(h.from), to: owner(h.to) })),

@@ -47,7 +47,11 @@ export const as = (app: INestApplication, auth: string) => {
   const agent = request(app.getHttpServer())
   return {
     get: (url: string) => agent.get(url).set('authorization', auth),
-    post: (url: string, body: object) => agent.post(url).set('authorization', auth).send(body),
+    post: (url: string, body: object, headers?: Record<string, string>) => {
+      let r = agent.post(url).set('authorization', auth)
+      for (const [k, v] of Object.entries(headers ?? {})) r = r.set(k, v)
+      return r.send(body)
+    },
     patch: (url: string, body: object) => agent.patch(url).set('authorization', auth).send(body),
     put: (url: string, body: object) => agent.put(url).set('authorization', auth).send(body),
     delete: (url: string) => agent.delete(url).set('authorization', auth),
