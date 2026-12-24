@@ -1,5 +1,5 @@
 import { BRIEF_FIELDS, UNKNOWN } from './labels'
-import { addDays, nowStamp, today } from './dates'
+import { addDays, nowStamp, today, weekRange } from './dates'
 import { privateWorkspace } from './private'
 import type { AppState, BriefField, BriefKey, ContentItem, KeywordRule, Owner, Profile } from './types'
 
@@ -83,7 +83,7 @@ export function createBlankSeed(profile: Profile, start: string = today()): AppS
     content: [],
     engagements: [],
     resources: [],
-    keywords: ['AGENT', 'DEMO', 'AUTOMATION', ...(profile.projectName ? [profile.projectName.toUpperCase()] : [])].map((k, i) => rule(`K-00${i + 1}`, k, '', false)),
+    keywords: ['AGENT', 'JOB', 'REVAMP', 'DEMO', 'AUTOMATION', ...(profile.projectName ? [profile.projectName.toUpperCase()] : [])].map((k, i) => rule(`K-00${i + 1}`, k, '', false)),
     snapshots: [],
     experiments: [],
     reports: [],
@@ -107,6 +107,13 @@ export function createSampleSeed(start: string = today()): AppState {
 
   const d = (n: number) => addDays(start, n)
   const c = (id: string, n: number, patch: Partial<ContentItem>): ContentItem => ({ ...blankContent(id, d(n)), demo: true, ...patch })
+  const monday = weekRange(start).start
+  const results = [
+    ['Watch a grocery list build itself', 'outcome', 4820, 7.8],
+    ['Why most meal planners fail', 'opinion', 3110, 6.2],
+    ['What broke on day three?', 'curiosity', 2350, 4.1],
+    ['From a calendar to dinner in one step', 'outcome', 1960, 5.6],
+  ] as const
 
   return {
     version: 1,
@@ -114,7 +121,7 @@ export function createSampleSeed(start: string = today()): AppState {
     brief,
     settings: settings(start),
     content: [
-      c('C-001', 3, {
+      c('C-001', 0, {
         title: 'I let an AI plan my groceries for a week',
         status: 'draft',
         objective: `Introduce ${p.projectName} as a build-in-public anchor and earn follows from curious tech viewers.`,
@@ -130,9 +137,23 @@ export function createSampleSeed(start: string = today()): AppState {
         xAdaptation: `Spent a week letting ${p.projectName} plan dinners around my calendar. The hard part was not recipes, it was knowing which nights I would actually cook. Thread →`,
         claimSource: 'NEEDS VERIFICATION: feature list and any usage numbers.',
       }),
-      c('C-002', 4, { title: `The architecture behind ${p.projectName} in 60 seconds`, mode: 'educational', objective: 'Show hands-on engineering depth.', audience: 'AI builders' }),
-      c('C-003', 5, { title: `What I got wrong in the first version of ${p.projectName}`, pillar: 'founder', mode: 'founder', objective: 'Credible founder story with a real lesson.', audience: 'Founders, builders' }),
-      c('C-004', 6, { title: 'One agent workflow I actually use every day', pillar: 'business', mode: 'educational' }),
+      c('C-002', 4, { plannedDate: addDays(monday, 1), platform: 'threads', status: 'draft', title: `Inside ${p.projectName} in 60 seconds`, mode: 'educational', objective: 'Show hands-on engineering depth.', audience: 'AI builders' }),
+      c('C-003', 5, { plannedDate: addDays(monday, 4), platform: 'x', title: `What I got wrong in v1`, pillar: 'founder', mode: 'founder', objective: 'Credible founder story with a real lesson.', audience: 'Founders, builders' }),
+      c('C-004', 6, { plannedDate: addDays(monday, 5), title: 'My daily agent workflow', pillar: 'business', mode: 'educational', status: 'needs_review' }),
+      ...results.map(([title, hookKind, views, rate], i) => {
+        const publishedAt = `${d(-i - 2)}T10:00:00Z`
+        const readAt = `${d(-i - 1)}T10:00:00Z`
+        const url = `https://example.org/sample/${i}`
+        const metrics = { source: 'buffer' as const, measuredAt: readAt, readAt, values: [
+          { type: 'views', name: 'Views', unit: 'count' as const, value: views },
+          { type: 'engagementRate', name: 'Engagement', unit: 'percentage' as const, value: rate },
+        ] }
+        return c(`C-01${i}`, -i - 2, {
+          title, publishedAt, url, hookKind, status: 'published', approval: 'approved',
+          hookOutcome: hookKind === 'outcome' ? title : '', hookOpinion: hookKind === 'opinion' ? title : '', hookCuriosity: hookKind === 'curiosity' ? title : '',
+          targets: [{ platform: 'tiktok', caption: title, scheduledAt: publishedAt, status: 'sent', bufferPostId: `sample-${i}`, liveUrl: url, error: '', metrics, checkpoints: { '24h': metrics } }],
+        })
+      }),
     ],
     engagements: [
       {
@@ -158,6 +179,8 @@ export function createSampleSeed(start: string = today()): AppState {
       rule('K-002', p.projectName.toUpperCase(), `Glad you're curious about ${p.projectName}. Which part of the demo would you like to see next?`),
       rule('K-003', 'AUTOMATION', 'Good question. Which task are you doing by hand right now that you wish ran on its own?'),
       rule('K-004', 'DEMO', ''),
+      rule('K-005', 'JOB', ''),
+      rule('K-006', 'REVAMP', ''),
     ],
     snapshots: [],
     experiments: [

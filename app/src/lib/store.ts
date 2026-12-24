@@ -128,6 +128,8 @@ async function flush() {
     for (const op of ops) await send(op)
     synced = target
     setStatus({ pending: state !== synced, error: null, lastSync: new Date().toISOString() })
+    // Intake can replace a comment with its exact campaign DM or bind a checkout to a video.
+    if (ops.some(op => op.method === 'POST' && ['/api/engagement-queue', '/api/leads'].includes(op.path))) await refresh()
   } catch (e) {
     setStatus({ error: e instanceof Error ? e.message : String(e) })
     // Roll back to what the endpoint actually holds.

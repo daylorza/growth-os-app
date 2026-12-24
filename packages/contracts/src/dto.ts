@@ -114,7 +114,14 @@ export class TargetMetricsDto {
   @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => TargetMetricDto) values: TargetMetricDto[]
 }
 
+export class CheckpointsDto {
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetMetricsDto) '24h'?: TargetMetricsDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetMetricsDto) '72h'?: TargetMetricsDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetMetricsDto) '168h'?: TargetMetricsDto
+}
+
 export class PublishTargetDto {
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => CheckpointsDto) checkpoints?: CheckpointsDto
   @IsIn(PLATFORMS) platform: Platform
   @OptionalText() caption?: string
   /** An ISO date-time, or empty while it is a draft. */
@@ -128,6 +135,8 @@ export class PublishTargetDto {
 }
 
 export class CreateContentDto {
+  @IsOptional() @IsIn(HOOK_KINDS) hookKind?: ContentItem['hookKind']
+  @IsOptional() @Matches(/^[A-Z0-9_-]{1,40}$/) couponCode?: string
   @IsOptional() @Matches(ID_PATTERN) id?: string
   @OptionalText() title?: string
   @IsOptional() @IsIn(OWNERS) owner?: ContentItem['owner']
@@ -254,6 +263,8 @@ export class CreateExperimentDto {
 export class UpdateExperimentDto extends PartialType(CreateExperimentDto) {}
 
 export class CreateEngagementDto {
+  @IsOptional() @IsISO8601() reviewAfter?: string
+  @OptionalText(500) deliveryProof?: string
   @IsOptional() @Matches(ID_PATTERN) id?: string
   @IsOptional() @IsIn(ENGAGEMENT_PLATFORMS) platform?: Engagement['platform']
   @OptionalText(100) account?: string
@@ -274,6 +285,9 @@ export class CreateEngagementDto {
 export class UpdateEngagementDto extends PartialType(CreateEngagementDto) {}
 
 export class CreateLeadDto {
+  @IsOptional() @Matches(/^[A-Z0-9_-]{1,40}$/) couponCode?: string
+  @IsOptional() @Matches(/^cs_(live|test)_[a-zA-Z0-9]{1,200}$/) checkoutId?: string
+  @IsOptional() @Matches(ID_PATTERN) contentItemId?: string
   @IsOptional() @Matches(ID_PATTERN) id?: string
   @OptionalText() handle?: string
   @IsOptional() @IsIn([...ENGAGEMENT_PLATFORMS, 'other']) platform?: Lead['platform']
@@ -406,6 +420,7 @@ export class PatchBriefDto {
 }
 
 export class CreateKeywordDto {
+  @IsOptional() @IsBoolean() autoSend?: boolean
   @IsOptional() @Matches(ID_PATTERN) id?: string
   @OptionalText(200) keyword?: string
   @OptionalText() approvedResource?: string

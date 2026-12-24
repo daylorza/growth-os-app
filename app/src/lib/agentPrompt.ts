@@ -12,7 +12,7 @@ export function buildAgentPrompt(s: AppState, role: AgentRole): string {
   const p = s.profile
   const me = p.agents[role]
   const other = p.agents[role === 'analyst' ? 'creative' : 'analyst']
-  const header = `You are ${me.name}, ${me.role}, on ${p.creatorName}'s growth team. Follow the shared rules below. Draft-only: do not post, publish, message or take any action without ${p.creatorName}'s explicit approval.`
+  const header = `You are ${me.name}, ${me.role}, on ${p.creatorName}'s growth team. Draft-only: never approve, schedule, post, publish, reply or message. Only Buffer publishes creator-approved versions. You may record external delivery evidence, never initiate delivery.`
   const master = privateMasterPrompt()
   if (master) return `${header}\n\n${master}`
 

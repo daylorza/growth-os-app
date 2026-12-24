@@ -22,6 +22,14 @@ afterEach(() => {
 })
 
 describe('engagement links and sending through the creative agent', () => {
+  it('keeps inbound DMs out of comment campaigns and ignores inactive templates', () => {
+    render(<EngagementHub />)
+    const channel = screen.getByLabelText('Received as')
+    fireEvent.change(channel, { target: { value: 'dm' } })
+    fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'AGENT' } })
+    fireEvent.submit(channel.closest('form')!)
+    expect(getState().engagements.at(-1)).toMatchObject({ channel: 'dm', keyword: '', draftReply: '' })
+  })
   it('exposes the selected queue filter', () => {
     render(<EngagementHub />)
     expect(screen.getByRole('button', { name: /Needs action/ }).getAttribute('aria-pressed')).toBe('true')
@@ -40,11 +48,11 @@ describe('engagement links and sending through the creative agent', () => {
     }
   })
 
-  it('asks the creative agent to send the exact approved text once, only on its platforms', () => {
+  it('requests read-only verification of the approved text once, only on supported platforms', () => {
     render(<EngagementHub />)
     fireEvent.click(screen.getByRole('button', { name: /Approved to post/ }))
     const creative = getState().profile.agents.creative.name
-    const send = screen.getAllByRole('button', { name: `Send via ${creative}` })
+    const send = screen.getAllByRole('button', { name: `Verify with ${creative}` })
     expect(send).toHaveLength(1)
     const previousCount = getState().handoffs.length
     fireEvent.click(send[0])
@@ -54,7 +62,8 @@ describe('engagement links and sending through the creative agent', () => {
     expect(h).toMatchObject({ from: 'creator', to: 'creative', type: 'question', refs: [{ collection: 'engagement_queue', id: 'E-9' }] })
     expect(h.itemId).toMatch(/^AUDIT-\d{4}-\d{2}-\d{2}$/)
     expect(h.message).toContain('Here is how.')
-    expect(screen.getByRole('button', { name: `Asked ${creative} to send` })).toHaveProperty('disabled', true)
+    expect(h.message).toContain('Do not send')
+    expect(screen.getByRole('button', { name: `Asked ${creative} to verify` })).toHaveProperty('disabled', true)
   })
 
   it('lets you type post links one per line and saves them when you leave the box', () => {
@@ -71,37 +80,38 @@ describe('engagement links and sending through the creative agent', () => {
     expect(screen.getByLabelText(/Exact CTA/).tagName).toBe('TEXTAREA')
   })
 
-  it('offers Send again once the approved text differs from what was already requested', () => {
+  it('offers verification again when the approved text differs from what was requested', () => {
     render(<EngagementHub />)
     fireEvent.click(screen.getByRole('button', { name: /Approved to post/ }))
     const creative = getState().profile.agents.creative.name
-    fireEvent.click(screen.getByRole('button', { name: `Send via ${creative}` }))
+    fireEvent.click(screen.getByRole('button', { name: `Verify with ${creative}` }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-    expect(screen.getByRole('button', { name: `Asked ${creative} to send` })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: `Asked ${creative} to verify` })).toHaveProperty('disabled', true)
     cleanup()
     const st = getState()
     resetAll({ ...st, engagements: st.engagements.map((x) => (x.id === 'E-9' ? { ...x, draftReply: 'A better, new reply.' } : x)) })
     render(<EngagementHub />)
     fireEvent.click(screen.getByRole('button', { name: /Approved to post/ }))
-    expect(screen.getByRole('button', { name: `Send via ${creative}` })).toHaveProperty('disabled', false)
+    expect(screen.getByRole('button', { name: `Verify with ${creative}` })).toHaveProperty('disabled', false)
   })
 
-  it('blocks sending after earlier contact with the same person, and names the channel in the request', () => {
+  it('flags earlier contact with the same person, and names the channel in the request', () => {
     const st = getState()
     const dismissed = { id: 'E-30', platform: 'tiktok' as const, sourcePost: '', author: 'Fan @fan', comment: 'Hi', keyword: '', category: 'question' as const, draftReply: '', status: 'dismissed' as const, leadId: '', note: 'Spam check', createdAt: '2026-01-01', updatedAt: '2026-01-01' }
     resetAll({ ...st, engagements: [...st.engagements, dismissed] })
     render(<EngagementHub />)
     fireEvent.click(screen.getByRole('button', { name: /Approved to post/ }))
     const creative = getState().profile.agents.creative.name
-    expect(screen.getByRole('button', { name: `Send via ${creative}` })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: `Verify with ${creative}` })).toHaveProperty('disabled', true)
     cleanup()
     resetAll({ ...st })
     render(<EngagementHub />)
     fireEvent.click(screen.getByRole('button', { name: /Approved to post/ }))
-    fireEvent.click(screen.getByRole('button', { name: `Send via ${creative}` }))
+    fireEvent.click(screen.getByRole('button', { name: `Verify with ${creative}` }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     const h = getState().handoffs.at(-1)!
-    expect(h.message).toContain(`Channel: comment reply. Post it as a public reply under their comment on ${URL_}. Do not DM them.`)
+    expect(h.message).toContain(URL_)
+    expect(h.message).toContain('"channel":"comment"')
   })
 
   it('will not ask for a comment reply when the item only links a profile', () => {
@@ -110,10 +120,10 @@ describe('engagement links and sending through the creative agent', () => {
     render(<EngagementHub />)
     fireEvent.click(screen.getByRole('button', { name: /Approved to post/ }))
     const creative = getState().profile.agents.creative.name
-    expect(screen.getByRole('button', { name: `Send via ${creative}` })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: `Verify with ${creative}` })).toHaveProperty('disabled', true)
     expect(screen.getByText(/without a link to the post or comment/)).toBeTruthy()
     fireEvent.change(screen.getAllByLabelText('Link to the post or comment')[0], { target: { value: URL_ } })
-    expect(screen.getByRole('button', { name: `Send via ${creative}` })).toHaveProperty('disabled', false)
+    expect(screen.getByRole('button', { name: `Verify with ${creative}` })).toHaveProperty('disabled', false)
   })
 
   it('shows an item the creative agent sent under Done, locked, with the agent named', () => {

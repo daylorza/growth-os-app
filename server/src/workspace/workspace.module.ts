@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Inject, Injectable, Module, Param, Patch, Post, Put, ValidationPipe } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Inject, Injectable, Module, Param, Patch, Post, Put, ValidationPipe } from '@nestjs/common'
 import { isCreator, Writer, type WriteContext } from '../common/actor'
+import { validPolicy } from '../engagement/campaign'
 import { CollectionService, stamp } from '../common/collection.service'
 import {
   CreateCheckInDto,
@@ -33,7 +34,19 @@ export class KeywordsService extends CollectionService<KeywordRule> {
   protected readonly collectionName = 'keywords'
   protected readonly idPrefix = 'K'
   protected defaults(): Omit<KeywordRule, 'id'> {
-    return { keyword: '', approvedResource: '', deliveryMethod: '', cta: '', replyTemplate: '', active: false, resourceId: '', postUrls: [] }
+    return { keyword: '', approvedResource: '', deliveryMethod: '', cta: '', replyTemplate: '', active: false, autoSend: false, resourceId: '', postUrls: [] }
+  }
+  async create(ctx: WriteContext, input: Partial<KeywordRule>) {
+    if (input.autoSend) throw new BadRequestException('Save the campaign before enabling it.')
+    return super.create(ctx, input)
+  }
+  async update(ctx: WriteContext, id: string, changes: Partial<KeywordRule>) {
+    this.own(ctx)
+    if (changes.autoSend === undefined && Object.keys(changes).length) changes = { ...changes, autoSend: false }
+    const rule = { ...await this.get(id), ...changes }
+    if (rule.autoSend && !validPolicy(rule, await this.store.collection<Resource>('resources').get(rule.resourceId)))
+      throw new BadRequestException('Use an active DM campaign, exact post links and only the selected resource URL in the template.')
+    return super.update(ctx, id, changes)
   }
 }
 

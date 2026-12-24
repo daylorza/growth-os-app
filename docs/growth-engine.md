@@ -1,0 +1,31 @@
+# Growth engine: ownership audit
+
+| Overlap | Decision | Reason |
+| --- | --- | --- |
+| Composer | Keep the brief, script, selected hook and exact platform review; retire the second generic publishing caption editor | One reviewed payload goes to Buffer, not a second copy to reconcile. |
+| Scheduling | Delegate execution to Buffer; remove manual "mark scheduled" | A calendar entry is a plan, not evidence that Buffer accepted a job. |
+| Inbox | Delegate connected comment collection to Buffer Community; keep one engagement record | Read comments, not suggestions; use native reads or the existing read-only sweep for gaps and DMs. |
+| Reply drafts | Keep contextual drafts; skip Buffer suggestions | The workspace knows the offer, source post, prior contacts and approved resource. |
+| Analytics | Delegate collection to Buffer and native snapshots; keep attribution and decisions | Only the workspace can join each observation to a brief, selected hook and next experiment. |
+| Cross-post status | Delegate to Buffer; remove the separate queue mirror from Studio | Display the accepted job, errors and live link on the actual version. Manual evidence remains for older, non-Buffer posts. |
+
+No data migration deletes old captions, manual evidence or history. The [Community API](https://developers.buffer.com/types/EngagementType.html) is experimental; its direct-message type is not supported. No engagement mutation is allowed. Auto-send is a scoped permission for recording externally verified deliveries, not a sender.
+
+## Implementation and acceptance
+
+1. Extend contracts and existing services, not a second queue. Test creator-only opt-in, mismatched post/text/channel, repeat recipients, immutable receipts and locked publish payloads against the in-memory API.
+2. Preserve Buffer observations at 24, 72 and 168 hours per target. Test stale or missing measurements, retry, partial publication and duplicate checkout evidence.
+3. Reuse the Studio drawer from a weekly calendar and a per-platform learning panel. Test the draft-to-review path, missing denominators and platform isolation.
+4. Use a warm rose ground, glass edges, dark ink and a light waveform driven by observed data. Check keyboard access, 390px and 1440px sample renders, workspace tests, lint and production build.
+
+## Client boundary
+
+One deployment per client: separate Mongo database and DB credentials, API and dashboard origin, session key, creator and agent keys, webhook recipients, worker timers, OAuth token files, Buffer organization/channel allowlist and checkout credentials. Provision a blank profile and their own resources and campaigns. Never select a tenant from a browser-supplied field. Use distinct hostnames (cookies are not port-scoped) and tailnet ACLs. A second deployment must not reuse the first client's cache, private files or default credentials.
+
+## Host setup and limits
+
+- Run the existing Buffer sync and measurement dispatch jobs. Add comma-separated Buffer channel IDs to `BUFFER_COMMUNITY_CHANNELS` in the host's Buffer environment to opt in to experimental Community comment reads (up to five pages per sync). Unsupported channels still need the read-only sweep. No reply mutation, AI suggestion import or DM API.
+- Enable `THREADS_DISCOVERY=1` for **both** the OAuth service and pull job. Reauthorize with `threads_keyword_search` once the app has permission. Set `THREADS_HANDLE`, pipe-delimited `THREADS_SEARCH_TERMS` and optionally a creator-written `THREADS_REPLY_TEMPLATE` using `{name}`, `{question}` and `{resource}`. Search runs once per UTC day on pull. The first page per term feeds up to 12 fresh, previously unseen handles; pairs become reviewable 30 minutes apart. These are editable templates, not model inference or delivery.
+- Campaign opt-in requires a saved active rule, exact HTTPS post URLs, delivery method `DM` and exactly the selected resource URL in the template. Only creator-authenticated intake (including connectors) can qualify a comment. The server checks the rule again at receipt time. An external ID is an attestation by the authenticated agent, not independently verified by the platform. No permission here can cause a message to be sent.
+- In Brand & Revenue, assign an existing Stripe promotion code to one video. The creator configures the 50% offer in Stripe; this reader does not create or validate discount percentages. Run `node dist/worker/stripe-reader.js` from the built server on a host timer with `STRIPE_READ_KEY` (restricted checkout and promotion reads), `GROWTH_OS_CREATOR_KEY` and `GROWTH_OS_API`. No webhook or public port. The rolling 30-day pull accepts only paid, completed live sessions, imports no customer details or revenue, and deduplicates by checkout ID. Use the stored session ID to follow up in Stripe. Manual entries are creator attestations.
+- Hook scores are engagement percentage times ten, not a forecast. Rankings use the selected hook, not an inferred caption. The first Buffer read within 12 hours of each milestone is retained by target, relative to the scheduled time; vendor measurement time can differ. Missing reads remain unknown. Weekly comparisons use 24-hour observations only. No heartbeat is assumed from handoffs.

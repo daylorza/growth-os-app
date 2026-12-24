@@ -27,7 +27,8 @@ describe('platform versions published through Buffer', () => {
   it('agents draft captions but never approve, schedule or touch the publishing state', async () => {
     const id = await contentItem(app)
     const creative = as(app, bearer('creative'))
-    const r = await setTargets(creative, id, [target('threads')])
+    expect((await setTargets(creative, id, [target('threads')])).status).toBe(403)
+    const r = await setTargets(creative, id, [target('threads', { scheduledAt: '' })])
     expect(r.status).toBe(200)
     expect(r.body.targets[0]).toMatchObject({ platform: 'threads', status: 'draft', bufferPostId: '', liveUrl: '', error: '' })
     await day().patch(`/api/content/${id}`, { approval: 'approved', status: 'approved' })
@@ -151,5 +152,20 @@ describe('platform versions published through Buffer', () => {
     expect((await setTargets(day(), id, [target('x', { status: 'approved' })])).body.message).toMatch(/starts as a draft/)
     expect((await setTargets(day(), id, [target('x'), target('x')])).body.message).toMatch(/One version per platform/)
     expect((await day().patch(`/api/content/${id}`, { mediaUrl: 'http://insecure.example.com/a.mp4' })).status).toBe(400)
+  })
+
+  it('preserves each first checkpoint independently, even with another version still in draft', async () => {
+    const id = await approvedItem('threads', 'x')
+    await approve(id, 'threads')
+    const [t, x] = await targets(id)
+    const job = { ...t, bufferPostId: 'job', status: 'scheduled' }
+    await setTargets(day(), id, [job, x])
+    for (const hours of [24, 30, 72, 168]) {
+      const readAt = new Date(Date.parse(t.scheduledAt) + hours * 3600000).toISOString()
+      const metrics = { source: 'buffer', measuredAt: readAt, readAt, values: [{ type: 'views', name: 'Views', unit: 'count', value: hours }] }
+      expect((await setTargets(day(), id, [{ ...job, status: 'sent', metrics }, x])).status).toBe(200)
+    }
+    const [live] = await targets(id)
+    expect(Object.values(live.checkpoints ?? {}).map(m => m.values[0].value)).toEqual([24, 72, 168])
   })
 })

@@ -12,7 +12,7 @@ const CHANNELS: Channel[] = [
 ]
 const NOW = Date.parse('2026-11-10T12:00:00Z')
 const t = (platform: PublishTarget['platform'], over: Partial<PublishTarget> = {}): PublishTarget => ({ platform, caption: `${platform} text`, scheduledAt: '2026-11-10T15:00:00.000Z', status: 'approved', bufferPostId: '', liveUrl: '', error: '', ...over })
-const item = (id: string, targets: PublishTarget[], mediaUrl = 'https://media.example.com/clip.mp4') => ({ id, mediaUrl, targets }) as unknown as ContentItem
+const item = (id: string, targets: PublishTarget[], mediaUrl = 'https://media.example.com/clip.mp4') => ({ id, mediaUrl, targets, approval: 'approved' }) as unknown as ContentItem
 
 /** A fake Buffer plus a fake Growth OS endpoint that keeps the items it is sent. */
 function fake(items: ContentItem[], buffer: (op: string, variables: Record<string, unknown>) => unknown = () => ({})) {
@@ -195,10 +195,22 @@ describe('Buffer connector', () => {
     expect(store.get('C-1')!.targets![1]).toMatchObject({ status: 'failed', error: 'Buffer did not schedule it: Text is too long for X' })
   })
 
-  it('sync: a version the creator changed meanwhile is left alone, and the orphan Buffer post is reported', async () => {
+  it('never schedules samples, revoked approvals or a changed payload from a stale queue read', async () => {
+    const { f, store, bufferCalls } = fake([
+      { ...item('C-1', [t('threads')]), demo: true },
+      { ...item('C-2', [t('threads')]), approval: 'pending' },
+      item('C-3', [t('threads')]),
+    ], op => {
+      if (op === 'Channels') store.get('C-3')!.targets![0].caption = 'Replacement'
+    })
+    await sync(f, NOW)
+    expect(bufferCalls().some(call => call.query.startsWith('mutation'))).toBe(false)
+  })
+
+  it('sync: a version the creator changed during submission is left alone, and the orphan Buffer post is reported', async () => {
     const { f, store } = fake([item('C-1', [t('threads')])])
     const raced = async (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => {
-      if (url.endsWith('/api/content/C-1') && (init?.method ?? 'GET') === 'GET') store.get('C-1')!.targets![0].status = 'draft'
+      if (url === 'https://api.buffer.com' && init?.body?.includes('mutation CreatePost')) store.get('C-1')!.targets![0].status = 'draft'
       return f(url, init)
     }
     const r = await sync(raced, NOW)

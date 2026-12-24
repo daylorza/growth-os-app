@@ -7,12 +7,14 @@ import { cx } from '../lib/cx'
 import { addDays, parseDate, shortDate, today, weekRange } from '../lib/dates'
 import { CONTENT_STATUS, MODES, PILLARS, PLATFORM } from '../lib/labels'
 import { useProfile } from '../lib/profile'
-import { nextId, publishLogError, scheduleError } from '../lib/rules'
+import { nextId, publishLogError } from '../lib/rules'
+import { HOOKS, workingDraft } from '../lib/engine'
 import { blankContent } from '../lib/seed'
 import { patch, remove, upsert, useAppState, useToday } from '../lib/store'
 import type { ContentItem, ContentStatus, PostMetrics, Profile } from '../lib/types'
 import { ownerName } from '../lib/profile'
-import { BufferQueue, CrossPost } from './CrossPost'
+import { CrossPost } from './CrossPost'
+import { AgentDrafts } from './AgentDrafts'
 
 const statusTone: Record<ContentStatus, 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'> = {
   idea: 'neutral',
@@ -37,10 +39,10 @@ function briefMarkdown(c: ContentItem, p: Profile) {
     `**Hooks**\n- Curiosity: ${c.hookCuriosity}\n- Opinion: ${c.hookOpinion}\n- Outcome/demo: ${c.hookOutcome}`,
     `**Talking points / script**\n${c.talkingPoints}`,
     `**Visuals:** ${c.visuals}`,
-    `**Caption:** ${c.caption}`,
+    ...(c.targets?.length ? c.targets.map(t => `**${PLATFORM[t.platform]} caption:** ${t.caption}`) : [`**Caption:** ${c.caption}`]),
     `**Hashtags:** ${c.hashtags}`,
     `**CTA:** ${c.cta}`,
-    `**X adaptation:** ${c.xAdaptation}`,
+    !c.targets?.some(t => t.platform === 'x') && `**X adaptation:** ${c.xAdaptation}`,
     `**Claims / sources:** ${c.claimSource}`,
     c.experimentId && `**Experiment:** ${c.experimentId}`,
   ]
@@ -71,7 +73,7 @@ export default function ContentStudio() {
   return (
     <>
       <PageHeader
-        eyebrow="Content Studio"
+        eyebrow="Content Engine"
         title="30-day calendar and scripts"
         right={
           <>
@@ -88,7 +90,7 @@ export default function ContentStudio() {
           </>
         }
       >
-        {p.agents.creative.name} drafts, {p.creatorName} approves. Approve a platform version and Buffer publishes it at your time, or publish it yourself and log the live link.
+        {p.agents.creative.name} drafts, {p.creatorName} approves. Buffer schedules each version at its approved time.
       </PageHeader>
 
       {view === 'calendar' ? (
@@ -186,23 +188,21 @@ export default function ContentStudio() {
         )}
       </Card>
 
-      <BufferQueue onOpen={setOpenId} />
-
-      {open && <Editor item={open} onClose={() => setOpenId(null)} />}
+      {open && <Editor key={open.id} item={open} onClose={() => setOpenId(null)} />}
     </>
   )
 }
 
 const BRIEF_KEYS: (keyof ContentItem)[] = [
   'title', 'platform', 'pillar', 'format', 'mode', 'objective', 'audience', 'hookCuriosity', 'hookOpinion', 'hookOutcome',
-  'talkingPoints', 'visuals', 'caption', 'hashtags', 'cta', 'xAdaptation', 'claimSource',
+  'talkingPoints', 'visuals', 'caption', 'hashtags', 'cta', 'xAdaptation', 'claimSource', 'hookKind',
 ]
 
-function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }) {
+export function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }) {
   const s = useAppState()
   const p = useProfile()
   const who = p.creatorName
-  const [error, setError] = useState<string | null>(null)
+  const locked = c.targets?.some(t => ['approved', 'scheduled', 'sent'].includes(t.status))
   const [publishDate, setPublishDate] = useState(c.publishedAt || today())
   // The live URL stays a local draft until a log succeeds, so a blocked attempt saves nothing.
   const [urlDraft, setUrlDraft] = useState(c.url)
@@ -223,12 +223,10 @@ function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }
     const touchesBrief = Object.keys(changes).some((k) => BRIEF_KEYS.includes(k as keyof ContentItem))
     const reopen = touchesBrief && c.approval === 'approved' && c.status !== 'published'
     patch('content', c.id, reopen ? { ...changes, approval: 'pending', status: 'needs_review' } : changes)
-    setError(null)
   }
   const setMetric = (k: keyof PostMetrics, v: string | boolean) =>
     set({ metrics: { ...c.metrics, [k]: typeof v === 'boolean' ? v : v === '' ? undefined : k === 'source' || k === 'measuredAt' ? v : Number(v) } })
 
-  const guarded = (err: string | null, changes: Partial<ContentItem>) => (err ? setError(err) : set(changes))
   const projectPattern = p.projectName.trim() ? new RegExp(p.projectName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*'), 'i') : null
   const mentionsProject = !!projectPattern?.test(BRIEF_KEYS.map((k) => String(c[k])).join(' '))
   const text = (k: keyof ContentItem, label: string, rows = 2, hint?: string) => (
@@ -259,9 +257,6 @@ function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }
               <Button variant="ghost" onClick={() => set({ approval: 'changes_requested', status: 'draft' })}>Request changes</Button>
             </>
           )}
-          {c.approval === 'approved' && c.status !== 'published' && (
-            <Button onClick={() => guarded(scheduleError(c, who), { status: 'scheduled' })}>Mark scheduled by {who}</Button>
-          )}
           <CopyButton text={briefMarkdown(c, s.profile)} label="Copy brief" size="md" />
           <ConfirmButton
             variant="danger"
@@ -275,11 +270,17 @@ function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }
       }
     >
       <div className="flex flex-col gap-4">
-        {error && <Notice tone="danger">{error}</Notice>}
-        {c.approval === 'approved' && c.status !== 'published' && (
+        <div className="flow-label">01 / Idea &amp; brief</div>
+        {locked && <Notice>Version locked. Cancel or unapprove before revising. Live hooks stay on record.</Notice>}
+        {!locked && c.approval === 'approved' && c.status !== 'published' && (
           <Notice tone="accent">Approved. Editing the brief sends it back to {who} for review.</Notice>
         )}
+        <fieldset disabled={locked} className="grid min-w-0 gap-4">
         <Field label="Working title">{(id) => <Input id={id} value={c.title} onChange={(e) => set({ title: e.target.value })} />}</Field>
+        {c.status !== 'published' && c.approval !== 'approved' && <>
+          <Button disabled={!c.title.trim()} onClick={() => set(workingDraft(c, s.brief.idealAudience?.value || 'UNKNOWN'))}>Build working draft</Button>
+          <AgentDrafts item={c} apply={set} />
+        </>}
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Platform">{(id) => <Select id={id} options={PLATFORM} value={c.platform} onChange={(platform) => set({ platform })} />}</Field>
           <Field label="Planned date">{(id) => <Input id={id} type="date" value={c.plannedDate} onChange={(e) => set({ plannedDate: e.target.value })} />}</Field>
@@ -296,20 +297,20 @@ function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }
 
         {text('objective', 'Objective')}
         {text('audience', 'Intended audience', 1)}
+        <div className="flow-label">02 / Hook &amp; script</div>
         <fieldset className="grid gap-3 rounded-xl border border-ink-600 p-4">
           <legend className="px-1 text-xs text-muted">Three truthful hooks</legend>
           {text('hookCuriosity', 'Curiosity', 1)}
           {text('hookOpinion', 'Considered opinion', 1)}
           {text('hookOutcome', 'Outcome / demo', 1)}
+          <Field label="Hook used in this video">{id => <Select id={id} options={{ '': 'Not selected', ...HOOKS }} value={c.hookKind ?? ''} onChange={kind => set({ hookKind: kind || undefined })} />}</Field>
         </fieldset>
         {text('talkingPoints', c.mode === 'spontaneous' ? 'Talking points (leave room to improvise)' : 'Script', 5)}
         {text('visuals', 'Visual and shot suggestions')}
-        {text('caption', 'Caption')}
         <div className="grid gap-3 sm:grid-cols-2">
           {text('hashtags', 'Hashtags (a few, relevant)', 1)}
           {text('cta', 'One CTA', 1)}
         </div>
-        {text('xAdaptation', 'Native X adaptation (not a copied caption)', 3)}
         {text('claimSource', 'Claims and sources', 2, 'List every factual claim and where it was verified.')}
         {mentionsProject && !c.claimSource.trim() && (
           <Notice>Mentions {p.projectName}. Verify the event name, capabilities and dates. Do not imply a prize was won.</Notice>
@@ -325,10 +326,12 @@ function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }
           )}
         </Field>
 
+        </fieldset>
+        <div className="flow-label">03 / Captions &amp; approval</div>
         <CrossPost key={c.id} item={c} />
 
-        <fieldset className="grid gap-3 rounded-xl border border-ink-600 p-4">
-          <legend className="px-1 text-xs text-muted">Log as published (after you post it yourself)</legend>
+        {!c.targets?.length && <fieldset className="grid gap-3 rounded-xl border border-ink-600 p-4">
+          <legend className="px-1 text-xs text-muted">Historical post outside Buffer</legend>
           <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
             <Field label="Live post URL">{(id) => <Input id={id} type="url" placeholder="https://" value={urlDraft} readOnly={c.status === 'published'} onChange={(e) => setUrlDraft(e.target.value)} />}</Field>
             <Field label="Published on">{(id) => <Input id={id} type="date" value={publishDate} onChange={(e) => setPublishDate(e.target.value)} />}</Field>
@@ -348,9 +351,9 @@ function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }
               {publishBlock}
             </p>
           )}
-        </fieldset>
+        </fieldset>}
 
-        {c.status === 'published' && (
+        {c.status === 'published' && !c.targets?.length && (
           <fieldset className="grid gap-3 rounded-xl border border-ink-600 p-4">
             <legend className="px-1 text-xs text-muted">Metrics (only what the platform shows you)</legend>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

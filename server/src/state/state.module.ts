@@ -126,7 +126,7 @@ export class StateService {
     const lists: [keyof ImportDto, CollectionService<never>, new () => object, (raw: Record<string, unknown>) => object][] = [
       ['content', this.content as never, CreateContentDto, (r) => r],
       ['engagements', this.engagement as never, CreateEngagementDto, (r) => r],
-      ['keywords', this.keywords as never, CreateKeywordDto, (r) => r],
+      ['keywords', this.keywords as never, CreateKeywordDto, (r) => ({ ...r, autoSend: false })],
       ['resources', this.resources as never, CreateResourceDto, (r) => r],
       ['snapshots', this.audience as never, CreateSnapshotDto, toSnapshot],
       ['experiments', this.experiments as never, CreateExperimentDto, (r) => r],

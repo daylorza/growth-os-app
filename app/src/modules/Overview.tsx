@@ -1,185 +1,145 @@
 'use client'
 
+import { Activity, ArrowUpRight, Bell, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, FileText, LayoutGrid, List, MessageCircle, Plus, Search, Ticket } from 'lucide-react'
 import Link from 'next/link'
-import { CalendarDays, ChartNoAxesColumnIncreasing, ListChecks, Sparkles, SquareCheck, Target, Users, Video } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import { Badge, Button, Card, CardTitle, Checkbox, Empty, Input, ProgressBar, Stat } from '../components/ui'
-import { campaignPosition, parseDate, weekRange } from '../lib/dates'
-import { BRIEF_FIELDS, UNKNOWN, withProject } from '../lib/labels'
-import type { Profile } from '../lib/types'
-import { latestSnapshot, milestoneProgress } from '../lib/metrics'
+import { useState, useSyncExternalStore } from 'react'
+import { Checkbox, Drawer, Input } from '../components/ui'
+import { addDays, parseDate, shortDate, toLocalInput, weekRange } from '../lib/dates'
+import { BRIEF_FIELDS, CONTENT_STATUS, NEEDS_ACTION, PLATFORM, PLATFORMS, UNKNOWN } from '../lib/labels'
 import { nextId } from '../lib/rules'
+import { blankContent } from '../lib/seed'
 import { patch, upsert, useAppState, useToday } from '../lib/store'
-import { useFollowerSnapshots } from '../lib/tiktokData'
+import type { ContentItem, Platform } from '../lib/types'
+import { Editor } from './ContentStudio'
+import { AudienceVelocity, HookPanel } from './Performance'
 
-function weeklyLoopFocus(on: string, p: Profile) {
-  const dow = parseDate(on).getDay()
-  if (dow === 1) return `Monday review: ${p.agents.analyst.name} reviews results and questions, ${p.agents.creative.name} proposes three priorities and one experiment, you pick the work.`
-  if (dow === 0 || dow === 6) return 'Weekend: write the weekly report, review open leads and plan next week.'
-  return 'Create, record, approve and engage. Log real links and results as you go.'
+type Filter = Platform | 'all'
+const platforms = ['all', ...PLATFORMS] as const
+const subscribe = () => () => {}
+
+function Week({ filter, open, create }: { filter: Filter; open: (id: string) => void; create: () => void }) {
+  const s = useAppState()
+  const today = useToday()
+  const [offset, shift] = useState(0)
+  const [list, toggle] = useState(false)
+  const local = useSyncExternalStore(subscribe, () => true, () => false)
+  const { start, end } = weekRange(addDays(today, offset))
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i))
+  const rows = s.content.filter(c => c.status !== 'killed').flatMap(c => {
+    const versions = c.targets?.length ? c.targets.filter(t => t.status !== 'cancelled') : [undefined]
+    return versions.map(t => {
+      const time = local ? toLocalInput(t?.scheduledAt ?? '') : t?.scheduledAt.slice(0, 16) ?? ''
+      const status = t?.status === 'scheduled' ? 'Buffer queued' : t?.status === 'sent' ? 'Live'
+        : t?.status === 'approved' ? 'Approved' : t?.status === 'failed' ? 'Failed'
+        : c.status === 'needs_review' || t ? `Ready for ${s.profile.creatorName}` : c.status === 'draft' && c.owner === 'creative' ? `Drafted by ${s.profile.agents.creative.name}` : CONTENT_STATUS[c.status]
+      return { c, date: time.slice(0, 10) || c.plannedDate, time: time.slice(11), platform: t?.platform ?? c.platform, status }
+    })
+  }).filter(r => days.includes(r.date) && (filter === 'all' || r.platform === filter)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+  const entry = (r: typeof rows[number]) => <button className="post" key={`${r.c.id}-${r.platform}`} title={`${r.c.title} / ${r.status}`} onClick={() => open(r.c.id)}>
+    <strong>{PLATFORM[r.platform]} {r.time}</strong><span>{r.c.title || 'Untitled'}</span><small>{r.status}</small>
+  </button>
+  return <section className="glass weekly">
+    <header><h2>Content Engine</h2><span>Weekly queue</span><button className="new" onClick={create}><Plus size={16}/>New brief</button></header>
+    <div className="week-tools">
+      <button aria-label="Previous week" onClick={() => shift(offset - 7)}><ChevronLeft size={16}/></button>
+      <button onClick={() => shift(0)} title="This week">{shortDate(start)} &ndash; {shortDate(end)}</button>
+      <button aria-label="Next week" onClick={() => shift(offset + 7)}><ChevronRight size={16}/></button>
+      <div className="switch"><button aria-pressed={!list} onClick={() => toggle(false)}><CalendarDays size={15}/> Calendar</button><button aria-pressed={list} onClick={() => toggle(true)}><List size={15}/> List</button></div>
+    </div>
+    {list ? <div className="week-list">{rows.map(r => <div key={`${r.c.id}-${r.platform}`}><time>{shortDate(r.date)}</time>{entry(r)}</div>)}{!rows.length && <p>No posts planned for this week.</p>}</div>
+      : <div className="calendar" tabIndex={0} role="region" aria-label="Weekly calendar, scroll to see all days">
+        {days.map((d, i) => <div className="day" key={d} aria-current={d === today ? 'date' : undefined}>
+          <time dateTime={d}>{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i]} <b>{parseDate(d).getDate()}</b></time>
+          {rows.filter(r => r.date === d).map(entry)}
+        </div>)}
+      </div>}
+  </section>
+}
+
+function Waiting({ open, filter }: { open: (id: string) => void; filter: Filter }) {
+  const s = useAppState()
+  const today = useToday()
+  const [task, setTask] = useState('')
+  const tasks = s.tasks.filter(t => t.date === today)
+  const earlier = s.tasks.filter(t => t.date < today && !t.done)
+  const includes = (platform: string) => filter === 'all' || filter === platform
+  const review = s.content.filter(c => c.status !== 'killed' && (
+    (includes(c.platform) && ['draft','needs_review','failed'].includes(c.status)) ||
+    c.targets?.some(t => includes(t.platform) && ['draft','failed'].includes(t.status)) ||
+    (includes(c.platform) && c.status === 'approved' && !c.targets?.length)))
+    .sort((a, b) => Number(b.plannedDate === today) - Number(a.plannedDate === today))
+  const unknown = BRIEF_FIELDS.filter(f => !s.brief[f.key]?.value?.trim() || s.brief[f.key].value.trim() === UNKNOWN)
+  const replies = s.engagements.filter(e => includes(e.platform) && NEEDS_ACTION.includes(e.status))
+  const redemptions = s.leads.filter(l => l.checkoutId && includes(l.platform))
+  const leads = redemptions.filter(l => l.status === 'new')
+  const asks = s.handoffs.filter(h => h.to === 'creator' && !h.acknowledged)
+  return <section className="glass waiting" id="waiting">
+    <header><h2>Waiting on {s.profile.creatorName}</h2><span>Today&rsquo;s priorities</span><Bell size={17}/></header>
+    <div className="waiting-grid">
+      <div className="decisions">
+        <h3>Waiting on you</h3>
+        <details><summary><FileText size={16}/>{review.length} to review<ChevronRight size={14}/></summary>
+          {review.map(c => <button key={c.id} onClick={() => open(c.id)}>{c.title || c.id}</button>)}
+          {!review.length && <p>Nothing pending.</p>}
+        </details>
+        <Link href="/engagement"><MessageCircle size={16}/>Inbox / {replies.length} pending<ChevronRight size={14}/></Link>
+        <Link href="/settings"><CircleCheck size={16}/>Brief: {unknown.length} unknown<ChevronRight size={14}/></Link>
+        {!!asks.length && <Link href="/agents"><Activity size={16}/>{asks.length} agent requests<ChevronRight size={14}/></Link>}
+        {!!leads.length && <Link href="/revenue"><Ticket size={16}/>{leads.length} new redemptions<ChevronRight size={14}/></Link>}
+      </div>
+      <div className="priorities"><h3>Today&rsquo;s priorities</h3>
+        {tasks.map(t => <Checkbox key={t.id} label={t.title} checked={t.done} onChange={done => patch('tasks', t.id, { done })}/>)}
+        {!tasks.length && <p>Nothing planned today.</p>}
+        <form onSubmit={e => {
+          e.preventDefault()
+          if (!task.trim()) return
+          upsert('tasks', { id: nextId('T', s.tasks), title: task.trim(), owner: 'creator', date: today, done: false, nextSmallestAction: '' })
+          setTask('')
+        }}><input aria-label="New priority" value={task} onChange={e => setTask(e.target.value)} placeholder="Add a priority"/><button aria-label="Add priority"><Plus size={16}/></button></form>
+        {!!earlier.length && <Link href="/goals">{earlier.length} earlier tasks still open <ArrowUpRight size={14}/></Link>}
+      </div>
+    </div>
+    <div className="pulse"><Activity size={18}/><Link href="/engagement">{replies.filter(e => e.channel === 'dm').length} DM drafts</Link><Link href="/revenue">{redemptions.length} redemptions</Link><ArrowUpRight size={15}/></div>
+  </section>
 }
 
 export default function Overview() {
   const s = useAppState()
-  const [newTask, setNewTask] = useState('')
-  const t = useToday()
-  const snaps = useFollowerSnapshots()
-  const tiktok = latestSnapshot(snaps, 'tiktok')
-  const progress = milestoneProgress(tiktok?.count, s.settings.tiktokGoal)
-  const { start, end } = weekRange(t)
-  const publishedThisWeek = s.content.filter(
-    (c) => c.platform === 'tiktok' && c.status === 'published' && c.publishedAt >= start && c.publishedAt <= end,
-  ).length
-  const pos = campaignPosition(s.settings.campaignStart, t)
-  const todays = s.tasks.filter((x) => x.date === t)
-  const overdue = s.tasks.filter((x) => x.date < t && !x.done)
-  const toReview = s.content.filter((c) => c.status === 'needs_review' || (c.status === 'draft' && c.approval === 'pending'))
-  const repliesToReview = s.engagements.filter((e) => e.status === 'drafted' || e.status === 'escalated')
-  const unknowns = BRIEF_FIELDS.filter((f) => s.brief[f.key].value.trim() === UNKNOWN || !s.brief[f.key].value.trim())
-
-  const addTask = () => {
-    if (!newTask.trim()) return
-    upsert('tasks', { id: nextId('T', s.tasks), title: newTask.trim(), owner: 'creator', date: t, done: false, nextSmallestAction: '' })
-    setNewTask('')
-  }
-
-  return (
-    <>
-      <header className="overview-stage mb-6 rounded-2xl border border-ink-600 px-6 py-7 shadow-[0_18px_55px_rgb(0_0_0/0.2)] sm:px-8 sm:py-8">
-        <div className="max-w-xl">
-          <p className="text-xs font-medium tracking-[0.18em] text-accent uppercase">Overview / Your workspace</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Mission Control</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted sm:text-base">Your performance, priorities and reviews in one place.</p>
-          <div className="mt-5 flex flex-wrap gap-2">
-            <Link href="/studio" className="rounded-lg bg-fg px-4 py-2 text-sm font-medium text-ink-950 transition-colors hover:bg-white">Open Content Studio</Link>
-            <Link href="/audience" className="rounded-lg border border-ink-600 bg-ink-700/80 px-4 py-2 text-sm font-medium text-fg transition-colors hover:bg-ink-700">View performance</Link>
-          </div>
-        </div>
-      </header>
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat
-          label="TikTok Followers"
-          icon={<Users size={20} />}
-          value={tiktok ? tiktok.count.toLocaleString('en-US') : UNKNOWN}
-          note={tiktok ? (tiktok.verified ? `Verified · ${tiktok.date} · ${tiktok.id.startsWith('TT-') ? 'TikTok export' : 'manual'}` : `Unverified · ${tiktok.source}`) : 'Add a snapshot in Audience Growth'}
-        />
-        <Stat label="Growth Target" icon={<Target size={20} />} value={s.settings.tiktokGoal.toLocaleString('en-US')} note="Milestone, not a guarantee" />
-        <Stat
-          label="Weekly Videos"
-          icon={<Video size={20} />}
-          value={`${publishedThisWeek} / ${s.settings.weeklyTikTokTarget}`}
-          note="TikToks logged as published this week"
-        />
-        <Stat
-          label="30-Day Campaign"
-          icon={<CalendarDays size={20} />}
-          value={pos.status === 'not_started' ? 'Not started' : pos.status === 'complete' ? 'Complete' : `Week ${pos.week}`}
-          note={pos.status === 'active' ? `Day ${pos.day} of 30` : `Starts ${s.settings.campaignStart}`}
-        />
+  const p = s.profile
+  const today = useToday()
+  const [filter, setFilter] = useState<Filter>('all')
+  const [openId, setOpen] = useState('')
+  const [search, setSearch] = useState(false)
+  const [query, setQuery] = useState('')
+  const current = s.content.find(c => c.id === openId)
+  const save = (c: ContentItem) => { upsert('content', c); setOpen(c.id) }
+  const focus = filter === 'all' ? 'tiktok' : filter
+  const match = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase())
+  return <>
+    <header className="mission">
+      <div><h1>Mission Control <span>/ Overview</span></h1><p>{p.sample ? 'Fictional sample' : 'Your workspace'} &nbsp; / &nbsp; {shortDate(today)}</p></div>
+      <div className="switch" role="group" aria-label="Platform">{platforms.map(name =>
+        <button key={name} aria-pressed={name === filter} onClick={() => setFilter(name)}>{name === 'all' ? <><LayoutGrid size={14}/>All</> : PLATFORM[name]}</button>)}</div>
+      <div className="tools">
+        <Link className="agent-state" href="/agents">{p.agents.analyst.name} &amp; {p.agents.creative.name}<small>Presence: UNKNOWN</small></Link>
+        <button className="orb" aria-label="Search" onClick={() => setSearch(true)}><Search size={18}/></button>
+        <a className="orb" aria-label="Notifications" href="#waiting"><Bell size={18}/></a>
+        <Link className="orb" href="/settings" aria-label="Profile">{p.creatorName.slice(0, 1)}</Link>
       </div>
-
-      <Card className="mt-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-base font-medium">First {s.settings.tiktokGoal.toLocaleString('en-US')} Followers</h2>
-          <span className="text-accent tabular-nums">{progress ? `${Math.round(progress.pct)}%` : '—'}</span>
-        </div>
-        <div className="mt-4">
-          <ProgressBar pct={progress?.pct ?? null} label="Progress to the follower goal" />
-        </div>
-        <p className="mt-3 text-sm text-muted">
-          {progress
-            ? `${progress.remaining.toLocaleString('en-US')} followers remaining · ${tiktok?.verified ? 'Verified baseline' : 'Illustrative baseline'}`
-            : 'No baseline yet. Record your current TikTok follower count to start tracking.'}
-        </p>
-      </Card>
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-        <Card>
-          <CardTitle icon={<SquareCheck size={20} />}>Today's priorities</CardTitle>
-          {todays.length === 0 && <p className="mb-3 text-sm text-muted">Nothing planned for today. Add one small thing.</p>}
-          <ul className="flex flex-col gap-3">
-            {todays.map((x) => (
-              <li key={x.id}>
-                <Checkbox checked={x.done} onChange={(done) => patch('tasks', x.id, { done })} label={x.title} />
-              </li>
-            ))}
-          </ul>
-          <form
-            className="mt-4 flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              addTask()
-            }}
-          >
-            <Input value={newTask} onChange={(e) => setNewTask(e.target.value)} placeholder="Add a priority for today" aria-label="New priority" />
-            <Button type="submit" disabled={!newTask.trim()}>
-              Add
-            </Button>
-          </form>
-          {overdue.length > 0 && (
-            <p className="mt-3 text-xs text-warn">
-              {overdue.length} earlier task{overdue.length > 1 ? 's' : ''} still open. <Link className="underline" href="/goals">Pick the smallest next step</Link>
-            </p>
-          )}
-        </Card>
-
-        <Card>
-          <CardTitle icon={<ListChecks size={20} />}>Waiting on you</CardTitle>
-          <ul className="flex flex-col gap-3 text-sm">
-            <li className="flex items-center justify-between gap-3">
-              <Link href="/studio" className="hover:text-accent">Content to review</Link>
-              <Badge tone={toReview.length ? 'accent' : 'neutral'}>{toReview.length}</Badge>
-            </li>
-            <li className="flex items-center justify-between gap-3">
-              <Link href="/engagement" className="hover:text-accent">Replies and escalations</Link>
-              <Badge tone={repliesToReview.length ? 'accent' : 'neutral'}>{repliesToReview.length}</Badge>
-            </li>
-            <li className="flex items-center justify-between gap-3">
-              <Link href="/settings" className="hover:text-accent">Brief fields still UNKNOWN</Link>
-              <Badge tone={unknowns.length ? 'warn' : 'ok'}>{unknowns.length}</Badge>
-            </li>
-          </ul>
-          <p className="mt-4 border-t border-ink-600 pt-4 text-xs leading-relaxed text-muted">{weeklyLoopFocus(t, s.profile)}</p>
-        </Card>
+    </header>
+    <div className="deck">
+      <AudienceVelocity platform={focus}/>
+      <Week filter={filter} open={setOpen} create={() => save({ ...blankContent(nextId('C', s.content), today), platform: focus, owner: 'creator' })}/>
+      <HookPanel platform={focus} open={setOpen} save={save}/>
+      <Waiting open={setOpen} filter={filter}/>
+    </div>
+    {current && <Editor key={current.id} item={current} onClose={() => setOpen('')}/>}
+    {search && <Drawer open title="Search workspace" onClose={() => setSearch(false)}>
+      <Input aria-label="Search workspace" placeholder="Title, hook, author or code" value={query} onChange={event => setQuery(event.target.value)}/>
+      <div className="mt-4 grid gap-3 text-sm">
+        {s.content.filter(c => match([c.id, c.title, c.hookOpinion, c.hookOutcome, c.hookCuriosity, c.couponCode].join(' '))).map(c => <button className="text-left" key={c.id} onClick={() => { setSearch(false); setOpen(c.id) }}>{c.id} / {c.title}</button>)}
+        {s.engagements.filter(e => match(`${e.author} ${e.comment}`)).map(e => <Link href="/engagement" key={e.id}>{e.author} / {e.comment}</Link>)}
       </div>
-
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <AgentCard icon={<ChartNoAxesColumnIncreasing size={20} />} name={s.profile.agents.analyst.name} role="Analytics & engagement" />
-        <AgentCard icon={<Sparkles size={20} />} name={s.profile.agents.creative.name} role="Creative & scripts" />
-      </div>
-
-      {unknowns.length > 0 && (
-        <Card className="mt-4">
-          <CardTitle right={<Link href="/settings" className="text-xs text-accent">Fill in the brief</Link>}>Missing inputs</CardTitle>
-          {unknowns.length === 0 ? (
-            <Empty title="Brief complete" />
-          ) : (
-            <ul className="grid gap-x-6 gap-y-2 text-sm text-muted sm:grid-cols-2">
-              {unknowns.slice(0, 6).map((f) => (
-                <li key={f.key}>· {withProject(f.label, s.profile.projectName)}</li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      )}
-    </>
-  )
-}
-
-function AgentCard({ icon, name, role }: { icon: ReactNode; name: string; role: string }) {
-  return (
-    <Link href="/agents" className="block">
-      <Card className="transition-colors hover:border-accent/40">
-        <div className="flex items-center gap-3">
-          <span className="text-accent">{icon}</span>
-          <span className="text-base font-medium">{name}</span>
-        </div>
-        <p className="mt-2 text-sm text-muted">{role}</p>
-        <div className="mt-3">
-          <Badge>Not connected</Badge>
-        </div>
-      </Card>
-    </Link>
-  )
+    </Drawer>}
+  </>
 }

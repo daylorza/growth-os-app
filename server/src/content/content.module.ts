@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, Param, Patch, Post } from '@nestjs/common'
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, Param, Patch, Post } from '@nestjs/common'
 import { CreateContentDto, DecisionDto, UpdateContentDto, type ContentItem, type Decision, type Handoff, type NextStep, type Owner } from '@growth-os/contracts'
 import { Writer, type WriteContext } from '../common/actor'
 import { CollectionService } from '../common/collection.service'
@@ -57,13 +57,20 @@ export class ContentService extends CollectionService<ContentItem> {
     checkContent(ctx.actor, prev, next)
   }
 
-  create(ctx: WriteContext, input: Partial<ContentItem>) {
+  private async coupon(code: string) {
+    if ((await this.list({ couponCode: code })).length) throw new ConflictException('This code is assigned to another video.')
+  }
+
+  async create(ctx: WriteContext, input: Partial<ContentItem>) {
+    if (input.couponCode) await this.coupon(input.couponCode)
     return super.create(ctx, withTargetDefaults(input, null))
   }
 
   /** A deleted item must not leave a post behind in Buffer. */
   async remove(ctx: WriteContext, id: string) {
     const item = await this.get(id)
+    if (item.couponCode && (await this.store.collection('leads').list({ contentItemId: id })).length)
+      throw new BadRequestException('Keep the source video for its redemptions.')
     if ((item.targets ?? []).some((t) => t.bufferPostId || t.status === 'approved'))
       throw new BadRequestException('Cancel the approved and scheduled platform versions first, so nothing is left in Buffer.')
     return super.remove(ctx, id)
@@ -81,13 +88,18 @@ export class ContentService extends CollectionService<ContentItem> {
    */
   async update(ctx: WriteContext, id: string, input: Partial<ContentItem>) {
     const prev = await this.get(id)
+    if (ctx.actor.role === 'creator' && input.couponCode !== undefined && prev.couponCode !== input.couponCode) {
+      if (prev.couponCode && (await this.store.collection('leads').list({ contentItemId: id })).length)
+        throw new BadRequestException('A redeemed code stays with its original video.')
+      if (input.couponCode) await this.coupon(input.couponCode)
+    }
     const merged = withTargetDefaults(input, prev)
     const changes = { ...merged, ...publishState({ ...prev, ...merged }, prev, input) }
     const next = await super.update(ctx, id, { ...changes, ...(changes.status === 'published' && !changes.publishedAt && !prev.publishedAt ? { publishedAt: new Date().toISOString() } : {}) })
     if (next.status === 'published' && prev.status !== 'published') {
       const sent = (next.targets ?? []).filter((t) => t.status === 'sent')
       const body = sent.length ? `Published through Buffer: ${sent.map((t) => `${t.platform} ${t.liveUrl}`).join(', ')}.` : `Published by the creator: ${next.url}.`
-      await this.handoffs.system(ctx, `H-PUBLISHED-${id}`, { contentItemId: id, from: 'creator', to: 'analyst', type: 'question', body: `${body} Measure at 24h and 72h.`, refs: [{ collection: 'content_items', id }] }, 'post_published')
+      await this.handoffs.system(ctx, `H-PUBLISHED-${id}`, { contentItemId: id, from: 'creator', to: 'analyst', type: 'question', body: `${body} Measure at 24h, 72h and 7 days.`, refs: [{ collection: 'content_items', id }] }, 'post_published')
     }
     return next
   }
@@ -104,7 +116,19 @@ const withTargetDefaults = (input: Partial<ContentItem>, prev: ContentItem | nul
         targets: input.targets.map((t) => {
           const p = prev?.targets?.find((x) => x.platform === t.platform)
           const keepRetry = p?.retry && t.retry === undefined && (t.status ?? p.status) === 'cancelled'
-          return { ...blankTarget(t.platform), ...(p?.metrics && { metrics: p.metrics }), ...(keepRetry && { retry: true }), ...t }
+          const target = { ...blankTarget(t.platform), ...(p?.metrics && { metrics: p.metrics }), ...(keepRetry && { retry: true }), ...t }
+          // History is derived from actual reads, never a client-supplied backfill.
+          delete target.checkpoints
+          if (p?.checkpoints) target.checkpoints = p.checkpoints
+          if (target.status === 'sent' && target.metrics) {
+            const age = (Date.parse(target.metrics.readAt) - Date.parse(target.scheduledAt)) / 3600000
+            for (const hours of [24, 72, 168] as const) {
+              const key = `${hours}h` as const
+              if (age >= hours && age < hours + 12 && !target.checkpoints?.[key])
+                target.checkpoints = { ...target.checkpoints, [key]: target.metrics }
+            }
+          }
+          return target
         }),
       }
     : input
@@ -185,12 +209,12 @@ export function recommend(item: ContentItem, analysis: Handoff | null, result: H
   if (item.status === 'published')
     return result && (!brief || result.createdAt > brief.createdAt)
       ? { action: `Read ${result.id} and write the next brief, citing it.`, owner: 'creative' }
-      : { action: 'Measure the post at 24h and 72h and log the result.', owner: 'analyst' }
+      : { action: 'Measure the post at 24h, 72h and 7 days and log the result.', owner: 'analyst' }
   if (!analysis && !result) return { action: 'Write an analysis that cites recent snapshots and experiments.', owner: 'analyst' }
   const source = [analysis, result].filter((h): h is Handoff => !!h).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
   if (!brief || brief.status === 'changes_requested' || brief.createdAt < source.createdAt) return { action: `Write a brief that cites ${source.id}.`, owner: 'creative' }
   if (brief.status === 'draft') return { action: `Review brief ${brief.id}: approve, request changes or kill.`, owner: 'creator' }
-  return { action: 'Film and publish it yourself, then log the live URL.', owner: 'creator' }
+  return { action: 'Review the exact captions and times for Buffer.', owner: 'creator' }
 }
 
 @Controller('api/content')

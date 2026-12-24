@@ -9,6 +9,7 @@ import { nextId } from '../lib/rules'
 import { patch, remove, upsert, useAppState, useToday } from '../lib/store'
 import { useFollowerSnapshots } from '../lib/tiktokData'
 import type { AppState, AudienceReport, Experiment, FollowerSnapshot } from '../lib/types'
+import { WeeklyLearning } from './Performance'
 
 const EXP_FIELDS: [keyof Experiment, string, boolean?][] = [
   ['hypothesis', 'Hypothesis', true],
@@ -82,6 +83,11 @@ export default function ContentIntelligence() {
         Change one main variable at a time. Small samples and delayed distribution are limitations, not conclusions.
       </PageHeader>
 
+      <Card className="mb-4">
+        <CardTitle>Last seven days / opening formats</CardTitle>
+        <p className="mb-3 text-sm">Hook score = engagement rate (%) &times; 10. Compare format averages at the first 24-hour read. Missing metrics stay UNKNOWN.</p>
+        <div className="grid gap-3 md:grid-cols-3">{PLATFORMS.map(platform => <WeeklyLearning key={platform} platform={platform}/>)}</div>
+      </Card>
       <Card>
         <CardTitle right={<span className="text-xs text-muted">{total} items counted</span>}>Content mix vs starting hypothesis</CardTitle>
         <div className="flex flex-col gap-3">

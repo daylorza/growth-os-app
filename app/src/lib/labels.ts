@@ -50,7 +50,7 @@ export const CONTENT_STATUS: Record<ContentStatus, string> = {
   draft: 'Draft',
   needs_review: 'Needs review',
   approved: 'Approved',
-  scheduled: 'Scheduled by you',
+  scheduled: 'Scheduled in Buffer',
   published: 'Published',
   failed: 'Failed',
   killed: 'Killed',

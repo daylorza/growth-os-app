@@ -74,6 +74,7 @@ export function fromEndpoint(s: EndpointState, base: AppState): { state: AppStat
       keywords: s.keywords,
       resources: s.resources ?? [],
       snapshots: s.snapshots.map(toFollowerSnapshot).filter((x): x is FollowerSnapshot => !!x),
+      observations: s.snapshots,
       experiments: s.experiments,
       reports: s.reports,
       leads: s.leads,

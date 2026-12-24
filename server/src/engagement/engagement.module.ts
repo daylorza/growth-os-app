@@ -2,7 +2,8 @@ import { Body, Controller, ForbiddenException, Get, Injectable, Module, Param, P
 import { Writer, type WriteContext } from '../common/actor'
 import { CollectionService } from '../common/collection.service'
 import { checkEngagement } from '../common/draft-only'
-import { CREATIVE_ENGAGEMENT_PLATFORMS, CreateEngagementDto, UpdateEngagementDto, type Engagement, type Handoff } from '@growth-os/contracts'
+import { CREATIVE_ENGAGEMENT_PLATFORMS, CreateEngagementDto, UpdateEngagementDto, type Engagement, type Handoff, type KeywordRule, type Resource } from '@growth-os/contracts'
+import { scopedDraft } from './campaign'
 
 /** Comment queue with draft replies. Nothing here sends a reply; the creator posts it herself. */
 @Injectable()
@@ -21,14 +22,38 @@ export class EngagementService extends CollectionService<Engagement> {
     checkEngagement(ctx.actor, prev, next)
   }
 
-  /** The creative agent marks an item sent only after the creator asked it to send that exact text. */
+  private async match(input: Partial<Engagement>) {
+    return scopedDraft(input, await this.store.collection<KeywordRule>('keywords').list(), await this.store.collection<Resource>('resources').list(), await this.list())
+  }
+
+  async create(ctx: WriteContext, input: Partial<Engagement>) {
+    const item = { ...input, channel: input.channel ?? 'comment' as const }
+    if (ctx.actor.role === 'creator' && !input.reviewAfter && input.platform && input.channel === 'comment' && (!input.status || ['new', 'drafted'].includes(input.status))) {
+      const draft = await this.match(input)
+      if (draft && (!input.draftReply || input.draftReply === draft.draftReply)) return super.create(ctx, { ...item, ...draft, status: 'drafted' })
+    }
+    return super.create(ctx, item)
+  }
+
+  /** A receipt records external delivery; this service never delivers a message. */
   async update(ctx: WriteContext, id: string, changes: Partial<Engagement>) {
     if (changes.status === 'sent_by_agent' && ctx.actor.role === 'creative') {
       const prev = await this.get(id)
+      if (prev.campaignId) {
+        const draft = await this.match(prev)
+        if (!changes.deliveryProof?.trim() || !draft || draft.campaignId !== prev.campaignId || draft.draftReply !== prev.draftReply ||
+          prev.channel !== 'dm' || prev.keyword !== draft.keyword || prev._meta?.createdRole !== 'creator')
+          throw new ForbiddenException('This receipt does not match a current, authorized campaign DM.')
+        return super.update(ctx, id, changes)
+      }
+      const { platform, account = '', author, sourcePost, channel = 'comment', draftReply } = prev
+      const evidence = JSON.stringify({ platform, account, author, sourcePost, channel, draftReply })
       const asked = (await this.store.collection<Handoff>('handoffs').list({ to: 'creative' })).some(
-        (h) => h.from === 'creator' && h.refs.some((r) => r.collection === 'engagement_queue' && r.id === id) && !!prev.draftReply.trim() && h.body.includes(prev.draftReply),
+        h => h.from === 'creator' && h._meta?.createdRole === 'creator' && h.refs.some(r => r.collection === 'engagement_queue' && r.id === id)
+          && h.body.startsWith('Verify external delivery only.') && h.body.endsWith(`\n${evidence}`),
       )
-      if (prev.status !== 'sent_by_agent' && !asked) throw new ForbiddenException(`The creator has not asked you to send this reply on ${id}.`)
+      if (!asked || !changes.deliveryProof?.trim())
+        throw new ForbiddenException('Delivery requires the creator request and a receipt.')
     }
     return super.update(ctx, id, changes)
   }

@@ -172,12 +172,16 @@ export class HandoffsService extends CollectionService<Handoff> {
     const p = await this.store.collection<{ id: string; value: { handles?: Record<string, string> } }>('profiles').get('main')
     const instagram = Object.entries(p?.value.handles ?? {}).filter(([k, v]) => k.startsWith('instagram') && v.trim()).map(([, v]) => v)
     const ig = instagram.length ? instagram.join(' and ') : 'the Instagram accounts in the profile'
-    const body = `Engagement sweep for ${date}, ${window}:00 UTC window. Read new comments, replies, mentions and messages on TikTok (TikTok Studio → Comments and notifications), Threads (replies, mentions and messages) and Instagram (${ig}: comments, DMs and message requests), read-only. Threads replies to the creator's own posts also arrive from the Threads connector (their note starts with "From the Threads connector"): if the queue has such items from the last day, skip Threads replies and read only Threads mentions and messages.\n\nUse a browser session or connection that is already signed in. Never type a password or a two-factor code; if a sign-in is needed, stop and ask the creator. During a sweep only read: do not reply, like, follow, message or change any setting.\n\nBefore drafting for anyone, check whether the creator already answered: her reply under their comment, or an existing DM conversation with them. If she did, add the item with status dismissed, no draft, and a note "Already replied by the creator, <date>" or "Already DM'd by the creator, <date>", so nobody answers them twice. For each person who still needs an answer, add one engagement item (POST /api/engagement-queue: platform tiktok, threads or instagram, account = the creator's handle it came in on, author, comment, sourcePost = link to the post, comment or thread, category, draftReply in the creator's voice, channel = comment for a public comment or reply, dm for a DM or message request). Skip anyone already in the queue for the same post or thread (GET /api/engagement-queue). Sensitive items get category sensitive and no draft. Spam gets category spam. If several sweep requests are waiting, do one sweep and ack them all.\n\nKeyword campaigns: read GET /api/keywords and GET /api/resources. When a comment contains an active campaign's keyword (whole word, any case) on one of its postUrls (any post when postUrls is empty), set keyword to that keyword, channel to dm, and draftReply to the campaign's replyTemplate with {name} replaced by the commenter's first name or handle. That reply is delivered as a DM using only the campaign's resource link; promise nothing else.\n\nSending is never part of a sweep. Send a reply only when the creator has approved that exact item (status approved) and told you to send it, and only after checking your conversation with that person: if the creator already messaged them, do not send: set its status to dismissed and add "Not sent: already DM'd by the creator, <date>" to the note. Otherwise send it only in the channel the request names (a comment reply under the comment, or a DM; never both, never the other one), then mark it done: PATCH /api/engagement-queue/<id> with status sent_by_agent (reply text unchanged) and add "Sent by the creative agent, <time>" to its note.`
+    const body = `Engagement sweep for ${date}, ${window}:00 UTC. Read-only. Never post, reply, like, follow, message or change settings. Stop and ask the creator if sign-in is required.
+
+Start with GET /api/engagement-queue. Review new Buffer Community comments and native Threads replies (their note starts with "From the Threads connector"). Fill missing drafts on existing records, never duplicate them. Check uncovered TikTok, Threads and Instagram (${ig}) comments, mentions, DMs and message requests. Check the conversation and earlier handles first. Mark already answered items dismissed with a dated note. Escalate sensitive items without a draft; flag spam.
+
+For new items POST /api/engagement-queue with platform, account, author, comment, sourcePost (exact link), category, channel (dm or comment) and draftReply in the creator's voice. Cite only facts backed by workspace history or approved resources. Check /api/keywords and /api/resources for comment keywords. If exactly one active campaign matches the whole keyword and post, draft its exact DM with {name} filled and only its resource link. Do not send anything. Acknowledge all outstanding sweep requests together.`
     return this.system(ctx, `H-SWEEP-${date}-${window}`, { contentItemId: `AUDIT-${date}`, from: 'creator', to: 'creative', type: 'question', body, refs: [] }, 'engagement_sweep')
   }
 
   /**
-   * measure_request 24h and 72h after a post was published. Idempotent per item and window.
+   * measure_request at 24h, 72h and 7 days. Idempotent per item and window.
    * A post published through Buffer waits until the Buffer connector has read every live version's metrics past that
    * age (or MEASURE_GRACE_HOURS more have passed), and the request carries what Buffer reported.
    */
@@ -188,12 +192,17 @@ export class HandoffsService extends CollectionService<Handoff> {
       const at = Date.parse(c.publishedAt)
       if (!Number.isFinite(at)) continue
       const live = (c.targets ?? []).filter((t) => t.status === 'sent')
-      for (const hours of [24, 72]) {
+      for (const hours of [24, 72, 168] as const) {
         if (now < at + hours * HOUR_MS) continue
         const read = live.every((t) => t.metrics && Date.parse(t.metrics.readAt) >= Date.parse(t.scheduledAt) + hours * HOUR_MS)
         if (live.length && !read && now < at + (hours + MEASURE_GRACE_HOURS) * HOUR_MS) continue
         const refs: Ref[] = [{ collection: 'content_items', id: c.id }]
-        const buffer = live.length ? `\n\nBuffer's latest metrics per platform (as Buffer reported them; anything not listed is UNKNOWN, never 0):\n${live.map(bufferLine).join('\n')}` : ''
+        const lines = live.map(t => {
+          const age = (Date.parse(t.metrics?.readAt ?? '') - Date.parse(t.scheduledAt)) / HOUR_MS
+          const metrics = t.checkpoints?.[`${hours}h`] ?? (age >= hours && age < hours + MEASURE_GRACE_HOURS ? t.metrics : undefined)
+          return bufferLine({ ...t, metrics })
+        })
+        const buffer = live.length ? `\n\nBuffer's latest metrics per platform (as Buffer reported them; anything not listed is UNKNOWN, never 0):\n${lines.join('\n')}` : ''
         const body = `Measure ${c.id} at ${hours}h after publishing (${c.url}). Record the results in the experiment log${c.experimentId ? ` (${c.experimentId})` : ''}; compare with similar posts at the same age.${buffer}`
         const r = await this.system(ctx, `H-MEASURE-${c.id}-${hours}h`, { contentItemId: c.id, from: 'creator', to: 'analyst', type: 'question', body, refs }, 'measure_request')
         if (r.created) sent.push(r.handoff.id)

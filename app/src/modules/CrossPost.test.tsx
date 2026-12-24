@@ -43,7 +43,7 @@ describe('Content Studio: publishing through Buffer', () => {
     expect(c001().targets![0].status).toBe('draft')
   })
 
-  it('approves one version after a confirm, locks it, lists it in the queue, and can unapprove it', () => {
+  it('approves one version after a confirm, locks it, shows its status in place, and can unapprove it', () => {
     const d = openC001()
     fireEvent.click(within(d).getByRole('button', { name: `Approve (${who})` }))
     fireEvent.click(within(d).getByRole('button', { name: 'Add a X version' }))
@@ -54,8 +54,7 @@ describe('Content Studio: publishing through Buffer', () => {
     fireEvent.click(within(x).getByRole('button', { name: 'Confirm' }))
     expect(c001().targets![0]).toMatchObject({ platform: 'x', status: 'approved', caption: 'Native X take' })
     expect((within(x).getByLabelText('X caption') as HTMLTextAreaElement).readOnly).toBe(true)
-    const queue = screen.getByRole('heading', { name: 'Publishing through Buffer' }).closest('section')!
-    expect(within(queue).getByText('Approved, sending to Buffer')).toBeTruthy()
+    expect(within(x).getByText('Approved, sending to Buffer')).toBeTruthy()
     fireEvent.click(within(x).getByRole('button', { name: 'Unapprove' }))
     expect(c001().targets![0].status).toBe('draft')
   })

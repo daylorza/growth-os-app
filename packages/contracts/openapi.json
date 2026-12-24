@@ -101,6 +101,23 @@
           "key"
         ]
       },
+      "CheckpointsDto": {
+        "properties": {
+          "24h": {
+            "$ref": "#/components/schemas/TargetMetricsDto",
+            "type": "object"
+          },
+          "72h": {
+            "$ref": "#/components/schemas/TargetMetricsDto",
+            "type": "object"
+          },
+          "168h": {
+            "$ref": "#/components/schemas/TargetMetricsDto",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "CreateCaptionDto": {
         "properties": {
           "id": {
@@ -169,6 +186,18 @@
       },
       "CreateContentDto": {
         "properties": {
+          "hookKind": {
+            "type": "string",
+            "enum": [
+              "curiosity",
+              "opinion",
+              "outcome"
+            ]
+          },
+          "couponCode": {
+            "pattern": "^[A-Z0-9_-]{1,40}$",
+            "type": "string"
+          },
           "id": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
             "type": "string"
@@ -382,6 +411,22 @@
       },
       "CreateEngagementDto": {
         "properties": {
+          "reviewAfter": {
+            "oneOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "format": "date-time",
+                "type": "string"
+              }
+            ]
+          },
+          "deliveryProof": {
+            "type": "string",
+            "maxLength": 500
+          },
           "id": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
             "type": "string"
@@ -650,6 +695,9 @@
       },
       "CreateKeywordDto": {
         "properties": {
+          "autoSend": {
+            "type": "boolean"
+          },
           "id": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
             "type": "string"
@@ -698,6 +746,18 @@
       },
       "CreateLeadDto": {
         "properties": {
+          "couponCode": {
+            "pattern": "^[A-Z0-9_-]{1,40}$",
+            "type": "string"
+          },
+          "checkoutId": {
+            "pattern": "^cs_(live|test)_[a-zA-Z0-9]{1,200}$",
+            "type": "string"
+          },
+          "contentItemId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+            "type": "string"
+          },
           "id": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
             "type": "string"
@@ -1250,6 +1310,18 @@
       },
       "PartialCreateContentDto": {
         "properties": {
+          "hookKind": {
+            "type": "string",
+            "enum": [
+              "curiosity",
+              "opinion",
+              "outcome"
+            ]
+          },
+          "couponCode": {
+            "pattern": "^[A-Z0-9_-]{1,40}$",
+            "type": "string"
+          },
           "id": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
             "type": "string"
@@ -1459,6 +1531,22 @@
       },
       "PartialCreateEngagementDto": {
         "properties": {
+          "reviewAfter": {
+            "oneOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "format": "date-time",
+                "type": "string"
+              }
+            ]
+          },
+          "deliveryProof": {
+            "type": "string",
+            "maxLength": 500
+          },
           "id": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
             "type": "string"
@@ -1651,6 +1739,9 @@
       },
       "PartialCreateKeywordDto": {
         "properties": {
+          "autoSend": {
+            "type": "boolean"
+          },
           "id": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
             "type": "string"
@@ -1699,6 +1790,18 @@
       },
       "PartialCreateLeadDto": {
         "properties": {
+          "couponCode": {
+            "pattern": "^[A-Z0-9_-]{1,40}$",
+            "type": "string"
+          },
+          "checkoutId": {
+            "pattern": "^cs_(live|test)_[a-zA-Z0-9]{1,200}$",
+            "type": "string"
+          },
+          "contentItemId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+            "type": "string"
+          },
           "id": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
             "type": "string"
@@ -1998,6 +2101,10 @@
       },
       "PublishTargetDto": {
         "properties": {
+          "checkpoints": {
+            "$ref": "#/components/schemas/CheckpointsDto",
+            "type": "object"
+          },
           "platform": {
             "type": "string",
             "enum": [
@@ -5165,7 +5272,7 @@
         "tags": [
           "events"
         ],
-        "summary": "Send measure_request for posts published 24h or 72h ago (scheduler)",
+        "summary": "Send measure_request at 24h, 72h and 7 days (scheduler)",
         "operationId": "postApiDispatchMeasureRequests",
         "x-roles": [
           "creator",

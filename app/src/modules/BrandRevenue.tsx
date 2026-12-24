@@ -33,11 +33,12 @@ export default function BrandRevenue() {
         Relationships first. {s.profile.creatorName} handles every reply to a lead. No prices, contracts or delivery promises without {s.profile.creatorName}.
       </PageHeader>
 
+      <CouponLedger onOpen={setOpenId}/>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Qualified inquiries" value={qualified} />
         <Stat label="Discovery calls" value={calls} />
-        <Stat label="Verified traffic" value={<span className="text-2xl text-muted">Unavailable</span>} note="No analytics connected" />
-        <Stat label="Attributed revenue" value={evidenced.length ? `$${revenue.toLocaleString('en-US')}` : <span className="text-2xl text-muted">None yet</span>} note="Counted only with evidence" />
+        <Stat label="Verified traffic" value={<span className="text-2xl text-muted">{UNKNOWN}</span>} note="No analytics connected" />
+        <Stat label="Attributed revenue" value={evidenced.length ? `$${revenue.toLocaleString('en-US')}` : <span className="text-2xl text-muted">{UNKNOWN}</span>} note="Counted only with evidence" />
       </div>
 
       <div className="mt-4 grid gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -53,7 +54,7 @@ export default function BrandRevenue() {
                 {items.map((l) => (
                   <button key={l.id} onClick={() => setOpenId(l.id)} className="rounded-xl border border-ink-600 bg-ink-800 p-3 text-left text-sm hover:border-accent/40">
                     <div className="flex items-center gap-2"><Mono>{l.id}</Mono><Badge tone="accent">{LEAD_TYPE[l.type]}</Badge></div>
-                    <div className="mt-1.5 truncate">{l.handle ? `@${l.handle.replace(/^@/, '')}` : 'Unnamed'}</div>
+                    <div className="mt-1.5 truncate">{l.handle ? `@${l.handle.replace(/^@/, '')}` : l.couponCode || 'Unnamed'}</div>
                     <div className="mt-1 line-clamp-2 text-xs text-muted">{l.summary || '—'}</div>
                   </button>
                 ))}
@@ -84,6 +85,48 @@ export default function BrandRevenue() {
   )
 }
 
+function CouponLedger({ onOpen }: { onOpen: (id: string) => void }) {
+  const s = useAppState()
+  const [video, select] = useState('')
+  const [code, edit] = useState('')
+  const [receipt, setReceipt] = useState('')
+  const item = s.content.find(c => c.id === video)
+  const taken = s.content.some(c => c.id !== video && c.couponCode === code)
+  const known = s.leads.some(l => l.checkoutId === receipt)
+  const leads = s.leads.filter(l => l.checkoutId && l.contentItemId === video)
+  return <Card className="mb-5">
+    <CardTitle>Video coupons / audit checkout</CardTitle>
+    <p className="mb-4 text-sm">Match a video to its existing 50% Stripe promotion. This tracks redemptions, not discount creation. Paid checkouts appear here when the read-only sync runs.</p>
+    <div className="grid items-end gap-3 md:grid-cols-[1fr_12rem_auto]">
+      <Field label="Source video">{id => <Select id={id} value={video} options={{ '': 'Choose a video', ...Object.fromEntries(s.content.map(c => [c.id, `${c.id} / ${c.title}`])) }}
+        onChange={value => { select(value); edit(s.content.find(c => c.id === value)?.couponCode ?? ''); setReceipt('') }}/>}</Field>
+      <Field label="Promotion code">{id => <Input id={id} readOnly={!!leads.length} maxLength={40} value={code} onChange={e => edit(e.target.value.trim().toUpperCase())}/>}</Field>
+      <Button disabled={!item || taken || !!leads.length || !/^[A-Z0-9_-]+$/.test(code)} onClick={() => patch('content', video, { couponCode: code })}>Assign code</Button>
+    </div>
+    {taken && <Notice>This code already belongs to another video.</Notice>}
+    {item?.couponCode && <details className="mt-4 text-sm">
+      <summary>Record verified checkout for {item.couponCode}</summary>
+      <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={e => {
+        e.preventDefault()
+        if (known || !/^cs_live_[a-zA-Z0-9]{1,200}$/.test(receipt)) return
+        const id = nextId('L', s.leads)
+        upsert('leads', { id, handle: '', checkoutId: receipt, contentItemId: video, couponCode: item.couponCode,
+          status: 'new', platform: item.platform, type: 'client_inquiry', source: 'Stripe Checkout', summary: `${item.couponCode} / ${item.title}`,
+          nextStep: 'Follow up on the audit', revenueEvidence: receipt, createdAt: today(), demo: item.demo })
+        setReceipt('')
+        onOpen(id)
+      }}>
+        <Field label="Paid Checkout session ID">{id => <Input id={id} required pattern="cs_live_[a-zA-Z0-9]+" value={receipt} onChange={e => setReceipt(e.target.value.trim())}/>}</Field>
+        <Button type="submit" disabled={!receipt || known}>{known ? 'Already recorded' : 'Record & open lead'}</Button>
+      </form>
+    </details>}
+    {s.content.filter(c => c.couponCode).map(c => <div key={c.id} className="mt-3 flex flex-wrap gap-3 border-t border-ink-600 pt-3 text-sm">
+      <button onClick={() => { select(c.id); edit(c.couponCode!); setReceipt('') }}>{c.couponCode} / {c.title}</button>
+      <span className="ml-auto">{s.leads.filter(l => l.contentItemId === c.id && l.checkoutId).length} recorded</span>
+    </div>)}
+  </Card>
+}
+
 function LeadDrawer({ lead: l, onClose }: { lead: Lead; onClose: () => void }) {
   const set = (c: Partial<Lead>) => patch('leads', l.id, c)
   return (
@@ -92,12 +135,13 @@ function LeadDrawer({ lead: l, onClose }: { lead: Lead; onClose: () => void }) {
       onClose={onClose}
       title={<span className="flex items-center gap-2"><Mono>{l.id}</Mono> Lead</span>}
       footer={
-        <ConfirmButton variant="danger" className="ml-auto" message={`Delete ${l.id}?`} onConfirm={() => { remove('leads', l.id); onClose() }}>
+        !l.checkoutId && <ConfirmButton variant="danger" className="ml-auto" message={`Delete ${l.id}?`} onConfirm={() => { remove('leads', l.id); onClose() }}>
           <Trash2 size={14} /> Delete
         </ConfirmButton>
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
+        {l.checkoutId && <div className="sm:col-span-2 break-all text-sm">{l.contentItemId} / {l.couponCode} / {l.checkoutId} / {l.createdAt}</div>}
         <Field label="Public handle">{(id) => <Input id={id} value={l.handle} onChange={(e) => set({ handle: e.target.value })} />}</Field>
         <Field label="Platform">{(id) => <Select id={id} options={{ ...ENGAGEMENT_PLATFORM, other: 'Other' }} value={l.platform} onChange={(platform) => set({ platform })} />}</Field>
         <Field label="Type">{(id) => <Select id={id} options={LEAD_TYPE} value={l.type} onChange={(type) => set({ type })} />}</Field>

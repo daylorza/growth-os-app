@@ -15,6 +15,10 @@ const creatorOnly = (actor: Actor, what: string) => {
 }
 
 export function checkContent(actor: Actor, prev: ContentItem | null, next: ContentItem) {
+  if (next.couponCode !== prev?.couponCode) creatorOnly(actor, 'assign a video coupon')
+  if (prev?.targets?.some(t => ['approved', 'scheduled', 'sent'].includes(t.status)) &&
+    (['hookKind', 'hookOpinion', 'hookCuriosity', 'hookOutcome'] as const).some(k => prev[k] !== next[k]))
+    throw new RuleViolation('An approved or live version keeps its original hook.')
   if (next.approval === 'approved' && prev?.approval !== 'approved') creatorOnly(actor, 'approve content')
   if (['approved', 'scheduled', 'published', 'killed'].includes(next.status) && prev?.status !== next.status) creatorOnly(actor, `mark content ${next.status}`)
   if (next.status === 'scheduled' && next.approval !== 'approved') throw new RuleViolation('Content must be approved before it can be marked scheduled.')
@@ -29,7 +33,7 @@ export function checkContent(actor: Actor, prev: ContentItem | null, next: Conte
 export const MIN_LEAD_MINUTES = 10
 const PLATFORM_NAME: Record<Platform, string> = { tiktok: 'TikTok', threads: 'Threads', x: 'X' }
 /** Publishing state and Buffer's metrics: written by the creator, or by the Buffer connector with her key. Never by an agent. */
-const PUBLISH_FIELDS = ['status', 'bufferPostId', 'liveUrl', 'error', 'metrics', 'retry'] as const
+const PUBLISH_FIELDS = ['status', 'bufferPostId', 'liveUrl', 'error', 'metrics', 'checkpoints', 'retry'] as const
 /** Unset and false mean the same: no retry asked for. */
 const publishValue = (t: PublishTarget, k: (typeof PUBLISH_FIELDS)[number]) => (k === 'retry' ? !!t.retry : t[k])
 /** Key order does not matter: a client echoing the metrics back in another order has not changed them. */
@@ -66,8 +70,9 @@ export function checkTargets(actor: Actor, prev: ContentItem | null, next: Conte
   for (const t of targets) {
     const name = PLATFORM_NAME[t.platform]
     const p = before.get(t.platform)
+    if (t.scheduledAt !== (p?.scheduledAt ?? '')) creatorOnly(actor, 'choose a publish time')
     if (!p) {
-      if (t.status !== 'draft' || t.bufferPostId || t.liveUrl || t.error || t.metrics || t.retry) throw new RuleViolation(`A new ${name} version starts as a draft.`)
+      if (t.status !== 'draft' || t.bufferPostId || t.liveUrl || t.error || t.metrics || t.checkpoints || t.retry) throw new RuleViolation(`A new ${name} version starts as a draft.`)
       continue
     }
     if (PUBLISH_FIELDS.some((k) => !same(publishValue(t, k), publishValue(p, k)))) creatorOnly(actor, `change the ${name} version's publishing state`)
@@ -93,6 +98,14 @@ export function checkTargets(actor: Actor, prev: ContentItem | null, next: Conte
 }
 
 export function checkEngagement(actor: Actor, prev: Engagement | null, next: Engagement) {
+  if (prev && prev.reviewAfter !== next.reviewAfter) throw new RuleViolation('The review batch is fixed at intake.', 'forbidden')
+  if (prev?.status === 'sent_by_agent' || prev?.status === 'posted_by_day') throw new RuleViolation('Delivery records are final.', 'forbidden')
+  if (prev && (prev.status === 'approved' || prev.campaignId) &&
+    (['platform', 'account', 'channel', 'sourcePost', 'author', 'keyword', 'category', 'comment', 'draftReply', 'reviewAfter'] as const).some(k => prev[k] !== next[k]) &&
+    (next.status === 'sent_by_agent' || !isCreator(actor) || (next.status === 'approved' && (prev.draftReply !== next.draftReply || prev.category !== next.category))))
+    throw new RuleViolation('The approved reply and its destination are locked.', next.status === 'sent_by_agent' ? 'invalid' : 'forbidden')
+  if (next.deliveryProof && next.status !== 'sent_by_agent') throw new RuleViolation('Proof belongs on a delivery record.')
+  if (next.reviewAfter && Date.parse(next.reviewAfter) > Date.now() && ['approved', 'sent_by_agent'].includes(next.status)) throw new RuleViolation('This review batch is not due yet.')
   if (next.status === prev?.status) return
   if (next.status === 'approved') {
     creatorOnly(actor, 'approve a reply')
@@ -102,7 +115,7 @@ export function checkEngagement(actor: Actor, prev: Engagement | null, next: Eng
   if (next.status === 'posted_by_day') creatorOnly(actor, 'log a reply as posted (the creator posts it herself)')
   if (next.status === 'sent_by_agent') {
     if (actor.role !== 'creative') throw new RuleViolation('Only the creative agent marks a reply as sent by it.', 'forbidden')
-    if (prev?.status !== 'approved') throw new RuleViolation('Only a reply the creator approved can be marked sent.')
+    if (!prev || (prev.status !== 'approved' && !(prev.campaignId && prev.status === 'drafted'))) throw new RuleViolation('Only a reply the creator approved can be marked sent.')
     if (next.draftReply !== prev.draftReply) throw new RuleViolation('Mark the approved text as sent without changing it.')
   }
 }

@@ -2,7 +2,7 @@
  * Read-only Threads connector for the creator's own account. It reads replies to her recent posts and queues new ones
  * in the Engagement Hub as drafts. It never posts, replies, hides, likes, follows or messages: the only Threads calls are
  * the OAuth token endpoints, her own post list (`/me/threads`) and each post's replies (`/{id}/conversation`).
- * Scopes: threads_basic and threads_read_replies only. ci/no-platform-writes.sh and test/draft-only.spec.ts allow this
+ * Optional keyword search adds threads_keyword_search. ci/no-platform-writes.sh and test/draft-only.spec.ts allow this
  * file, and only these Threads paths.
  *
  *   node dist/worker/threads-connector.js serve   127.0.0.1 page: /start sends the creator to Threads, /callback stores the token
@@ -17,6 +17,8 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname } from 'node:path'
+import type { Resource } from '@growth-os/contracts'
+import { sameContact } from '../engagement/campaign'
 
 export const THREADS = {
   authorize: 'https://threads.com/oauth/authorize',
@@ -24,6 +26,7 @@ export const THREADS = {
   longLived: 'https://graph.threads.com/access_token',
   refresh: 'https://graph.threads.com/refresh_access_token',
   myPosts: 'https://graph.threads.com/v1.0/me/threads',
+  search: 'https://graph.threads.com/v1.0/keyword_search',
   /** Media node prefix: only `${media}<post id>/conversation` is read. */
   media: 'https://graph.threads.com/v1.0/',
 } as const
@@ -39,6 +42,7 @@ const DAY = 86_400_000
 export const NOTE_PREFIX = 'From the Threads connector'
 
 export interface Token {
+  searchedOn?: string
   accessToken: string
   userId: string
   /** Epoch ms. */
@@ -68,7 +72,8 @@ export interface ThreadsReply {
 type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
 
 export function authorizeUrl(appId: string, redirectUri: string, state: string) {
-  const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, scope: SCOPES.join(','), response_type: 'code', state })
+  const scope = process.env.THREADS_DISCOVERY === '1' ? [...SCOPES, 'threads_keyword_search'] : SCOPES
+  const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, scope: scope.join(','), response_type: 'code', state })
   return `${THREADS.authorize}?${q}`
 }
 
@@ -142,7 +147,7 @@ export async function exchangeCode(f: Fetch, code: string, now = Date.now()) {
 export async function freshToken(f: Fetch, current: Token, save: (t: Token) => void, now = Date.now()) {
   if (current.expiresAt <= now) throw new Error('The Threads authorization expired. Open the connector /start page to authorize again.')
   if (current.expiresAt - now > 30 * DAY || now - current.issuedAt < DAY) return current
-  const next = parseToken(await get(f, THREADS.refresh, { grant_type: 'th_refresh_token', access_token: current.accessToken }), current.userId, now)
+  const next = { ...current, ...parseToken(await get(f, THREADS.refresh, { grant_type: 'th_refresh_token', access_token: current.accessToken }), current.userId, now) }
   save(next)
   return next
 }
@@ -217,6 +222,28 @@ export function queueItems(post: ThreadsPost, replies: ThreadsReply[], existing:
 
 // ---------- Growth OS calls ----------
 
+export function discoveryDrafts(posts: ThreadsReply[], known: QueueItem[], own: string, resources: Pick<Resource, 'name' | 'description' | 'url'>[], now: number) {
+  const seen = [own, ...known.filter(e => e.platform === 'threads').map(e => e.author ?? '')]
+  let count = 0
+  return posts.flatMap(p => {
+    const age = now - Date.parse(p.timestamp ?? '')
+    if (!(age >= 0 && age < DAY) || !p.username || !p.text?.trim() || !p.permalink?.startsWith('https://') ||
+      seen.some(name => sameContact(name, p.username!)) || count >= 12) return []
+    const words = new Set(p.text.toLowerCase().match(/[a-z]{3,}/g))
+    const resource = resources.find(r => r.name.toLowerCase().split(/\W+/).some(w => words.has(w) && !['the', 'for', 'and', 'with', 'how'].includes(w)))
+    const opening = /jobs?|resume|applications?/i.test(p.text)
+      ? 'Which part is going quiet for you: getting interviews or hearing back after them?'
+      : 'What have you tried so far, and where did you get stuck?'
+    const template = process.env.THREADS_REPLY_TEMPLATE || '{question} {resource}'
+    const draftReply = template.replaceAll('{question}', opening).replaceAll('{name}', p.username)
+      .replaceAll('{resource}', resource ? `I put together ${resource.name} if it helps: ${resource.url}` : '').trim()
+    seen.push(p.username)
+    const reviewAfter = new Date(now + Math.floor(count++ / 2) * 1800000).toISOString()
+    return [{ platform: 'threads', account: handle(own), author: handle(p.username), sourcePost: p.permalink,
+      comment: p.text, channel: 'comment', status: 'drafted', reviewAfter, draftReply, note: 'Threads discovery. Check the conversation before approving.' }]
+  })
+}
+
 async function api(f: Fetch, path: string, init: { method?: string; body?: unknown } = {}) {
   const base = (process.env.GROWTH_OS_API ?? 'http://127.0.0.1:8767').replace(/\/$/, '')
   return f(`${base}${path}`, {
@@ -237,6 +264,7 @@ export async function pull(f: Fetch = fetch as unknown as Fetch, now = Date.now(
   const existing = (await json(q)) as unknown as QueueItem[]
   const known: QueueItem[] = Array.isArray(existing) ? [...existing] : []
   const out = { posts: posts.length, replies: 0, queued: 0, alreadyAnswered: 0, problems: [] as string[] }
+  const enqueue = (item: QueueItem) => api(f, '/api/engagement-queue', { method: 'POST', body: item })
   for (const post of posts) {
     const replies = await listReplies(f, token.accessToken, post.id).catch((e: Error) => e)
     if (replies instanceof Error) {
@@ -245,7 +273,7 @@ export async function pull(f: Fetch = fetch as unknown as Fetch, now = Date.now(
     }
     out.replies += replies.length
     for (const item of queueItems(post, replies, known, now)) {
-      const r = await api(f, '/api/engagement-queue', { method: 'POST', body: item })
+      const r = await enqueue(item)
       if (!r.ok) {
         out.problems.push(`post ${post.id}: could not queue a reply: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`)
         continue
@@ -254,6 +282,24 @@ export async function pull(f: Fetch = fetch as unknown as Fetch, now = Date.now(
       out.queued++
       if (item.status === 'dismissed') out.alreadyAnswered++
     }
+  }
+  const day = new Date(now).toISOString().slice(0, 10)
+  if (process.env.THREADS_DISCOVERY === '1' && token.searchedOn !== day) {
+    if (!Array.isArray(existing)) throw new Error('No queue history; skipping discovery.')
+    const own = process.env.THREADS_HANDLE || posts.find(p => p.username)?.username || env('THREADS_HANDLE')
+    const resources = await api(f, '/api/resources')
+    if (!resources.ok) throw new Error('Could not read resources.')
+    const terms = (process.env.THREADS_SEARCH_TERMS || 'applied to 100 jobs').split('|').map(t => t.trim()).filter(Boolean)
+    const found: ThreadsReply[] = []
+    for (const term of terms) found.push(...await pages<ThreadsReply>(f, THREADS.search, {
+      q: term, search_type: 'RECENT', fields: 'id,text,username,permalink,timestamp', access_token: token.accessToken, limit: '50',
+    }, 1))
+    const library = await json(resources) as unknown as Resource[]
+    for (const item of discoveryDrafts(found, known, own, library.filter(r => !r.demo), now)) {
+      if (!(await enqueue(item)).ok) throw new Error('Could not queue a discovery draft.')
+      out.queued++
+    }
+    writeToken({ ...token, searchedOn: day })
   }
   return out
 }
@@ -288,7 +334,7 @@ export function serve(f: Fetch = fetch as unknown as Fetch) {
       exchangeCode(f, code).then(
         (t) => {
           writeToken(t)
-          page(res, 200, 'Threads connected (read-only: threads_basic, threads_read_replies). The pull will use it. You can close this tab.')
+          page(res, 200, 'Threads connected (read-only). The pull will use it. You can close this tab.')
         },
         (e: Error) => page(res, 502, e.message),
       )

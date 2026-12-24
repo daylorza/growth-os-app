@@ -32,8 +32,8 @@ describe('draft-only', () => {
 
   it('only the webhook outbox and the workers make outbound calls; only the TikTok, Threads and Buffer connectors reach a platform', () => {
     const files = sourceFiles(srcDir)
-    const outbound = files.filter((f) => /\bfetch\(|fetch as |from 'node:https?'|axios|undici/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(srcDir.length + 1))
-    expect(outbound.sort()).toEqual(['events/events.module.ts', 'worker/buffer-connector.ts', 'worker/dispatch-worker.ts', 'worker/threads-connector.ts', 'worker/tiktok-connector.ts'])
+    const outbound = files.filter((f) => /\bfetch\b|from 'node:https?'|axios|undici/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(srcDir.length + 1))
+    expect(outbound.sort()).toEqual(['events/events.module.ts', 'worker/buffer-connector.ts', 'worker/dispatch-worker.ts', 'worker/stripe-reader.ts', 'worker/threads-connector.ts', 'worker/tiktok-connector.ts'])
     expect(files.filter((f) => PLATFORM_HOSTS.test(readFileSync(f, 'utf8'))).map((f) => f.slice(srcDir.length + 1)).sort()).toEqual(['worker/buffer-connector.ts', 'worker/threads-connector.ts', 'worker/tiktok-connector.ts'])
   })
 
@@ -51,10 +51,10 @@ describe('draft-only', () => {
     expect(new Set([...src.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1]))).toEqual(new Set(['www.tiktok.com', 'open.tiktokapis.com', '127.0.0.1', 'localhost']))
   })
 
-  it('the Threads connector calls only the OAuth endpoints, the creator\'s post list and reply reads', () => {
+  it('the Threads connector calls only OAuth, post, keyword and reply reads', () => {
     const src = readFileSync(join(srcDir, 'worker', 'threads-connector.ts'), 'utf8')
     const urls = new Set([...src.matchAll(/https:\/\/[a-z0-9.-]*threads\.(?:com|net)[^'"`\s]*/gi)].map((m) => m[0]))
-    expect(urls).toEqual(new Set(['https://threads.com/oauth/authorize', 'https://graph.threads.com/oauth/access_token', 'https://graph.threads.com/access_token', 'https://graph.threads.com/refresh_access_token', 'https://graph.threads.com/v1.0/me/threads', 'https://graph.threads.com/v1.0/']))
+    expect(urls).toEqual(new Set(['https://threads.com/oauth/authorize', 'https://graph.threads.com/oauth/access_token', 'https://graph.threads.com/access_token', 'https://graph.threads.com/refresh_access_token', 'https://graph.threads.com/v1.0/me/threads', 'https://graph.threads.com/v1.0/keyword_search', 'https://graph.threads.com/v1.0/']))
     // The media prefix is only ever followed by a post id and /conversation.
     expect([...src.matchAll(/THREADS\.media\}([^`]*)`/g)].map((m) => m[1])).toEqual(['${encodeURIComponent(postId)}/conversation'])
     expect(src).not.toMatch(/threads_(publish|content_publish|manage_replies|manage_insights)|manage_(pending_)?reply|\/repost|\/replies\b/i)
@@ -123,7 +123,7 @@ describe('draft-only', () => {
     expect((await creative.patch(`/api/engagement-queue/${t.body.id}`, { status: 'posted_by_day' })).status).toBe(403)
   })
 
-  it('the creative agent marks an approved reply sent only after the creator asked it to send that exact text', async () => {
+  it('accepts receipts only for the exact reply and destination the creator asked to verify', async () => {
     const day = as(app, basic)
     const creative = as(app, bearer('creative'))
     const { body: e } = await creative.post('/api/engagement-queue', { platform: 'tiktok', author: 'fan', comment: 'How?', draftReply: 'Here is how.' })
@@ -131,14 +131,16 @@ describe('draft-only', () => {
     expect((await sent()).status).toBe(403)
     expect((await day.patch(`/api/engagement-queue/${e.id}`, { status: 'approved' })).status).toBe(200)
     expect((await sent()).status).toBe(403)
-    const ask = (text: string) => day.post('/api/handoffs', { contentItemId: 'AUDIT-2026-01-01', from: 'creator', to: 'creative', type: 'question', body: `Send exactly this text, once:\n\n${text}`, refs: [{ collection: 'engagement_queue', id: e.id }] })
-    expect((await ask('An older reply.')).status).toBe(201)
-    expect((await sent()).status).toBe(403)
+    const ask = (text: string, author = 'fan') => day.post('/api/handoffs', { contentItemId: 'AUDIT-2026-01-01', from: 'creator', to: 'creative', type: 'question', body: `Verify external delivery only.\n${JSON.stringify({ platform: 'tiktok', account: '', author, sourcePost: '', channel: 'comment', draftReply: text })}`, refs: [{ collection: 'engagement_queue', id: e.id }] })
+    expect((await ask('Here is how. Extra words.')).status).toBe(201)
+    expect((await ask('Here is how.', 'different')).status).toBe(201)
+    expect((await sent(e.id, { deliveryProof: 'message-1' })).status).toBe(403)
     expect((await ask('Here is how.')).status).toBe(201)
     expect((await as(app, bearer('analyst')).patch(`/api/engagement-queue/${e.id}`, { status: 'sent_by_agent' })).status).toBe(403)
     expect((await day.patch(`/api/engagement-queue/${e.id}`, { status: 'sent_by_agent' })).status).toBe(403)
-    expect((await sent(e.id, { draftReply: 'Something else.' })).status).toBe(400)
-    const ok = await sent(e.id, { note: 'Sent by the creative agent, 2026-01-01 10:00' })
+    expect((await sent()).status).toBe(403)
+    expect((await sent(e.id, { draftReply: 'Something else.', deliveryProof: 'message-1' })).status).toBe(400)
+    const ok = await sent(e.id, { deliveryProof: 'message-1' })
     expect(ok.status).toBe(200)
     expect(ok.body).toMatchObject({ status: 'sent_by_agent', draftReply: 'Here is how.' })
   })

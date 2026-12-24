@@ -176,10 +176,15 @@ describe('draft-only guards', () => {
     expect(isRepeatReply('thanks for asking!', [e], 'b')).toBe(true)
     expect(isRepeatReply('thanks for asking!', [e], 'a')).toBe(false)
   })
-  it('seed state is draft-only', () => {
+  it('keeps sample plans unapproved and sample history inert', () => {
     const s = createSampleSeed()
     expect(s.keywords.every((k) => !k.active)).toBe(true)
-    expect(s.content.every((c) => c.status !== 'published' && c.approval === 'pending')).toBe(true)
+    for (const c of s.content) {
+      expect(c.demo).toBe(true)
+      if (c.status !== 'published') expect(c.approval).toBe('pending')
+      else expect(c.url).toMatch(/^https:\/\/example\.org\/sample\//)
+      expect(c.targets?.some(t => t.status !== 'sent' || !t.bufferPostId.startsWith('sample-')) ?? false).toBe(false)
+    }
     expect(s.engagements.every((e) => e.status !== 'posted_by_day')).toBe(true)
   })
   it('decision buttons grey out a decision already made', () => {
