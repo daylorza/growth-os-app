@@ -91,7 +91,7 @@ function Instrument({ platform, onStep, next, waiting }: { platform: Platform; o
     <section aria-label={`Audience velocity, ${name}`} className="glass edge edge-bright rounded-[2.25rem] p-2 sm:rounded-[4.5rem] sm:p-3">
       <div className="relative grid gap-x-8 gap-y-4 px-5 pt-6 sm:grid-cols-[1fr_auto_1fr] sm:px-14 sm:pt-9">
         <dl className="order-2 grid grid-cols-2 gap-4 sm:order-1 sm:grid-cols-1 sm:content-start">
-          {stat('Views, 28 days', num(v.views28d))}
+          {stat(v.viewsTo ? `Views, 28 days to ${v.viewsTo}` : 'Views, 28 days', num(v.views28d))}
           {stat('Engagement rate', v.engagementRate == null ? UNKNOWN : `${num(v.engagementRate, 1)}%`)}
         </dl>
         <div className="order-1 text-center sm:order-2" aria-live="polite">
@@ -102,8 +102,8 @@ function Instrument({ platform, onStep, next, waiting }: { platform: Platform; o
           <p className="mt-1.5 text-xs">{v.followersNote}</p>
         </div>
         <dl className="order-3 grid grid-cols-2 gap-4 sm:grid-cols-1 sm:content-start sm:text-right">
-          {stat('Net, 28 days', signed(v.net))}
-          {stat('Growth, 28 days', v.growth == null ? UNKNOWN : `${signed(v.growth, 1)}%`)}
+          {stat(v.netTo ? `Net, 28 days to ${v.netTo}` : 'Net, 28 days', signed(v.net))}
+          {stat(v.netTo ? `Growth, 28 days to ${v.netTo}` : 'Growth, 28 days', v.growth == null ? UNKNOWN : `${signed(v.growth, 1)}%`)}
         </dl>
       </div>
       <div className="relative mt-4 h-32 px-8 sm:mt-2 sm:h-40 sm:px-[9%]">

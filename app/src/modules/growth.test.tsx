@@ -158,6 +158,16 @@ describe('Overview', () => {
     expect(weekSlots(s, '2026-01-05', 'x')).toHaveLength(1)
   })
 
+  it('dates old numbers and never reports an old day as news', () => {
+    const daily = Array.from({ length: 28 }, (_, i) => ({ date: `2026-01-${String(i + 1).padStart(2, '0')}`, views: 10, profileViews: 1, likes: 1, comments: 0, shares: 0, at: '', file: '' }))
+    const tk = { ...emptySnapshot(), daily }
+    const snaps = ['2026-01-02', '2026-01-28'].map((date, i) => ({ id: `S-${i}`, platform: 'tiktok' as const, date, count: 100 + i * 20, source: 'export', verified: true }))
+    expect(velocity('tiktok', snaps, tk, '2026-03-20', 1000)).toMatchObject({ views28d: 280, viewsTo: 'Jan 28', net: 20, netTo: 'Jan 28' })
+    const old = sinceYesterday(real(), tk, Date.parse('2026-03-20T12:00:00'), 'all')
+    expect(old.map((x) => x.key)).toEqual(['tiktok-stale'])
+    expect(sinceYesterday(real(), tk, Date.parse('2026-01-29T12:00:00'), 'all').map((x) => x.key)).toEqual(['tiktok-views'])
+  })
+
   it('reports only what came in since yesterday', () => {
     const now = Date.now()
     const s = real({ redemptions: [{ id: 'RD-1', couponId: 'CO-1', code: 'EP1', contentItemId: 'C-1', customer: '', amount: 'UNKNOWN', currency: '', at: new Date(now - 3_600_000).toISOString(), source: '', leadId: 'L-1' }, { id: 'RD-2', couponId: 'CO-1', code: 'OLD', contentItemId: 'C-1', customer: '', amount: 5, currency: 'USD', at: '2020-01-01T00:00:00Z', source: '', leadId: '' }] })

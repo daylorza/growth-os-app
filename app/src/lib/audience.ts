@@ -12,6 +12,9 @@ export interface Velocity {
   views28d: number | null
   engagementRate: number | null
   net: number | null
+  /** The last day the 28-day views and the 28-day follower change cover. null when unknown. */
+  viewsTo: string | null
+  netTo: string | null
   growth: number | null
   wave: Point[]
   waveLabel: string
@@ -21,7 +24,8 @@ export interface Velocity {
 /** One platform's numbers for the Overview instrument. Anything not observed is null and shown as UNKNOWN. */
 export function velocity(platform: Platform, snaps: FollowerSnapshot[], tk: TikTokSnapshot, today: string, goal: number): Velocity {
   const latest = latestSnapshot(snaps, platform)
-  const change = periodChange(snaps, platform, addDays(today, -28), today)
+  // Both windows end where the data ends, and say so: an old export must not read as this month.
+  const change = latest ? periodChange(snaps, platform, addDays(latest.date, -28), latest.date) : null
   const days = Array.from({ length: DAYS }, (_, i) => addDays(today, i - DAYS + 1))
   const window28 = platform === 'tiktok' ? viewWindow(tk.daily, 28) : null
   const w28 = window28?.coveredDays ? window28 : null
@@ -36,6 +40,8 @@ export function velocity(platform: Platform, snaps: FollowerSnapshot[], tk: TikT
     views28d: w28?.views ?? latest?.views28d ?? null,
     engagementRate: w28?.engagement ?? latest?.engagementRate ?? null,
     net: change?.net ?? null,
+    viewsTo: w28 ? shortDate(w28.to) : latest?.views28d != null ? shortDate(latest.date) : null,
+    netTo: change ? shortDate(change.end.date) : null,
     growth: change?.pct ?? null,
     // Followers barely move against their total, so the lines show the distance above the period's low.
     wave: first < 0 ? series : lift(series.slice(first), useViews),
