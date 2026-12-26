@@ -5,14 +5,17 @@ import { useEffect, useRef, useState } from 'react'
 import { Badge, Button, Card, CardTitle, ConfirmButton, CopyButton, Drawer, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
 import { addDays, parseDate, shortDate, today, weekRange } from '../lib/dates'
-import { CONTENT_STATUS, MODES, PILLARS, PLATFORM } from '../lib/labels'
+import { CONTENT_STATUS, MODES, PILLARS, PLATFORM, PLATFORMS } from '../lib/labels'
 import { useProfile } from '../lib/profile'
 import { nextId, publishLogError, scheduleError } from '../lib/rules'
 import { blankContent } from '../lib/seed'
 import { patch, remove, upsert, useAppState, useToday } from '../lib/store'
 import type { ContentItem, ContentStatus, PostMetrics, Profile } from '../lib/types'
 import { ownerName } from '../lib/profile'
+import { useSearchParams } from 'next/navigation'
 import { BufferQueue, CrossPost } from './CrossPost'
+import { startItem } from '../lib/pipeline'
+import { NextBriefCard, Pipeline } from './Pipeline'
 
 const statusTone: Record<ContentStatus, 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'> = {
   idea: 'neutral',
@@ -54,6 +57,25 @@ export default function ContentStudio() {
   const [view, setView] = useState<'calendar' | 'list'>('calendar')
   const [openId, setOpenId] = useState<string | null>(null)
   const open = s.content.find((c) => c.id === openId) ?? null
+  const params = useSearchParams()
+  const asked = params?.get('run') ?? null
+  const wantsNew = params?.get('new') === '1'
+  const [run, setRun] = useState<{ asked: string | null; id: string | null }>({ asked, id: asked })
+  // A new link while this screen is open (search, the queue) moves the pipeline to that item.
+  if (run.asked !== asked) setRun({ asked, id: asked })
+  const running = s.content.find((c) => c.id === run.id) ?? null
+  const top = useRef<HTMLDivElement>(null)
+  const go = (id: string | null) => {
+    setRun({ asked, id })
+    if (id) top.current?.scrollIntoView({ block: 'start' })
+  }
+  const made = useRef(false)
+  useEffect(() => {
+    if (!wantsNew || made.current) return
+    made.current = true
+    window.history.replaceState(null, '', '/studio')
+    setRun({ asked: null, id: startItem('tiktok', null) })
+  }, [wantsNew])
 
   const create = (date: string) => {
     const id = nextId('C', s.content)
@@ -71,18 +93,18 @@ export default function ContentStudio() {
   return (
     <>
       <PageHeader
-        eyebrow="Content Studio"
-        title="30-day calendar and scripts"
+        eyebrow="Content Engine"
+        title="Idea to live to learned"
         right={
           <>
-            <div className="flex rounded-lg border border-ink-600 p-0.5 text-sm">
+            <div className="flex rounded-full border border-ink-600 p-0.5 text-sm">
               {(['calendar', 'list'] as const).map((v) => (
-                <button key={v} onClick={() => setView(v)} aria-pressed={view === v} className={cx('rounded-md px-3 py-1.5 capitalize', view === v ? 'bg-ink-700 text-fg' : 'text-muted hover:text-fg')}>
+                <button key={v} onClick={() => setView(v)} aria-pressed={view === v} className={cx('rounded-full px-3.5 py-1.5 capitalize', view === v ? 'bg-fg/7 text-fg ring-1 ring-inset ring-fg/60' : 'text-muted hover:text-fg')}>
                   {v}
                 </button>
               ))}
             </div>
-            <Button variant="primary" onClick={() => create(today())}>
+            <Button variant="primary" onClick={() => go(startItem('tiktok', null))}>
               <Plus size={16} /> New brief
             </Button>
           </>
@@ -90,6 +112,14 @@ export default function ContentStudio() {
       >
         {p.agents.creative.name} drafts, {p.creatorName} approves. Approve a platform version and Buffer publishes it at your time, or publish it yourself and log the live link.
       </PageHeader>
+
+      <div ref={top} className="scroll-mt-20">
+        {running ? (
+          <Pipeline key={running.id} item={running} onClose={() => go(null)} onOpen={go} onDetails={() => setOpenId(running.id)} />
+        ) : (
+          <div className="mb-6 grid gap-4 lg:grid-cols-3">{PLATFORMS.map((x) => <NextBriefCard key={x} platform={x} onOpen={go} />)}</div>
+        )}
+      </div>
 
       {view === 'calendar' ? (
         <Card className="p-3 sm:p-5">
@@ -129,12 +159,12 @@ export default function ContentStudio() {
                           key={c.id}
                           onClick={() => setOpenId(c.id)}
                           className={cx(
-                            'truncate rounded px-1.5 py-1 text-left text-xs leading-tight',
+                            'truncate rounded-lg px-1.5 py-1.5 text-left text-xs leading-tight',
                             c.status === 'published' ? 'bg-ok/10 text-ok' : c.approval === 'approved' ? 'bg-accent/15 text-accent' : 'bg-ink-700',
                           )}
                           title={`${c.id} · ${c.title}`}
                         >
-                          <span className="font-mono opacity-70">{PLATFORM[c.platform]}</span> {c.title || 'Untitled'}
+                          <span className="text-muted">{PLATFORM[c.platform]}</span> {c.title || 'Untitled'}
                         </button>
                       ))}
                     </div>
@@ -344,7 +374,7 @@ function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }
             )}
           </div>
           {publishBlock && (
-            <p ref={blockRef} id={`${c.id}-publish-block`} role="alert" data-testid="publish-block" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
+            <p ref={blockRef} id={`${c.id}-publish-block`} role="alert" data-testid="publish-block" className="rounded-lg bg-ink-950/40 px-3 py-2 text-sm text-danger">
               {publishBlock}
             </p>
           )}

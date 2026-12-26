@@ -29,9 +29,9 @@ export async function AudienceSummary() {
   return (
     <section aria-label="Endpoint audience summary" className="mb-6 grid gap-4 md:grid-cols-3">
       {summaries.map((s) => (
-        <div key={s.platform} className="rounded-2xl border border-ink-600 bg-ink-800 p-5">
+        <div key={s.platform} className="glass edge rounded-[1.75rem] p-5">
           <div className="mb-3 flex items-baseline gap-2">
-            <h2 className="text-base font-medium">{PLATFORM[s.platform]}</h2>
+            <h2 className="label text-xs">{PLATFORM[s.platform]}</h2>
             <span className="text-xs text-faint">from the endpoint · {s.metrics.followers?.to ?? 'no data yet'}</span>
           </div>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">

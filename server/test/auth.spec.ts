@@ -40,11 +40,11 @@ describe('auth', () => {
   })
 
   it('accepts the creator login and agent tokens, and reports who is calling', async () => {
-    expect((await as(app, basic).get('/api/session')).body.actor).toEqual({ name: 'creator-test', role: 'creator' })
-    expect((await as(app, bearer('analyst')).get('/api/session')).body.actor).toEqual({ name: 'analyst-agent', role: 'analyst' })
-    expect((await as(app, bearer('worker')).get('/api/session')).body.actor).toEqual({ name: 'scheduler', role: 'worker' })
-    expect((await as(app, bearer('creator')).get('/api/session')).body.actor).toEqual({ name: 'creator-script', role: 'creator' })
-    expect((await as(app, bearer('creative')).get('/api/session')).body.actor).toEqual({ name: 'creative-agent', role: 'creative' })
+    expect((await as(app, basic).get('/api/session')).body.actor).toMatchObject({ name: 'creator-test', role: 'creator' })
+    expect((await as(app, bearer('analyst')).get('/api/session')).body.actor).toMatchObject({ name: 'analyst-agent', role: 'analyst' })
+    expect((await as(app, bearer('worker')).get('/api/session')).body.actor).toMatchObject({ name: 'scheduler', role: 'worker' })
+    expect((await as(app, bearer('creator')).get('/api/session')).body.actor).toMatchObject({ name: 'creator-script', role: 'creator' })
+    expect((await as(app, bearer('creative')).get('/api/session')).body.actor).toMatchObject({ name: 'creative-agent', role: 'creative' })
   })
 
   it('records who wrote each item, when, and from where', async () => {

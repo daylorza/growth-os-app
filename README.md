@@ -21,21 +21,21 @@ Requires Node 22.18+ and [pnpm](https://pnpm.io). Without an endpoint the dashbo
 
 | Module | What it does |
 |---|---|
-| Overview | Followers, growth target, weekly cadence, campaign week, today's priorities, what's waiting on you |
-| Audience Growth | TikTok, X and Threads follower history, 7/14/28-day views and engagement, audience signals, per-video table |
-| Content Studio | 30-day calendar and creative briefs: three hooks, script, visuals, caption, CTA, native X version. Per-platform captions and publish times for TikTok, Threads and X, approved one by one and published through Buffer, with a queue of what is on its way |
-| Engagement Hub | One queue for everyone who needs an answer (the agents add X, TikTok, Threads and Instagram comments and messages as drafts, with the account they came in on), a Resources list (what you give out), keyword campaigns tied to a resource and to specific posts (`{name}` fills in per person), and reply drafts that warn on prices, DM promises and repeats. The nav shows how many need action |
-| Agent Control | Copyable system prompts for the analyst and creative agents, handoff chain, weekly loop, handoff log |
-| Content Intelligence | Content mix vs targets, experiment log, weekly audience report, auto-drafted weekly report |
-| Brand & Revenue | Lead pipeline. Revenue only counts with evidence |
-| Goals & Accountability | 30-day plan, morning and evening check-ins, tasks with "smallest next action" for anything overdue |
-| Settings & Integrations | Workspace profile, account connectors, approved brief, draft-only permissions, backup and restore |
+| Overview | One platform's audience as light: followers, views, engagement, milestone. Everything waiting on you in one list, the week's queue, which hook wins, and what came in since yesterday |
+| Audience | TikTok, X and Threads follower history, 7/14/28-day views and engagement, audience signals, per-video table |
+| Content Engine | One flow per post: brief, hook, script, captions, your approval per platform, Buffer, numbers at 24h, 72h and 7 days, then the next brief from what worked. Plus the 30-day calendar |
+| Viral Hooks | Which hook format wins on one platform at one post age, every measured hook, the week per platform, content mix, experiments and reports |
+| Agents | Copyable system prompts for the analyst and creative agents, handoff chain, weekly loop, handoff log |
+| Settings | Workspace profile, account connectors, approved brief, draft-only permissions, backup and restore |
+| Inbox | One queue for TikTok, Threads, X and Instagram, including Buffer's Community inbox, with the channel named and repeat contacts flagged. Reply targets from Threads, drafts with their sources, a stagger queue, keyword campaigns with an auto-send switch, and the automatic DM log |
+| Leads & Coupons | One code per video, redemptions, and a lead for each. Revenue only counts with evidence |
+| Goals | 30-day plan, morning and evening check-ins, tasks with "smallest next action" for anything overdue |
 
 ![Audience Growth: TikTok export analytics](docs/screenshots/audience.png)
 
 ## Principles
 
-- **Creator-approved publishing only.** Approval gates are built into the flow. Buffer publishes a platform version only after you approved that version and its time; agents can draft captions but never approve, schedule or publish. A post can't be logged as published without your approval and a live URL. Sensitive comments can only be escalated, never auto-answered. Keyword campaigns stay off until there's a real resource to deliver.
+- **Creator-approved publishing only.** Approval gates are built into the flow. Buffer publishes a platform version only after you approved that version and its time; agents can draft captions but never approve, schedule or publish. A post can't be logged as published without your approval and a live URL. Sensitive comments can only be escalated, never auto-answered. Keyword campaigns stay off until there's a real resource to deliver, and their automatic DMs stay off until you, signed in, read the exact DM and switch it on.
 - **No invented numbers.** Unknown values stay `UNKNOWN`. Metrics show "Unavailable" rather than guessing. TikTok views and X impressions are never added together.
 - **Private by default.** With no endpoint configured, everything lives in your browser's local storage. With the optional endpoint (below), one authenticated server you host is the single source of truth for you and your agents. No tracking, no third-party accounts.
 
@@ -184,7 +184,7 @@ Pushes `private/workspace.json`, `private/endpoint-seed.json` (extra verified re
 
 ### Scheduler and analyst
 
-- **Scheduler** (`server/src/worker/dispatch-worker.ts`): `dispatch-worker.js daily` sends today's `daily_audit` to the analyst (idempotent per day); `dispatch-worker.js measure` sends `measure_request` 24h and 72h after a post is published; `dispatch-worker.js x` sends `x_refresh` (one X snapshot request on today's audit thread, idempotent per 4-hour UTC window); `dispatch-worker.js weekly` sends `weekly_refresh` to the creative agent (TikTok and Threads snapshots after Sunday's stats, idempotent per week); `dispatch-worker.js sweep` sends `engagement_sweep` to the creative agent (new TikTok, Threads and Instagram engagement into the queue as drafts, idempotent per 4-hour UTC window). It contains no LLM call and no platform call, and its key can only call `/api/dispatch/*`. The analyst agent reads X and the creative agent reads TikTok and Threads, each through its own connection; the creative agent has no webhook, so it picks the request up on its own scheduled run.
+- **Scheduler** (`server/src/worker/dispatch-worker.ts`): `dispatch-worker.js daily` sends today's `daily_audit` to the analyst (idempotent per day); `dispatch-worker.js measure` sends `measure_request` 24h, 72h and 7 days after a post is published; `dispatch-worker.js discover` sends `target_discovery` to the creative agent (fresh Threads reply targets with grounded drafts, idempotent per day); `dispatch-worker.js x` sends `x_refresh` (one X snapshot request on today's audit thread, idempotent per 4-hour UTC window); `dispatch-worker.js weekly` sends `weekly_refresh` to the creative agent (TikTok and Threads snapshots after Sunday's stats, idempotent per week); `dispatch-worker.js sweep` sends `engagement_sweep` to the creative agent (new TikTok, Threads and Instagram engagement into the queue as drafts, idempotent per 4-hour UTC window). It contains no LLM call and no platform call, and its key can only call `/api/dispatch/*`. The analyst agent reads X and the creative agent reads TikTok and Threads, each through its own connection; the creative agent has no webhook, so it picks the request up on its own scheduled run.
 - **Schedule:** TBD, to be filled in by the analyst agent once approved. The timers ship disabled (placeholder 08:00 daily, measurement hourly, X refresh every 4h plus a random 0-2h delay, TikTok and Threads refresh Sunday 8 PM US Eastern, engagement sweep every 4h plus a random 0-2h delay). Enable only after approval: `sudo systemctl enable --now growth-os-dispatch-daily.timer growth-os-dispatch-measure.timer growth-os-dispatch-x.timer growth-os-dispatch-weekly.timer growth-os-dispatch-sweep.timer`.
 - **Paste-in mode:** Agent Control → "Paste reply" stores the analyst's reply as an analysis handoff for `AUDIT-<date>`.
 
@@ -222,6 +222,18 @@ Run only one live dashboard. Once the endpoint is live, a local preview is a col
 2. `sudo systemctl start growth-os-buffer-channels && journalctl -u growth-os-buffer-channels -n 5` lists the organization and channels. With one channel per platform nothing else is needed; otherwise add `BUFFER_ORGANIZATION_ID=…` or `BUFFER_CHANNEL_TIKTOK=…` / `BUFFER_CHANNEL_THREADS=…` / `BUFFER_CHANNEL_X=…` to the same file.
 3. `sudo systemctl enable --now growth-os-buffer-sync.timer`. Logs: `journalctl -u growth-os-buffer-sync`.
 
+
+The same connector's `inbox` mode (`growth-os-buffer-inbox.timer`, every 30 minutes) reads comments and mentions from Buffer's Community inbox into the engagement queue. It only reads. Anything answered or dismissed in Buffer arrives as done, and a comment another connector already queued is skipped. Buffer marks this part of its API experimental, and it does not offer direct messages yet, so DMs still come from the creative agent's sweep.
+
+**Checkpoints.** The first Buffer read inside each window (24 to 48h, 72 to 120h, 7 to 10 days, by Buffer's own measuring time) is kept on the version and never changes. A missed window stays UNKNOWN. `GET /api/insights/hooks?platform=threads&checkpoint=h72` answers which hook format wins; it needs three measured posts for each of two formats and says UNKNOWN until then. `/api/insights/weekly` and `/api/insights/next-brief` build on the same numbers.
+
+**Threads reply targets.** Two sources, both read-only: the daily `target_discovery` request (`growth-os-dispatch-discover.timer`), and `threads-connector.js discover` (`growth-os-threads-discover.timer`), which calls Threads keyword search. Meta returns only your own posts from that search until it approves the app for `threads_keyword_search`; after approval set `THREADS_KEYWORD_SEARCH=1` in `/etc/growth-os/threads.env` and authorize again at `/start`. Search terms live in Inbox → Reply targets. The API refuses an outreach item for anyone who was ever in the queue, under any spelling.
+
+**Campaign auto-send.** Growth OS contacts nobody itself. When a campaign's auto-send is on, the creative agent asks `POST /api/campaign-deliveries/permits` for one engagement item and gets a single-use permit with the exact DM, or a refusal. The API checks that the comment holds the keyword, the post is one of the campaign's, the text is the one the creator read, the person was never contacted, and a stagger slot is free. The agent reports back on `/api/campaign-deliveries/{id}/result`. Only the creator's own sign-in can switch it on, never a key, and any change to the campaign or its resource stops it.
+
+**Stripe connector (read-only).** Put a restricted key with read access to Checkout Sessions, Coupons and Promotion Codes in `/etc/growth-os/stripe.env` as `STRIPE_RESTRICTED_KEY=…`, then `sudo systemctl enable --now growth-os-stripe-pull.timer`. Create the same code in Stripe and under Leads & Coupons, one per video. Each paid checkout that used it becomes one redemption and one lead.
+
+**Client workspaces.** A second tenant is configuration. Add it to `/var/lib/growth-os/tenants.json` (readable by the app user only): `[{ "id": "client1", "env": { "GROWTH_OS_USER": "…", "GROWTH_OS_PASS": "…", "GROWTH_OS_CREATIVE_KEY": "…" } }]`, with the same names as the main workspace. It gets its own login on the same dashboard, its own keys and webhooks, and its own database (`growth_os_client1`). The credential decides the workspace, so no request can name another one. Its connectors are the same workers run with that workspace's `GROWTH_OS_CREATOR_KEY` and its own Buffer, Threads and Stripe env files; the installer does not create those units yet.
 
 ### Stack mapping
 

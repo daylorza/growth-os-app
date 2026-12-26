@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Button, Card, CardTitle, Checkbox, ConfirmButton, Empty, Field, Input, Mono, PageHeader, Select } from '../components/ui'
+import { LightLine } from '../components/Light'
 import { addDays, shortDate } from '../lib/dates'
 import { PLATFORM, PLATFORMS } from '../lib/labels'
 import { fmt, latestSnapshot, per1k, periodChange, profileToFollow, sortedSnapshots } from '../lib/metrics'
@@ -106,7 +107,7 @@ function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snap
         <h2 className="text-sm text-muted">{PLATFORM[platform]} followers</h2>
         {latest && <Badge tone={latest.verified ? 'ok' : 'warn'}>{latest.verified ? 'Verified' : 'Unverified'}</Badge>}
       </div>
-      <div className="mt-3 text-3xl font-semibold tabular-nums xl:text-4xl">{latest ? latest.count.toLocaleString('en-US') : 'UNKNOWN'}</div>
+      <div className="mt-3 text-3xl figure xl:text-4xl">{latest ? latest.count.toLocaleString('en-US') : 'UNKNOWN'}</div>
       <p className="mt-1 text-xs text-faint">{latest ? `As of ${shortDate(latest.date)} · ${latest.source}` : 'No snapshot recorded'}</p>
       <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-ink-600 pt-4 text-sm">
         <div>
@@ -126,7 +127,7 @@ function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snap
             <span>Follower trend</span>
             <span>{shortDate(series[0].date)}–{shortDate(series[series.length - 1].date)} · {series.length} snapshots</span>
           </div>
-          <Sparkline points={series.map((x) => x.count)} />
+          <LightLine points={series.map((x) => x.count)} className="mt-3 h-12" />
           <p className="mt-1 text-xs text-faint">Snapshots are equally spaced; the vertical scale fits the values shown.</p>
           <details className="mt-2 text-xs text-muted">
             <summary className="cursor-pointer hover:text-fg">View trend data</summary>
@@ -140,28 +141,12 @@ function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snap
   )
 }
 
-function Sparkline({ points }: { points: number[] }) {
-  if (points.length < 2) return null
-  const w = 300
-  const h = 48
-  const min = Math.min(...points)
-  const max = Math.max(...points)
-  const span = max - min || 1
-  const d = points
-    .map((v, i) => `${i ? 'L' : 'M'}${((i / (points.length - 1)) * w).toFixed(1)},${(h - ((v - min) / span) * (h - 4) - 2).toFixed(1)}`)
-    .join(' ')
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="mt-2 h-12 w-full" preserveAspectRatio="none" aria-hidden>
-      <path d={d} fill="none" stroke="var(--color-accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-    </svg>
-  )
-}
-
 function SnapshotForm({ snaps }: { snaps: FollowerSnapshot[] }) {
   const empty = { platform: 'tiktok' as Platform, date: useToday(), count: '', source: '', verified: false }
   const [f, setF] = useState(empty)
   const valid = f.count !== '' && Number(f.count) >= 0 && f.source.trim()
   const sorted = [...snaps].sort((a, b) => b.date.localeCompare(a.date))
+  const [all, setAll] = useState(false)
   return (
     <Card className="mt-4">
       <CardTitle>Manual follower snapshots</CardTitle>
@@ -184,7 +169,7 @@ function SnapshotForm({ snaps }: { snaps: FollowerSnapshot[] }) {
       </form>
       {sorted.length > 0 && (
         <ul className="mt-5 divide-y divide-ink-700 text-sm">
-          {sorted.map((x) => (
+          {(all ? sorted : sorted.slice(0, 8)).map((x) => (
             <li key={x.id} className="flex items-center gap-3 py-2">
               <Mono>{x.date}</Mono>
               <span className="w-14">{PLATFORM[x.platform]}</span>
@@ -198,6 +183,7 @@ function SnapshotForm({ snaps }: { snaps: FollowerSnapshot[] }) {
           ))}
         </ul>
       )}
+      {sorted.length > 8 && <Button size="sm" variant="ghost" className="mt-3" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${sorted.length}`}</Button>}
     </Card>
   )
 }

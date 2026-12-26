@@ -15,14 +15,14 @@ import {
 import { cx } from '../lib/cx'
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cx('rounded-2xl border border-ink-600/80 bg-ink-800 p-5 shadow-[0_8px_28px_rgb(0_0_0/0.12)]', className)}>{children}</section>
+  return <section className={cx('glass edge rounded-[1.75rem] p-5 sm:p-6', className)}>{children}</section>
 }
 
 export function CardTitle({ icon, children, right }: { icon?: ReactNode; children: ReactNode; right?: ReactNode }) {
   return (
-    <div className="mb-4 flex items-center gap-3">
+    <div className="mb-5 flex flex-wrap items-center gap-3">
       {icon && <span className="text-accent">{icon}</span>}
-      <h2 className="text-base font-medium">{children}</h2>
+      <h2 className="label text-xs">{children}</h2>
       {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
     </div>
   )
@@ -30,11 +30,11 @@ export function CardTitle({ icon, children, right }: { icon?: ReactNode; childre
 
 type Tone = 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'
 const tones: Record<Tone, string> = {
-  neutral: 'bg-ink-700 text-fg',
-  accent: 'bg-accent/15 text-accent',
-  ok: 'bg-ok/10 text-ok',
-  warn: 'bg-warn/10 text-warn',
-  danger: 'bg-danger/10 text-danger',
+  neutral: 'bg-ink-950/25 text-fg',
+  accent: 'bg-ink-950/25 text-accent ring-1 ring-inset ring-accent/60',
+  ok: 'bg-ink-950/25 text-ok ring-1 ring-inset ring-ok/35',
+  warn: 'bg-ink-950/30 text-warn ring-1 ring-inset ring-warn/45',
+  danger: 'bg-ink-950/40 text-danger ring-1 ring-inset ring-danger/60',
 }
 
 export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
@@ -47,10 +47,10 @@ export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: R
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
-  primary: 'bg-accent text-ink-950 hover:bg-accent/90 font-medium',
-  secondary: 'bg-ink-700 text-fg hover:bg-ink-600 border border-ink-600',
-  ghost: 'text-muted hover:text-fg hover:bg-ink-700',
-  danger: 'text-danger hover:bg-danger/10 border border-danger/30',
+  primary: 'btn-primary text-fg font-medium',
+  secondary: 'text-fg ring-1 ring-inset ring-fg/35 hover:bg-fg/8 hover:ring-fg/60',
+  ghost: 'text-muted hover:text-fg hover:bg-fg/8',
+  danger: 'text-danger ring-1 ring-inset ring-danger/50 hover:bg-ink-950/20',
 }
 
 export function Button({
@@ -64,8 +64,8 @@ export function Button({
       type="button"
       {...props}
       className={cx(
-        'inline-flex items-center justify-center gap-1.5 rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-        size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-2 text-sm',
+        'inline-flex items-center justify-center gap-1.5 rounded-full whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-50',
+        size === 'sm' ? 'min-h-7 px-3 py-1 text-xs' : 'min-h-10 px-4.5 py-2 text-sm',
         variants[variant],
         className,
       )}
@@ -77,7 +77,7 @@ export function ConfirmButton({ message, onConfirm, children, ...props }: Omit<B
   const [confirming, setConfirming] = useState(false)
   if (!confirming) return <Button {...props} onClick={() => setConfirming(true)}>{children}</Button>
   return (
-    <span role="alert" className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-ink-900 p-2 text-sm text-fg">
+    <span role="alert" className="inline-flex flex-wrap items-center gap-2 rounded-2xl border border-warn/50 bg-ink-900 p-2 text-sm text-fg">
       <span>{message}</span>
       <Button size="sm" variant="danger" disabled={props.disabled} onClick={() => { if (!props.disabled) { setConfirming(false); onConfirm() } }}>Confirm</Button>
       <Button size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
@@ -86,7 +86,7 @@ export function ConfirmButton({ message, onConfirm, children, ...props }: Omit<B
 }
 
 const inputBase =
-  'w-full rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-fg placeholder:text-faint focus:border-accent/60'
+  'well w-full rounded-xl border border-ink-600/70 px-3.5 py-2.5 text-sm text-fg placeholder:text-faint/90 focus:border-accent/80 read-only:border-transparent'
 
 export function Field({
   label,
@@ -192,10 +192,10 @@ export function Drawer({
   if (!open) return null
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden />
-      <div ref={dialogRef} role="dialog" aria-modal aria-labelledby={titleId} tabIndex={-1} className="relative flex h-full w-full max-w-2xl flex-col border-l border-ink-600 bg-ink-900">
+      <div className="absolute inset-0 bg-ink-950/60 backdrop-blur-sm" onClick={onClose} aria-hidden />
+      <div ref={dialogRef} role="dialog" aria-modal aria-labelledby={titleId} tabIndex={-1} className="relative flex h-full w-full max-w-2xl flex-col border-l border-fg/35 bg-ink-800 shadow-[-30px_0_60px_-20px_rgb(24_10_6/0.7)]">
         <header className="flex items-center gap-3 border-b border-ink-600 px-4 py-4 sm:px-6">
-          <div id={titleId} className="min-w-0 flex-1 text-base font-medium">{title}</div>
+          <div id={titleId} className="min-w-0 flex-1 text-base">{title}</div>
           <Button variant="ghost" size="sm" className="min-h-11 min-w-11" onClick={onClose} aria-label="Close">
             <X size={16} />
           </Button>
@@ -211,9 +211,9 @@ export function PageHeader({ eyebrow, title, right, children }: { eyebrow: strin
   return (
     <header className="mb-6 flex flex-wrap items-start gap-4">
       <div className="min-w-0 flex-[1_1_20rem]">
-        <p className="text-xs tracking-widest text-muted uppercase">{eyebrow}</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
-        {children && <p className="mt-2 max-w-2xl text-sm text-muted">{children}</p>}
+        <p className="label text-fg">{eyebrow}</p>
+        <h1 className="mt-2 text-2xl tracking-wide sm:text-3xl">{title}</h1>
+        {children && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-fg">{children}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {right}
@@ -227,9 +227,9 @@ export function Stat({ label, value, icon, note }: { label: string; value: React
     <Card className="flex flex-col">
       <div className="flex items-start justify-between text-sm text-muted">
         <span>{label}</span>
-        {icon && <span className="rounded-xl border border-accent/20 bg-accent/10 p-2 text-accent">{icon}</span>}
+        {icon && <span className="text-accent">{icon}</span>}
       </div>
-      <div className="mt-4 text-3xl font-semibold tracking-tight tabular-nums">{value}</div>
+      <div className="figure mt-4 text-3xl">{value}</div>
       {note && <div className="mt-2 text-sm leading-relaxed text-muted">{note}</div>}
     </Card>
   )
@@ -237,7 +237,7 @@ export function Stat({ label, value, icon, note }: { label: string; value: React
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-ink-600 px-5 py-8 text-center">
+    <div className="rounded-2xl border border-dashed border-ink-600 px-5 py-8 text-center">
       <p className="text-sm font-medium">{title}</p>
       {children && <div className="mt-2 text-sm text-muted">{children}</div>}
     </div>
@@ -261,10 +261,10 @@ export function CopyButton({ text, label = 'Copy', size = 'sm' }: { text: string
 }
 
 export function Notice({ tone = 'warn', children }: { tone?: Tone; children: ReactNode }) {
-  return <div className={cx('rounded-lg px-3 py-2 text-xs', tones[tone])}>{children}</div>
+  return <div className={cx('rounded-xl px-3.5 py-2.5 text-xs leading-relaxed', tones[tone])}>{children}</div>
 }
 
-export const Mono = ({ children }: { children: ReactNode }) => <span className="font-mono text-xs text-muted">{children}</span>
+export const Mono = ({ children }: { children: ReactNode }) => <span className="text-xs tracking-wide text-muted tabular-nums">{children}</span>
 
 export function Checkbox({ checked, onChange, label, strike = true }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; strike?: boolean }) {
   return (
@@ -273,7 +273,7 @@ export function Checkbox({ checked, onChange, label, strike = true }: { checked:
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-faint bg-ink-600 checked:border-accent checked:bg-accent"
+        className="mt-0.5 size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-faint bg-ink-950/25 checked:border-accent checked:bg-accent"
       />
       <span className={cx(checked && strike && 'text-muted line-through')}>{label}</span>
     </label>
@@ -284,8 +284,8 @@ export function Checkbox({ checked, onChange, label, strike = true }: { checked:
 export function ProgressBar({ pct, label }: { pct: number | null; label: string }) {
   if (pct == null) return <div className="h-2 w-full rounded-full border border-dashed border-ink-600" role="img" aria-label={`${label}: unknown`} />
   return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-ink-600" role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-      <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${pct}%` }} />
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-ink-950/40" role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+      <div className="h-full rounded-full bg-accent shadow-[0_0_12px_rgb(255_236_226/0.8)] transition-[width] duration-700" style={{ width: `${pct}%` }} />
     </div>
   )
 }

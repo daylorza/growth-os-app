@@ -6,7 +6,7 @@ import { refresh, useSyncStatus } from '../lib/store'
 export function SyncBanner() {
   const s = useSyncStatus()
   if (s.mode === 'local' && !s.error) return null
-  const tone = s.error ? 'border-warn/40 bg-warn/5' : 'border-ink-600 bg-ink-900'
+  const tone = s.error ? 'border-warn/40 bg-ink-950/30' : 'border-ink-600 bg-ink-900'
   return (
     <div role="status" className={`mb-6 flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-2.5 text-xs ${tone}`}>
       <span className="font-mono tracking-wide text-muted uppercase">{s.mode === 'endpoint' ? 'Endpoint' : s.mode}</span>

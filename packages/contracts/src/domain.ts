@@ -90,6 +90,16 @@ export interface TargetMetrics {
   values: TargetMetric[]
 }
 
+/** Post ages that are kept for comparison: the first Buffer read inside each window. */
+export const CHECKPOINTS = ['h24', 'h72', 'd7'] as const
+export type Checkpoint = (typeof CHECKPOINTS)[number]
+export interface TargetCheckpoint {
+  measuredAt: string
+  /** The post's age when Buffer measured it. */
+  ageHours: number
+  values: TargetMetric[]
+}
+
 export interface PublishTarget {
   platform: Platform
   caption: string
@@ -104,6 +114,8 @@ export interface PublishTarget {
   error: string
   /** Read from Buffer once the version is sent. Unset until then. */
   metrics?: TargetMetrics
+  /** Metrics frozen at 24h, 72h and 7 days. A missed checkpoint stays absent (UNKNOWN); a recorded one never changes. */
+  checkpoints?: Partial<Record<Checkpoint, TargetCheckpoint>>
   /** Set by the creator when retrying a failed version: once Buffer's post is deleted, it returns to draft. Only while cancelled. */
   retry?: boolean
 }
@@ -138,6 +150,10 @@ export interface ContentItem extends BaseDoc {
   mediaUrl?: string
   /** Platform versions to publish through Buffer, at most one per platform. Unset on older items. */
   targets?: PublishTarget[]
+  /** The hook this post opens with. Ties its numbers to a hook format. */
+  leadHook?: HookKind
+  /** The measured post this brief was generated from, e.g. "C-004 · threads · 72h". */
+  learnedFrom?: string
 }
 
 export const COMMENT_CATEGORIES = ['question', 'technical', 'appreciation', 'criticism', 'client_inquiry', 'collaboration', 'spam', 'sensitive'] as const
@@ -146,6 +162,8 @@ export type ReplyStatus = (typeof REPLY_STATUSES)[number]
 /** How a reply is delivered: publicly under the comment, or as a direct message. */
 export const REPLY_CHANNELS = ['comment', 'dm'] as const
 export type ReplyChannel = (typeof REPLY_CHANNELS)[number]
+
+export const ENGAGEMENT_KINDS = ['inbound', 'outreach'] as const
 
 export interface Engagement extends BaseDoc {
   platform: EngagementPlatform
@@ -164,6 +182,14 @@ export interface Engagement extends BaseDoc {
   note: string
   createdAt: string
   updatedAt: string
+  /** inbound: someone wrote to the creator. outreach: a post found by discovery that is worth a reply. Unset: inbound. */
+  kind?: (typeof ENGAGEMENT_KINDS)[number]
+  /** The creator's post a comment sits under, when sourcePost links to the comment itself. Campaigns match on it. */
+  postUrl?: string
+  /** The search term that found an outreach target. */
+  searchTerm?: string
+  /** The stagger slot the API gives an approved reply. It cannot be marked sent before this. */
+  sendAfter?: string
 }
 
 export const HANDOFF_TYPES = ['analysis', 'brief', 'result', 'question', 'approval'] as const
@@ -253,6 +279,59 @@ export interface KeywordRule extends BaseDoc {
   resourceId: string
   /** Only comments on these posts count. Empty: any post. */
   postUrls: string[]
+  /** Only the creator, signed in herself, switches this on. Any change to the campaign switches it off. */
+  autoSend?: boolean
+  /** The exact DM the creator saw when switching auto-send on ({name} still a placeholder). */
+  autoSendText?: string
+  autoSendAt?: string
+}
+
+/**
+ * One automatic campaign DM: a single-use permit the API issues to the creative agent, then its result.
+ * One per campaign, platform and person, so nobody gets the same DM twice.
+ */
+export const DELIVERY_RESULTS = ['delivered', 'not_delivered'] as const
+export interface CampaignDelivery extends BaseDoc {
+  campaignId: string
+  keyword: string
+  engagementId: string
+  platform: EngagementPlatform
+  /** Who got it. */
+  recipient: string
+  /** Which post they commented on. */
+  postUrl: string
+  /** The only text this permit covers. */
+  text: string
+  status: 'issued' | (typeof DELIVERY_RESULTS)[number]
+  issuedAt: string
+  issuedTo: string
+  /** When the agent reported the result. */
+  resultAt: string
+  note: string
+}
+
+/** A coupon code tied to the video that revealed it. */
+export interface Coupon extends BaseDoc {
+  code: string
+  contentItemId: string
+  offer: string
+  percentOff: Metric
+  active: boolean
+}
+
+export interface Redemption extends BaseDoc {
+  couponId: string
+  code: string
+  contentItemId: string
+  /** Who redeemed it, e.g. the checkout email. Stays in the database. */
+  customer: string
+  amount: Metric
+  currency: string
+  at: string
+  source: string
+  /** The checkout session id. The same one never counts twice. */
+  externalId: string
+  leadId: string
 }
 
 /** Something the creator gives out, e.g. a guide or a product link. Agents read it; only the creator edits it. */
@@ -315,6 +394,11 @@ export interface Settings {
   tiktokGoal: number
   weeklyTikTokTarget: number
   planChecks: Record<string, boolean>
+  /** Threads searches for fresh reply targets. */
+  searchTerms?: string[]
+  /** Minutes between two outgoing replies, and the most in any 24 hours. */
+  replyGapMinutes?: number
+  replyDailyCap?: number
 }
 
 /** Singleton documents live in one collection keyed by id. */
@@ -345,6 +429,7 @@ export interface Brief extends CreativeDoc {
 }
 
 export const HOOK_KINDS = ['curiosity', 'opinion', 'outcome'] as const
+export type HookKind = (typeof HOOK_KINDS)[number]
 export interface Hook extends CreativeDoc {
   kind: (typeof HOOK_KINDS)[number]
   text: string
@@ -360,7 +445,7 @@ export interface Caption extends CreativeDoc {
   hashtags: string
 }
 
-export const EVENTS = ['daily_audit', 'brief_created', 'analysis_created', 'post_published', 'measure_request', 'x_refresh', 'weekly_refresh', 'engagement_sweep', 'experiment_logged', 'approval_given'] as const
+export const EVENTS = ['daily_audit', 'brief_created', 'analysis_created', 'post_published', 'measure_request', 'x_refresh', 'weekly_refresh', 'engagement_sweep', 'target_discovery', 'experiment_logged', 'approval_given'] as const
 export type EventName = (typeof EVENTS)[number]
 
 /** Body of every webhook POST. `handoffId` is the idempotency key. */

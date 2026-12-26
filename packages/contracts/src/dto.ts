@@ -16,6 +16,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
   Min,
   ValidateBy,
@@ -26,9 +27,12 @@ import { JSONSchema } from 'class-validator-jsonschema'
 import {
   APPROVALS,
   COMMENT_CATEGORIES,
+  CHECKPOINTS,
   CONTENT_STATUSES,
   DECISIONS,
+  DELIVERY_RESULTS,
   DRAFT_STATUSES,
+  ENGAGEMENT_KINDS,
   ENGAGEMENT_PLATFORMS,
   EXPERIMENT_STATUSES,
   HANDOFF_TYPES,
@@ -45,6 +49,7 @@ import {
   TARGET_METRIC_UNITS,
   TARGET_STATUSES,
   type AudienceSnapshot,
+  type Checkpoint,
   type CheckIn,
   type ContentItem,
   type Decision,
@@ -52,6 +57,7 @@ import {
   type Engagement,
   type Experiment,
   type HandoffType,
+  type HookKind,
   type Lead,
   type Owner,
   type Platform,
@@ -114,6 +120,18 @@ export class TargetMetricsDto {
   @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => TargetMetricDto) values: TargetMetricDto[]
 }
 
+export class TargetCheckpointDto {
+  @IsISO8601() measuredAt: string
+  @IsNumber() @Min(0) ageHours: number
+  @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => TargetMetricDto) values: TargetMetricDto[]
+}
+
+export class TargetCheckpointsDto {
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetCheckpointDto) h24?: TargetCheckpointDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetCheckpointDto) h72?: TargetCheckpointDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetCheckpointDto) d7?: TargetCheckpointDto
+}
+
 export class PublishTargetDto {
   @IsIn(PLATFORMS) platform: Platform
   @OptionalText() caption?: string
@@ -124,6 +142,7 @@ export class PublishTargetDto {
   @IsOptional() @Matches(/^(|https:\/\/\S+)$/, { message: 'liveUrl must be an https link' }) @MaxLength(2000) liveUrl?: string
   @OptionalText(2000) error?: string
   @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetMetricsDto) metrics?: TargetMetricsDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetCheckpointsDto) checkpoints?: TargetCheckpointsDto
   @IsOptional() @IsBoolean() retry?: boolean
 }
 
@@ -157,6 +176,8 @@ export class CreateContentDto {
   /** Public https link Buffer fetches at publish time. Not a signed or expiring link. */
   @IsOptional() @Matches(/^(|https:\/\/\S+)$/, { message: 'mediaUrl must be a public https link' }) @MaxLength(2000) mediaUrl?: string
   @IsOptional() @IsArray() @ArrayMaxSize(PLATFORMS.length) @ValidateNested({ each: true }) @Type(() => PublishTargetDto) targets?: PublishTargetDto[]
+  @IsOptional() @IsIn(HOOK_KINDS) leadHook?: HookKind
+  @OptionalText(200) learnedFrom?: string
   @IsOptional() @IsBoolean() demo?: boolean
 }
 export class UpdateContentDto extends PartialType(CreateContentDto) {}
@@ -269,6 +290,11 @@ export class CreateEngagementDto {
   @OptionalText() note?: string
   @OptionalText() createdAt?: string
   @OptionalText() updatedAt?: string
+  @IsOptional() @IsIn(ENGAGEMENT_KINDS) kind?: Engagement['kind']
+  @OptionalText(2000) postUrl?: string
+  @OptionalText(200) searchTerm?: string
+  /** Set by the API when a reply is approved. A value sent here is ignored. */
+  @OptionalText(40) sendAfter?: string
   @IsOptional() @IsBoolean() demo?: boolean
 }
 export class UpdateEngagementDto extends PartialType(CreateEngagementDto) {}
@@ -467,6 +493,59 @@ export class SettingsDto {
   @IsNumber() tiktokGoal: number
   @IsNumber() weeklyTikTokTarget: number
   @IsObject() planChecks: Record<string, boolean>
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(100, { each: true }) searchTerms?: string[]
+  @IsOptional() @IsNumber() @Min(5) @Max(1440) replyGapMinutes?: number
+  @IsOptional() @IsNumber() @Min(1) @Max(50) replyDailyCap?: number
+}
+
+// ---------- campaigns, coupons, insights ----------
+
+export class AutoDeliveryDto {
+  @IsBoolean() on: boolean
+  /** The exact DM as shown to the creator. Must match what the campaign would deliver now. */
+  @OptionalText() text?: string
+}
+
+export class DeliveryPermitDto {
+  @Matches(ID_PATTERN) engagementId: string
+}
+
+export class DeliveryResultDto {
+  @IsIn(DELIVERY_RESULTS) result: (typeof DELIVERY_RESULTS)[number]
+  /** The text that was delivered. Must equal the permit's text. */
+  @RequiredText() text: string
+  @OptionalText(1000) note?: string
+}
+
+export class CreateCouponDto {
+  @IsOptional() @Matches(ID_PATTERN) id?: string
+  @Matches(/^[A-Za-z0-9_-]{3,40}$/, { message: 'code must be 3 to 40 letters, digits, - or _' }) code: string
+  @Matches(ID_PATTERN) contentItemId: string
+  @OptionalText(300) offer?: string
+  @IsOptional() @IsMetric() percentOff?: number | 'UNKNOWN'
+  @IsOptional() @IsBoolean() active?: boolean
+  @IsOptional() @IsBoolean() demo?: boolean
+}
+export class UpdateCouponDto extends PartialType(CreateCouponDto) {}
+
+export class CreateRedemptionDto {
+  @RequiredText(40) code: string
+  @OptionalText(300) customer?: string
+  @IsOptional() @IsMetric() amount?: number | 'UNKNOWN'
+  @OptionalText(10) currency?: string
+  @IsOptional() @IsISO8601() at?: string
+  @RequiredText(200) source: string
+  @OptionalText(200) externalId?: string
+}
+
+export class HookQuery {
+  @IsIn(PLATFORMS, { message: 'platform must be tiktok, x or threads. Platforms are never combined.' }) platform: Platform
+  @IsOptional() @IsIn(CHECKPOINTS) checkpoint?: Checkpoint
+}
+
+export class WeekQuery {
+  @IsOptional() @Matches(ISO_DATE) from?: string
+  @IsOptional() @Matches(ISO_DATE) to?: string
 }
 
 /** A dashboard backup (Settings → Export backup) or a private workspace file, plus optional extras. */
@@ -485,6 +564,7 @@ export class ImportDto {
   @IsOptional() @IsArray() tasks?: object[]
   @IsOptional() @IsArray() checkins?: object[]
   @IsOptional() @IsArray() handoffs?: object[]
+  @IsOptional() @IsArray() coupons?: object[]
   @IsOptional() @IsObject() tiktokVault?: object
   @IsOptional() @IsString() @MaxLength(200_000) masterPrompt?: string
   @IsOptional() @IsString() @MaxLength(300) label?: string

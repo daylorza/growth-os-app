@@ -27,6 +27,10 @@ export const WRITE_ACCESS = {
   keywords: ['creator'],
   resources: ['creator'],
   checkins: ['creator'],
+  coupons: ['creator'],
+  redemptions: ['creator'],
+  /** The creative agent only through a permit for one exact campaign DM, checked in the deliveries service. */
+  campaign_deliveries: ['creator', 'creative'],
   tiktok_vault: ['creator'],
   migrations: ['creator'],
 } as const satisfies Record<string, readonly Role[]>
