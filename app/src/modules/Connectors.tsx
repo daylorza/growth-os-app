@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { Wait } from '../components/fx'
 import { Badge, Button, Card, CardTitle, ConfirmButton, Input, Notice } from '../components/ui'
 import { CONNECTORS, type ConnectorDef } from '../lib/connectors'
 import { shortDate } from '../lib/dates'
@@ -74,7 +75,7 @@ function ConnectorRow({ c, server, connection, onConnections }: { c: ConnectorDe
   const setHandle = (key: HandleKey, v: string) => update((st) => ({ ...st, profile: { ...st.profile, handles: { ...st.profile.handles, [key]: v } } }))
 
   return (
-    <details className="well rounded-2xl border border-ink-600/50">
+    <details className="well rounded-2xl">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3 px-4 py-3">
         <span className="w-24 text-sm font-medium">{c.name}</span>
         <span className="min-w-32 flex-1 truncate text-xs text-muted">{handles.join(' · ') || 'No handle set'}</span>
@@ -139,22 +140,29 @@ function ConnectorRow({ c, server, connection, onConnections }: { c: ConnectorDe
 function SyncTikTokButton() {
   const s = useAppState()
   const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   return (
     <>
       <Button
         size="sm"
+        disabled={busy}
         onClick={async () => {
+          setBusy(true)
+          setMsg(null)
           try {
             const snap = await syncTikTok()
             update((st) => ({ ...st, tiktokImport: st.tiktokImport ? mergeSnapshots(st.tiktokImport, snap) : snap }))
             setMsg('Synced.')
           } catch (e) {
             setMsg((e as Error).message)
+          } finally {
+            setBusy(false)
           }
         }}
       >
         Sync now
       </Button>
+      <Wait active={busy} state="searching">Reading your TikTok numbers</Wait>
       {msg && <span className="text-xs text-muted" role="status">{msg} {s.tiktokImport && `(${s.tiktokImport.exports.length} sources in this browser)`}</span>}
     </>
   )

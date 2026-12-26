@@ -36,7 +36,9 @@ pnpm workspace: run `pnpm install` once at the repo root (`app`, `server`, `pack
 DTOs, domain types, the collection ownership table and the route table. Change a DTO or route here, then `pnpm openapi` and commit `openapi.json` (tests and the build fail if it is stale). The server's routes must equal the route table.
 
 ## Look
-Rose glass: one warm hue, tokens in `app/src/app/globals.css` (`glass`, `edge`, `well`, `orb`, `label`, `figure`), charts as light in `components/Light.tsx`. Text on every surface keeps WCAG AA; stay with the tokens, and re-check contrast when you lighten a surface.
+Neutral surfaces in light and dark, tokens in `app/src/app/globals.css` (`glass` card, `well` recessed stage, `edge`, `orb`, `figure`, `spectrum`). Dark is the default token set, `[data-theme='light']` overrides it; `src/lib/theme.ts` holds the choice and `themeScript.ts` sets it before first paint. Never hardcode a colour in a component: use a token so both themes work. Text on every surface keeps WCAG AA in both.
+
+Motion comes from the libraries at https://libraries.dev (MIT; read `https://libraries.dev/llms/<package>.md` before changing a prop). Each has one job, so an effect always means the same thing: `border-beam` the next thing that needs a yes and saves over 3 s, `thinking-orbs` waits over 2 s, `liquid-gooey` selection and quick actions, `voice-glow` dictation, `voice-ring` the briefing, `distortion-waves` an approval turning into its receipt, `bot-avatars` the two agents, `metal-fx` the composer's send button only, `img-fx` the cover maker (loads `three` on demand). Wrappers are in `components/fx.tsx`. Never show an effect for work that is not happening, and never two on neighbouring elements. All of them respect reduced motion.
 
 ## Workspaces
 - No `private/` folder: the app shows a fictional sample creator with generated data, plus a "Make it yours" setup.

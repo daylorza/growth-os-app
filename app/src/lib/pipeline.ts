@@ -2,7 +2,7 @@ import { hookText, type nextBrief } from '@growth-os/contracts/dist/src/engine'
 import { addDays, fromLocalInput, today } from './dates'
 import { MIN_LEAD_MINUTES, nextId } from './rules'
 import { blankContent } from './seed'
-import { getState, upsert } from './store'
+import { getState, patch, upsert } from './store'
 import type { ContentItem, HookKind, Platform } from './types'
 
 export const STEPS = ['Brief', 'Hook', 'Script', 'Captions', 'Approve', 'Live', 'Learn'] as const
@@ -37,5 +37,13 @@ export function startItem(platform: Platform, learned: ReturnType<typeof nextBri
   const id = nextId('C', s.content)
   const base = { ...blankContent(id, today()), owner: 'creator' as const, platform }
   upsert('content', learned ? { ...base, title: learned.title, pillar: learned.pillar as ContentItem['pillar'], format: learned.format, audience: learned.audience, objective: learned.objective, talkingPoints: learned.talkingPoints, learnedFrom: learned.learnedFrom, ...(learned.leadHook ? { leadHook: learned.leadHook, [HOOK_FIELD[learned.leadHook]]: learned.hook } : {}) } : base)
+  return id
+}
+
+/** A sentence becomes a brief. The first line is the idea; anything after it goes to the script notes. */
+export function startFromText(text: string, platform: Platform): string {
+  const [first, ...rest] = text.trim().split('\n')
+  const id = startItem(platform, null)
+  patch('content', id, { title: first.trim(), ...(rest.join('\n').trim() ? { talkingPoints: rest.join('\n').trim() } : {}) })
   return id
 }

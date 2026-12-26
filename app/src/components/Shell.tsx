@@ -1,6 +1,6 @@
 'use client'
 
-import { Activity, Bell, Bot, CalendarDays, Coins, LayoutGrid, LogOut, Menu, MessageCircle, Search, SlidersHorizontal, Target, TriangleAlert, UserRound, Users, X, type LucideIcon } from 'lucide-react'
+import { Activity, Bell, Bot, CalendarDays, Coins, LayoutGrid, LogOut, Menu, MessageCircle, Moon, Search, ShieldCheck, SlidersHorizontal, Sun, Target, UserRound, Users, X, type LucideIcon } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -8,12 +8,16 @@ import { cx } from '../lib/cx'
 import { ENGAGEMENT_PLATFORM } from '../lib/labels'
 import { useProfile } from '../lib/profile'
 import { useAppState, useSyncStatus } from '../lib/store'
+import { setTheme, useMounted, useTheme } from '../lib/theme'
 import { useDropDemoTikTokBaseline } from '../lib/tiktokData'
 import { ago, useNow } from '../lib/useNow'
 import { agentLastSeen, KIND_LABEL, waitingOn, type Waiting } from '../lib/waiting'
 import { SetupDrawer } from '../modules/Setup'
+import { BriefingDrawer } from './Briefing'
+import { AgentBot } from './fx'
+import { QuickMenu } from './QuickMenu'
 import { SyncBanner } from './SyncBanner'
-import { Drawer, Input } from './ui'
+import { Button, Drawer, Input } from './ui'
 
 interface Route {
   slug: string
@@ -40,7 +44,7 @@ const ROUTES = [...COMMAND, ...DAILY]
 
 /** The spiral from the layout reference, as thin line work. */
 const Mark = () => (
-  <svg viewBox="0 0 40 40" className="size-10 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden>
+  <svg viewBox="0 0 40 40" className="size-9 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
     {[0, 60, 120, 180, 240, 300].map((r) => (
       <path key={r} d="M20 14.5C25 10 31 11.500 35 17" transform={`rotate(${r} 20 20)`} />
     ))}
@@ -51,7 +55,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const [navOpen, setNavOpen] = useState(false)
   const [setupOpen, setSetupOpen] = useState(false)
-  const [panel, setPanel] = useState<'search' | 'waiting' | null>(null)
+  const [panel, setPanel] = useState<'search' | 'waiting' | 'briefing' | null>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
   const closeMenuButton = useRef<HTMLButtonElement>(null)
   useDropDemoTikTokBaseline()
@@ -94,7 +98,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [navOpen])
 
-  const item = (r: Route, number?: number) => {
+  const item = (r: Route) => {
     const active = r.slug === route.slug
     return (
       <Link
@@ -102,130 +106,131 @@ export default function Shell({ children }: { children: ReactNode }) {
         href={r.href}
         onClick={() => setNavOpen(false)}
         aria-current={active ? 'page' : undefined}
-        className={cx('group flex items-center gap-3.5 rounded-2xl px-3.5 py-2.5 transition-colors', active ? 'edge edge-bright bg-fg/5' : 'hover:bg-fg/6')}
+        className={cx('flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors', active ? 'bg-fg/9 text-fg' : 'text-muted hover:bg-fg/5 hover:text-fg')}
       >
-        <r.icon size={19} strokeWidth={1.4} className="shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm">
-            {number && <span className="text-muted tabular-nums">{String(number).padStart(2, '0')} / </span>}
-            {r.label}
-          </span>
-          <span className="block truncate text-xs text-muted">{r.slug === 'agents' ? `${profile.agents.analyst.name} and ${profile.agents.creative.name}` : r.description}</span>
-        </span>
-        {badge[r.slug] > 0 && (
-          <span className="rounded-full px-2 py-0.5 text-xs tabular-nums ring-1 ring-inset ring-fg/70" aria-label={`${badge[r.slug]} waiting`}>
-            {badge[r.slug]}
-          </span>
-        )}
+        <r.icon size={17} className="shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">{r.label}</span>
+        {badge[r.slug] > 0 && <span className="rounded-full bg-fg/9 px-2 py-0.5 text-xs text-fg tabular-nums" aria-label={`${badge[r.slug]} waiting`}>{badge[r.slug]}</span>}
       </Link>
     )
   }
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[17.5rem_1fr]">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[15.5rem_1fr]">
       <a href="#main-content" className="sr-only z-50 rounded-full bg-accent px-4 py-2 text-sm font-medium text-ink-950 focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
         Skip to content
       </a>
       <aside
         id="main-navigation"
         className={cx(
-          'fixed inset-y-0 left-0 z-40 w-[min(19rem,100vw)] flex-col overflow-y-auto border-r border-fg/20 bg-ink-800 p-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-[17.5rem] lg:bg-ink-950/20',
+          'fixed inset-y-0 left-0 z-40 w-[min(18rem,100vw)] flex-col overflow-y-auto border-r border-ink-700 bg-ink-900 p-3 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-[15.5rem]',
           navOpen ? 'flex' : 'hidden',
         )}
       >
-        <div className="flex items-center gap-3 px-1 pt-2 pb-5">
+        <div className="flex items-center gap-2.5 px-2 pt-2 pb-5">
           <Mark />
           <div className="min-w-0">
-            <div className="truncate text-base font-light tracking-[0.12em] [font-stretch:122%]">{brand}</div>
-            <div className="text-[0.6875rem] tracking-[0.06em] text-muted uppercase">Growth Operating System</div>
+            <div className="truncate text-sm font-semibold tracking-tight">{brand}</div>
+            <div className="text-xs text-muted">Growth Operating System</div>
           </div>
           <button ref={closeMenuButton} className="ml-auto flex size-11 items-center justify-center lg:hidden" onClick={() => { setNavOpen(false); menuButton.current?.focus() }} aria-label="Close menu">
             <X size={18} />
           </button>
         </div>
-        <nav aria-label="Main" className="flex flex-col gap-1">
-          <div className="label border-t border-fg/20 px-2 pt-5 pb-3">Command center</div>
-          {COMMAND.map((r, i) => item(r, i + 1))}
-          <div className="label mt-3 px-2 pt-3 pb-2">Daily</div>
-          {DAILY.map((r) => item(r))}
+        <nav aria-label="Main" className="flex flex-col gap-0.5">
+          {COMMAND.map(item)}
+          <div className="label px-3 pt-5 pb-2 text-xs text-muted">Daily</div>
+          {DAILY.map(item)}
         </nav>
         <div className="mt-auto pt-6">
-          <Link href={waiting.find((w) => ['failed', 'content', 'version'].includes(w.kind))?.href ?? '/studio'} onClick={() => setNavOpen(false)} className="edge edge-bright flex items-center gap-3 rounded-2xl bg-fg/5 px-4 py-3 transition-colors hover:bg-fg/8">
-            <TriangleAlert size={19} strokeWidth={1.4} className="shrink-0" aria-hidden />
-            <span className="min-w-0">
-              <span className="label block text-[0.625rem]">Buffer gate</span>
-              <span className="block text-xs">{gate ? `${gate} need${gate === 1 ? 's' : ''} your approval` : 'Approval required. Nothing waiting'}</span>
-            </span>
+          <AgentRoster now={now} onPick={() => setNavOpen(false)} />
+          <Link href={waiting.find((w) => ['failed', 'content', 'version'].includes(w.kind))?.href ?? '/studio'} onClick={() => setNavOpen(false)} className="edge glass mt-3 block rounded-2xl p-3.5 transition-colors hover:bg-fg/6">
+            <span className="flex items-center gap-2 text-[0.8125rem] font-medium"><ShieldCheck size={16} className="shrink-0" aria-hidden /> Buffer gate</span>
+            <span className={cx('mt-1.5 block text-xs', gate ? 'text-warn' : 'text-ok')}>{gate ? `${gate} need${gate === 1 ? 's' : ''} your approval` : 'Approval required. Nothing waiting'}</span>
+            <span className="mt-1.5 block text-xs leading-relaxed text-muted">Only what {profile.creatorName} approved goes out, at the time {profile.creatorName} set.</span>
           </Link>
-          <p className="mt-4 px-1 text-xs leading-relaxed text-muted">
-            Posts go out only through Buffer, per version {profile.creatorName} approved, at the time {profile.creatorName} set.
-          </p>
           {syncMode !== 'local' && (
             <form method="post" action="/auth/logout" className="mt-2">
-              <button type="submit" className="flex min-h-9 items-center gap-2 px-1 text-xs text-muted hover:text-fg">
-                <LogOut size={14} /> Sign out
+              <button type="submit" className="flex min-h-9 items-center gap-2 px-3 text-xs text-muted hover:text-fg">
+                <LogOut size={14} aria-hidden /> Sign out
               </button>
             </form>
           )}
         </div>
       </aside>
-      {navOpen && <div className="fixed inset-0 z-30 bg-ink-950/60 lg:hidden" onClick={() => setNavOpen(false)} aria-hidden />}
+      {navOpen && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setNavOpen(false)} aria-hidden />}
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-fg/15 bg-ink-800/90 px-4 py-2.5 backdrop-blur-xl sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-20 flex items-center gap-2 bg-ink-900/85 px-4 py-2.5 backdrop-blur-xl sm:px-6 lg:px-8">
           <button ref={menuButton} onClick={() => setNavOpen(true)} aria-label="Open menu" aria-expanded={navOpen} aria-controls="main-navigation" className="-ml-2 flex size-11 items-center justify-center lg:hidden">
-            <Menu size={20} strokeWidth={1.4} />
+            <Menu size={20} />
           </button>
-          <span className="label min-w-0 flex-1 truncate">{route.label}</span>
-          <AgentStatus now={now} />
-          <button type="button" onClick={() => setPanel('search')} aria-label="Search" className="orb size-11">
-            <Search size={17} strokeWidth={1.4} />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium lg:invisible">{route.label}</span>
+          <button type="button" onClick={() => setPanel('search')} aria-label="Search" className="orb h-10 gap-2 px-3 text-[0.8125rem] text-muted sm:pr-2 sm:pl-3.5">
+            <Search size={16} aria-hidden />
+            <span className="hidden sm:inline">Search</span>
+            <kbd className="hidden rounded-full bg-fg/7 px-2 py-0.5 font-sans text-xs sm:inline">⌘K</kbd>
           </button>
-          <button type="button" onClick={() => setPanel('waiting')} aria-label={`Waiting on you: ${waiting.length}`} className="orb size-11">
-            <Bell size={17} strokeWidth={1.4} />
-            {waiting.length > 0 && <span className="absolute -top-0.5 -right-1 min-w-5 rounded-full bg-accent px-1 text-center text-[0.6875rem] leading-5 font-medium text-ink-950 tabular-nums" aria-hidden>{waiting.length > 99 ? '99+' : waiting.length}</span>}
+          <ThemeToggle />
+          <button type="button" onClick={() => setPanel('waiting')} aria-label={`Waiting on you: ${waiting.length}`} className="orb size-10">
+            <Bell size={16} aria-hidden />
+            {waiting.length > 0 && <span className="absolute -top-1 -right-1 min-w-5 rounded-full bg-action px-1 text-center text-[0.6875rem] leading-5 font-semibold text-white tabular-nums" aria-hidden>{waiting.length > 99 ? '99+' : waiting.length}</span>}
           </button>
-          <Link href="/settings" className="orb size-11" aria-label={`${profile.creatorName}'s profile and settings`}>
-            <UserRound size={17} strokeWidth={1.4} />
+          <Link href="/settings" className="orb size-10" aria-label={`${profile.creatorName}'s profile and settings`}>
+            <UserRound size={16} aria-hidden />
           </Link>
         </header>
-        <main id="main-content" tabIndex={-1} className="mx-auto max-w-[92rem] px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8">
+        <main id="main-content" tabIndex={-1} className="mx-auto max-w-[84rem] px-4 pt-4 pb-28 outline-none sm:px-6 lg:px-8">
           {profile.sample && (
-            <div className="edge well mb-6 flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm">
-              <span className="min-w-0 flex-1">
-                You're exploring <strong>{profile.creatorName}</strong>, a fictional sample creator. All names, handles and numbers here are made up.
+            <div className="well mb-6 flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm">
+              <span className="min-w-0 flex-1 text-muted">
+                You're exploring <strong className="text-fg">{profile.creatorName}</strong>, a fictional sample creator. All names, handles and numbers here are made up.
               </span>
-              <button className="btn-primary min-h-9 rounded-full px-4 text-sm" onClick={() => setSetupOpen(true)}>
-                Make it yours
-              </button>
+              <Button size="sm" className="min-h-9 px-4" onClick={() => setSetupOpen(true)}>Make it yours</Button>
             </div>
           )}
           <SyncBanner />
           {children}
         </main>
+        <QuickMenu onBriefing={() => setPanel('briefing')} />
         <SetupDrawer open={setupOpen} onClose={() => setSetupOpen(false)} />
         <Drawer open={panel === 'waiting'} onClose={() => setPanel(null)} title={`Waiting on ${profile.creatorName}`}>
           <WaitingList items={waiting} onPick={() => setPanel(null)} />
         </Drawer>
+        <BriefingDrawer open={panel === 'briefing'} onClose={() => setPanel(null)} />
         <SearchDrawer open={panel === 'search'} onClose={() => setPanel(null)} />
       </div>
     </div>
   )
 }
 
-/** When each agent last wrote something. There is no live connection to report, so this never says "online". */
-function AgentStatus({ now }: { now: number | null }) {
-  const s = useAppState()
-  if (now == null) return null
+function ThemeToggle() {
+  const theme = useTheme()
+  const next = theme === 'dark' ? 'light' : 'dark'
+  const Icon = theme === 'dark' ? Sun : Moon
   return (
-    <ul className="hidden items-center gap-4 pr-2 text-xs md:flex" aria-label="Agent activity">
+    <button type="button" className="orb size-10" aria-label={`Switch to ${next} mode`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTheme(next, { x: r.x + r.width / 2, y: r.y + r.height / 2 }) }}>
+      {useMounted() && <Icon size={16} aria-hidden />}
+    </button>
+  )
+}
+
+/** When each agent last wrote something. There is no live connection to report, so this never says "online". */
+function AgentRoster({ now, onPick }: { now: number | null; onPick: () => void }) {
+  const s = useAppState()
+  return (
+    <ul aria-label="Agent activity">
       {(['analyst', 'creative'] as const).map((role) => {
         const at = agentLastSeen(s, role)
-        const fresh = !!at && now - Date.parse(at) < 86_400_000
         return (
-          <li key={role} className="flex items-center gap-2">
-            <span className={cx('size-2 rounded-full', fresh ? 'bg-fg shadow-[0_0_8px_1px_rgb(255_240_230/0.8)]' : 'ring-1 ring-fg/80')} aria-hidden />
-            {s.profile.agents[role].name}: {at ? ago(at, now) : 'no activity yet'}
+          <li key={role}>
+            <Link href="/agents" onClick={onPick} className="flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-fg/5">
+              <AgentBot role={role} at={at} now={now} />
+              <span className="min-w-0">
+                <span className="block truncate text-[0.8125rem] font-medium">{s.profile.agents[role].name}</span>
+                <span className="block truncate text-xs text-muted">{at && now != null ? `Last wrote ${ago(at, now)}` : 'No activity yet'}</span>
+              </span>
+            </Link>
           </li>
         )
       })}
@@ -240,11 +245,11 @@ export function WaitingList({ items, onPick }: { items: Waiting[]; onPick?: () =
     <div className="flex flex-col gap-5">
       {kinds.map((k) => (
         <section key={k} aria-label={KIND_LABEL[k]}>
-          <h3 className="label mb-2">{KIND_LABEL[k]}</h3>
+          <h3 className="mb-2 text-xs font-medium text-muted">{KIND_LABEL[k]}</h3>
           <ul className="flex flex-col gap-2">
             {items.filter((i) => i.kind === k).map((i) => (
               <li key={i.key}>
-                <Link href={i.href} onClick={onPick} className="edge block rounded-2xl bg-fg/5 px-4 py-3 text-sm transition-colors hover:bg-fg/8">
+                <Link href={i.href} onClick={onPick} className="block rounded-2xl bg-fg/4 px-4 py-3 text-sm transition-colors hover:bg-fg/8">
                   <span className="block truncate">{i.title}</span>
                   <span className="block truncate text-xs text-muted">{i.detail}</span>
                 </Link>
@@ -279,7 +284,7 @@ function SearchDrawer({ open, onClose }: { open: boolean; onClose: () => void })
       <ul className="mt-3 flex flex-col gap-2">
         {hits.map((h) => (
           <li key={h.key}>
-            <Link href={h.href} onClick={onClose} className="edge block rounded-2xl bg-fg/5 px-4 py-3 text-sm hover:bg-fg/8">
+            <Link href={h.href} onClick={onClose} className="block rounded-2xl bg-fg/4 px-4 py-3 text-sm hover:bg-fg/8">
               <span className="block truncate">{h.title}</span>
               <span className="block truncate text-xs text-muted">{h.detail}</span>
             </Link>

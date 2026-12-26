@@ -2,10 +2,12 @@
 
 import { Lock } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { Segmented } from '../components/fx'
 import { Badge, Button, Card, CardTitle, Checkbox, ConfirmButton, Field, Input, Notice, PageHeader, Textarea } from '../components/ui'
 import { BRIEF_FIELDS, UNKNOWN, withProject } from '../lib/labels'
 import { hasPrivateWorkspace } from '../lib/private'
 import { exportJSON, importJSON, resetAll, update, useAppState, useSyncStatus } from '../lib/store'
+import { setTheme, useThemeChoice, type ThemeChoice } from '../lib/theme'
 import type { BriefKey, Profile, Settings as SettingsT } from '../lib/types'
 import ConnectorsCard from './Connectors'
 import { ProfileFields } from './Setup'
@@ -21,6 +23,17 @@ const PERMISSIONS = [
 
 const looksLikeSecret = (v: string) =>
   /\b(password|passcode|pwd|2fa|otp|auth(entication)? code|verification code)\b/i.test(v) || /(^|\s)\d{6}(\s|$)/.test(v)
+
+const THEMES: readonly (readonly [ThemeChoice, string])[] = [['system', 'Match this device'], ['light', 'Light'], ['dark', 'Dark']]
+
+function Appearance() {
+  return (
+    <Card className="mt-4">
+      <CardTitle right={<Segmented label="Theme" options={THEMES} value={useThemeChoice()} onChange={(t) => setTheme(t)} />}>Appearance</CardTitle>
+      <p className="text-sm text-muted">Saved in this browser only.</p>
+    </Card>
+  )
+}
 
 export default function Settings() {
   const s = useAppState()
@@ -43,6 +56,8 @@ export default function Settings() {
 
       <Notice tone="danger">Never enter passwords, two-factor codes or authentication codes anywhere in this dashboard.</Notice>
 
+      <Appearance />
+
       <Card className="mt-4">
         <CardTitle right={s.profile.sample && <Badge>Fictional sample</Badge>}>Workspace profile</CardTitle>
         <ProfileFields value={s.profile} withHandles={false} onChange={(profile: Profile) => update((st) => ({ ...st, profile }))} />
@@ -55,7 +70,7 @@ export default function Settings() {
         <div className="flex flex-col gap-6">
           {groups.map((g) => (
             <fieldset key={g} className="grid gap-4 sm:grid-cols-2">
-              <legend className="mb-3 text-xs tracking-widest text-accent uppercase">{withProject(g, s.profile.projectName)}</legend>
+              <legend className="mb-3 text-xs text-fg font-medium">{withProject(g, s.profile.projectName)}</legend>
               {BRIEF_FIELDS.filter((f) => f.group === g).map((f) => {
                 const v = s.brief[f.key]
                 return (
@@ -105,7 +120,7 @@ export default function Settings() {
           <ul className="flex flex-col divide-y divide-ink-700">
             <li className="flex items-center justify-between py-2.5 text-sm">
               <span>Publish through Buffer</span>
-              <Badge tone="accent">Only what {s.profile.creatorName} approves, at the time set</Badge>
+              <Badge tone="accent">Only what {s.profile.creatorName} approves</Badge>
             </li>
             {PERMISSIONS.map((p) => (
               <li key={p} className="flex items-center justify-between py-2.5 text-sm">

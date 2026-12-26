@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { Plus, Trash2 } from 'lucide-react'
 import { groundingFor, nextSlot, ungrounded } from '@growth-os/contracts/dist/src/engine'
 import { useEffect, useState } from 'react'
+import { Segmented } from '../components/fx'
 import { Badge, Button, Card, CardTitle, ConfirmButton, CopyButton, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
 import { nowStamp, shortDateTime, today } from '../lib/dates'
@@ -54,25 +55,11 @@ export default function EngagementHub() {
       </PageHeader>
 
       <Card>
-        <div className="mb-4 flex flex-wrap gap-1" role="group" aria-label="Filter engagement queue">
-          {Object.entries(TABS).map(([k, t]) => {
-            const n = s.engagements.filter((e) => inTab(e, t)).length
-            return (
-              <button
-                key={k}
-                onClick={() => setTab(k)}
-                aria-pressed={tab === k}
-                className={cx('min-h-9 rounded-full px-4 text-sm', tab === k ? 'bg-fg/7 text-fg ring-1 ring-inset ring-fg/60' : 'text-muted hover:text-fg')}
-              >
-                {t.label} <span className="ml-1 text-xs tabular-nums">{n}</span>
-              </button>
-            )
-          })}
+        <div className="mb-3">
+          <Segmented label="Filter engagement queue" value={tab} onChange={setTab} options={Object.entries(TABS).map(([k, t]) => [k, <>{t.label} <span className="text-xs text-muted tabular-nums">{s.engagements.filter((e) => inTab(e, t)).length}</span></>] as const)} />
         </div>
-        <div className="mb-5 flex flex-wrap gap-1.5" role="group" aria-label="Channel">
-          {(['all', ...Object.keys(ENGAGEMENT_PLATFORM)] as (EngagementPlatform | 'all')[]).map((p) => (
-            <button key={p} type="button" aria-pressed={channel === p} onClick={() => setChannel(p)} className={cx('min-h-8 rounded-full px-3.5 text-xs', channel === p ? 'edge edge-bright bg-fg/7' : 'ring-1 ring-inset ring-fg/30 hover:bg-fg/8')}>{p === 'all' ? 'All channels' : ENGAGEMENT_PLATFORM[p]}</button>
-          ))}
+        <div className="mb-5">
+          <Segmented size="sm" label="Channel" value={channel} onChange={setChannel} options={(['all', ...Object.keys(ENGAGEMENT_PLATFORM)] as (EngagementPlatform | 'all')[]).map((p) => [p, p === 'all' ? 'All channels' : ENGAGEMENT_PLATFORM[p]] as const)} />
         </div>
         {list.length === 0 ? (
           <Empty title={tab === 'todo' ? 'Inbox clear' : 'Nothing here yet'}>
@@ -214,13 +201,13 @@ function EngagementCard({ e }: { e: Engagement }) {
   }
 
   return (
-    <article id={e.id} className={cx('scroll-mt-20 well rounded-2xl border p-4', e.status === 'escalated' ? 'border-danger/40' : 'border-ink-600')}>
+    <article id={e.id} className={cx('scroll-mt-20 well rounded-2xl p-4', e.status === 'escalated' && 'ring-1 ring-inset ring-danger/50')}>
       <header className="flex flex-wrap items-center gap-2 text-xs">
         <Mono>{e.id}</Mono>
         <span className="text-muted">{ENGAGEMENT_PLATFORM[e.platform]}{e.account ? ` · ${e.account}` : ''}</span>
         {e.author && <span className="text-muted">@{e.author.replace(/^@/, '')}</span>}
         {link ? (
-          <a href={link} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+          <a href={link} target="_blank" rel="noopener noreferrer" className="py-1 text-accent hover:underline">
             Open on {ENGAGEMENT_PLATFORM[e.platform]} ↗
           </a>
         ) : (
@@ -371,10 +358,10 @@ function Resources({ resources, keywords }: { resources: Resource[]; keywords: K
       <p className="mb-4 text-sm text-muted">What you give out: guides, templates, product links. Keyword campaigns deliver one of these, and only these.</p>
       <div className="flex flex-col gap-2">
         {resources.map((r) => (
-          <div key={r.id} className="flex flex-wrap items-center gap-3 well rounded-2xl border border-ink-600/50 px-4 py-3 text-sm">
+          <div key={r.id} className="flex flex-wrap items-center gap-3 well rounded-2xl px-4 py-3 text-sm">
             <Mono>{r.id}</Mono>
             <span className="font-medium">{r.name}</span>
-            <a href={r.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-accent hover:underline">{r.url}</a>
+            <a href={r.url} target="_blank" rel="noopener noreferrer" className="min-w-24 flex-1 truncate py-1 text-accent hover:underline">{r.url}</a>
             {r.description && <span className="w-full text-xs text-muted">{r.description}</span>}
             <CopyButton text={r.url} label="Copy link" />
             <ConfirmButton
@@ -449,7 +436,7 @@ function KeywordRules({ rules, resources }: { rules: KeywordRule[]; resources: R
       </p>
       <div className="flex flex-col gap-3">
         {rules.map((r) => (
-          <details key={r.id} className="group well rounded-2xl border border-ink-600/50">
+          <details key={r.id} className="group well rounded-2xl">
             <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3">
               <span className="font-mono text-sm">{r.keyword}</span>
               <Badge tone={r.active ? 'ok' : 'neutral'}>{r.active ? 'Active' : 'Inactive'}</Badge>

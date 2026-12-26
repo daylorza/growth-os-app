@@ -70,7 +70,7 @@ export default function BrandRevenue() {
       )}
 
       <Card className="mt-4">
-        <CardTitle right={<Link href="/settings" className="text-xs text-accent">Edit in brief</Link>}>Approved offers and resources</CardTitle>
+        <CardTitle right={<Link href="/settings" className="py-1.5 text-xs font-medium text-accent hover:underline">Edit in brief</Link>}>Approved offers and resources</CardTitle>
         <dl className="grid gap-4 text-sm sm:grid-cols-3">
           {([['offers', 'Offers'], ['landingPage', 'Landing page'], ['contactRoute', 'Contact route']] as const).map(([k, label]) => (
             <div key={k}>

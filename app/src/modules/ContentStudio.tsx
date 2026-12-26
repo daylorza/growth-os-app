@@ -2,6 +2,7 @@
 
 import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { Segmented } from '../components/fx'
 import { Badge, Button, Card, CardTitle, ConfirmButton, CopyButton, Drawer, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
 import { addDays, parseDate, shortDate, today, weekRange } from '../lib/dates'
@@ -97,13 +98,7 @@ export default function ContentStudio() {
         title="Idea to live to learned"
         right={
           <>
-            <div className="flex rounded-full border border-ink-600 p-0.5 text-sm">
-              {(['calendar', 'list'] as const).map((v) => (
-                <button key={v} onClick={() => setView(v)} aria-pressed={view === v} className={cx('rounded-full px-3.5 py-1.5 capitalize', view === v ? 'bg-fg/7 text-fg ring-1 ring-inset ring-fg/60' : 'text-muted hover:text-fg')}>
-                  {v}
-                </button>
-              ))}
-            </div>
+            <Segmented label="View" value={view} onChange={setView} options={(['calendar', 'list'] as const).map((v) => [v, <span key={v} className="capitalize">{v}</span>] as const)} />
             <Button variant="primary" onClick={() => go(startItem('tiktok', null))}>
               <Plus size={16} /> New brief
             </Button>
@@ -139,9 +134,9 @@ export default function ContentStudio() {
                     <div
                       key={d}
                       className={cx(
-                        'group flex min-h-24 flex-col gap-1 rounded-lg border p-1.5 text-left',
-                        inCampaign ? 'bg-ink-900' : 'bg-ink-800',
-                        d === t ? 'border-accent/60' : inCampaign ? 'border-ink-600' : 'border-transparent',
+                        'group flex min-h-24 flex-col gap-1 rounded-xl border p-1.5 text-left',
+                        inCampaign && 'bg-stage',
+                        d === t ? 'border-accent/60' : inCampaign ? 'border-ink-700' : 'border-transparent',
                       )}
                     >
                       <div className="flex items-center justify-between">
@@ -374,7 +369,7 @@ function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }
             )}
           </div>
           {publishBlock && (
-            <p ref={blockRef} id={`${c.id}-publish-block`} role="alert" data-testid="publish-block" className="rounded-lg bg-ink-950/40 px-3 py-2 text-sm text-danger">
+            <p ref={blockRef} id={`${c.id}-publish-block`} role="alert" data-testid="publish-block" className="rounded-lg bg-fg/6 px-3 py-2 text-sm text-danger">
               {publishBlock}
             </p>
           )}

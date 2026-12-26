@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { signInAgainIf401 } from '../lib/remote'
 import type { DecisionState as State } from '../lib/rules'
 import { refresh } from '../lib/store'
+import { Wait } from './fx'
 import { Button, ConfirmButton, Field, Textarea } from './ui'
 
 type Decision = 'approve' | 'request_changes' | 'kill'
@@ -56,6 +57,7 @@ export function DecisionButtons({ id, state: initial }: { id: string; state: Sta
         {state === 'killed' ? 'Killed' : 'Kill'}
       </ConfirmButton>
       {editingNote && <div className="w-full space-y-2"><Field label="What should change?">{(fieldId) => <Textarea id={fieldId} value={note} onChange={(e) => setNote(e.target.value)} />}</Field><div className="flex gap-2"><Button size="sm" disabled={busy} onClick={() => decide('request_changes')}>Submit changes</Button><Button size="sm" disabled={busy} onClick={() => { setEditingNote(false); setNote('') }}>Cancel</Button></div></div>}
+      <Wait active={busy} state="working">Telling the agents</Wait>
       {error && <span role="alert" className="text-xs text-danger">{error}</span>}
     </div>
   )

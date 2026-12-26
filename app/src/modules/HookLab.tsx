@@ -34,14 +34,14 @@ export function HookLab() {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,8fr)_minmax(0,5fr)]">
         <Card>
           <CardTitle>Which hook wins</CardTitle>
-          <p className="mb-6 text-lg leading-snug font-light" aria-live="polite">{w.answer}</p>
+          <p className="mb-6 text-lg leading-snug font-medium" aria-live="polite">{w.answer}</p>
           <dl className="grid gap-5">
             {w.kinds.map((k) => (
               <div key={k.kind} className="grid grid-cols-[6rem_1fr_auto] items-center gap-4 text-sm">
                 <dt className="capitalize">{k.kind}</dt>
                 <dd className="contents">
                   <span aria-hidden className="flex h-5 items-center">
-                    {k.medianReach == null ? <span className="w-full border-b border-dashed border-fg/40" /> : <span className={cx('h-[3px] rounded-full bg-fg', w.winner === k.kind ? 'shadow-[0_0_14px_2px_rgb(255_240_230/0.75)]' : 'opacity-70')} style={{ width: `${(k.medianReach / top) * 100}%` }} />}
+                    {k.medianReach == null ? <span className="w-full border-b border-dashed border-fg/40" /> : <span className={cx('h-2 rounded-full', w.winner === k.kind ? 'spectrum' : 'bg-fg/25')} style={{ width: `${(k.medianReach / top) * 100}%` }} />}
                   </span>
                   <span className="text-right text-xs tabular-nums">{num(k.medianReach)} median, {k.posts} post{k.posts === 1 ? '' : 's'}</span>
                 </dd>

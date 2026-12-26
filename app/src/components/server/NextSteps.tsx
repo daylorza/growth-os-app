@@ -25,7 +25,7 @@ export async function NextSteps() {
         {steps.map(
           (n) =>
             n && (
-              <article key={n.contentItem.id} className="flex flex-col gap-2 glass edge rounded-[1.75rem] p-4 text-sm">
+              <article key={n.contentItem.id} className="flex flex-col gap-2 glass edge rounded-3xl p-4 text-sm">
                 <header className="flex flex-wrap items-baseline gap-2">
                   <span className="font-mono text-xs text-faint">{n.contentItem.id}</span>
                   <span className="font-medium">{n.contentItem.title || 'Untitled'}</span>

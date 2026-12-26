@@ -152,7 +152,7 @@ function SnapshotForm({ snaps }: { snaps: FollowerSnapshot[] }) {
       <CardTitle>Manual follower snapshots</CardTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">TikTok follower history comes from exports automatically. Record X, or anything an export doesn't cover, here.</p>
       <form
-        className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[8rem_10rem_8rem_1fr_auto_auto]"
+        className="grid grid-cols-[minmax(0,1fr)] items-end gap-3 sm:grid-cols-2 xl:grid-cols-[8rem_10rem_8rem_1fr_auto_auto]"
         onSubmit={(e) => {
           e.preventDefault()
           if (!valid) return
@@ -170,7 +170,7 @@ function SnapshotForm({ snaps }: { snaps: FollowerSnapshot[] }) {
       {sorted.length > 0 && (
         <ul className="mt-5 divide-y divide-ink-700 text-sm">
           {(all ? sorted : sorted.slice(0, 8)).map((x) => (
-            <li key={x.id} className="flex items-center gap-3 py-2">
+            <li key={x.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 sm:flex-nowrap">
               <Mono>{x.date}</Mono>
               <span className="w-14">{PLATFORM[x.platform]}</span>
               <span className="w-16 tabular-nums">{x.count.toLocaleString('en-US')}</span>

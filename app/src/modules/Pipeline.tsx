@@ -1,16 +1,19 @@
 'use client'
 
 import { CHECKPOINT_HOURS, CHECKPOINT_LABEL, hookText, hookWinner, nextBrief } from '@growth-os/contracts/dist/src/engine'
+import { DistortionWave } from 'distortion-waves'
 import { Check, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { PlatformPills } from './Overview'
+import { CoverMaker } from '../components/CoverMaker'
+import { StatusOrb } from '../components/fx'
 import { Badge, Button, ConfirmButton, Empty, Field, Input, Notice, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
 import { fromLocalInput, shortDateTime, toLocalInput } from '../lib/dates'
 import { PLATFORM, PLATFORMS, TARGET_STATUS, TARGET_TONE, UNKNOWN } from '../lib/labels'
 import { done, firstOpen, HOOK_FIELD, proposeTime, startItem, STEPS, type Step } from '../lib/pipeline'
 import { mediaUrlError, targetApproveError } from '../lib/rules'
-import { patch, useAppState } from '../lib/store'
+import { patch, useAppState, useSyncStatus } from '../lib/store'
 import type { Checkpoint, ContentItem, HookKind, Platform, PublishTarget } from '../lib/types'
 import { useNow } from '../lib/useNow'
 
@@ -32,21 +35,21 @@ export function Pipeline({ item: c, onClose, onOpen, onDetails }: { item: Conten
   const set = (changes: Partial<ContentItem>) => patch('content', c.id, changes)
 
   return (
-    <section aria-label={`Pipeline for ${c.title || c.id}`} className="glass edge edge-bright mb-6 rounded-[2rem] sm:rounded-[2.75rem]">
+    <section aria-label={`Pipeline for ${c.title || c.id}`} className="glass edge mb-6 rounded-3xl">
       <header className="flex items-start gap-4 px-5 pt-5 sm:px-9 sm:pt-7">
         <div className="min-w-0 flex-1">
           <p className="text-xs text-muted">{c.id}{c.learnedFrom ? `, learned from ${c.learnedFrom}` : ''}</p>
-          <h2 className="mt-1 truncate text-xl tracking-[0.03em] sm:text-2xl">{c.title || 'New idea'}</h2>
+          <h2 className="mt-1 truncate text-xl sm:text-2xl">{c.title || 'New idea'}</h2>
         </div>
         <Button size="sm" variant="ghost" className="min-h-11" onClick={onDetails}>All fields</Button>
-        <button type="button" onClick={onClose} aria-label="Close pipeline" className="orb size-11 shrink-0"><X size={16} strokeWidth={1.4} /></button>
+        <button type="button" onClick={onClose} aria-label="Close pipeline" className="orb size-11 shrink-0"><X size={16} /></button>
       </header>
       <nav ref={steps} aria-label="Pipeline steps" className="relative overflow-x-auto px-3 pt-4 pb-1 sm:px-7">
         <ol className="flex min-w-max justify-between gap-1">
           {STEPS.map((x, n) => (
             <li key={x} className="flex-1">
-              <button type="button" onClick={() => setStep(x)} aria-current={x === step ? 'step' : undefined} className={cx('flex min-h-11 w-full items-center gap-2.5 rounded-full py-1.5 pr-4 pl-1.5 text-sm', x === step ? 'edge edge-bright bg-fg/5' : 'hover:bg-fg/6')}>
-                <span className={cx('flex size-8 shrink-0 items-center justify-center rounded-full text-xs tabular-nums ring-1 ring-inset', state[x] ? 'ring-fg' : 'ring-fg/40')}>{state[x] ? <Check size={14} strokeWidth={1.6} aria-label="Done" /> : n + 1}</span>
+              <button type="button" onClick={() => setStep(x)} aria-current={x === step ? 'step' : undefined} className={cx('flex min-h-11 w-full items-center gap-2.5 rounded-full py-1.5 pr-4 pl-1.5 text-sm font-medium transition-colors', x === step ? 'bg-fg/9' : 'text-muted hover:bg-fg/5 hover:text-fg')}>
+                <span className={cx('flex size-8 shrink-0 items-center justify-center rounded-full text-xs tabular-nums', state[x] ? 'bg-ok/15 text-ok' : 'bg-fg/7')}>{state[x] ? <Check size={14} aria-label="Done" /> : n + 1}</span>
                 {x}
               </button>
             </li>
@@ -62,7 +65,7 @@ export function Pipeline({ item: c, onClose, onOpen, onDetails }: { item: Conten
         {step === 'Live' && <LiveStep c={c} set={set} />}
         {step === 'Learn' && <LearnStep c={c} onOpen={onOpen} />}
       </div>
-      <footer className="flex items-center justify-between gap-3 border-t border-fg/15 px-5 py-4 sm:px-9">
+      <footer className="flex items-center justify-between gap-3 border-t border-ink-700 px-5 py-4 sm:px-9">
         <Button disabled={i === 0} onClick={() => setStep(STEPS[i - 1])}>Back</Button>
         <span className="text-xs text-muted" aria-live="polite">Step {i + 1} of {STEPS.length}</span>
         <Button variant="primary" disabled={i === STEPS.length - 1} onClick={() => setStep(STEPS[i + 1])}>{i < STEPS.length - 1 ? `Next: ${STEPS[i + 1]}` : 'Done'}</Button>
@@ -110,7 +113,7 @@ function HookStep({ c, set }: StepProps) {
         const draft = drafts.find((d) => d.kind === kind && d.text !== c[HOOK_FIELD[kind]])
         const chosen = c.leadHook === kind
         return (
-          <div key={kind} className={cx('grid gap-3 rounded-2xl p-4', chosen ? 'edge edge-bright bg-fg/5' : 'well')}>
+          <div key={kind} className={cx('grid gap-3 rounded-2xl p-4', 'well', chosen && 'ring-2 ring-inset ring-accent/70')}>
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-sm capitalize">{kind}</span>
               <span className="text-xs text-muted">{HOOK_HELP[kind]}</span>
@@ -124,6 +127,7 @@ function HookStep({ c, set }: StepProps) {
           </div>
         )
       })}
+      {c.leadHook && c[HOOK_FIELD[c.leadHook]].trim() && <CoverMaker key={c.leadHook} id={c.id} hook={c[HOOK_FIELD[c.leadHook]]} by={s.profile.brandName || s.profile.creatorName} />}
     </fieldset>
   )
 }
@@ -132,7 +136,7 @@ function ScriptStep({ c, set }: StepProps) {
   const draft = newest(useAppState().drafts.scripts, c.id)[0]
   return (
     <div className="grid gap-4">
-      {c.leadHook && <p className="text-lg leading-snug font-light">“{hookText(c, c.leadHook)}”</p>}
+      {c.leadHook && <p className="text-lg leading-snug font-medium">“{hookText(c, c.leadHook)}”</p>}
       {draft && draft.body !== c.talkingPoints && <UseDraft onUse={() => set({ talkingPoints: draft.body })}>{draft.body}</UseDraft>}
       <Field label="Script or talking points">{(id) => <Textarea id={id} rows={9} value={c.talkingPoints} onChange={(e) => set({ talkingPoints: e.target.value })} />}</Field>
       <Field label="Call to action">{(id) => <Input id={id} value={c.cta} onChange={(e) => set({ cta: e.target.value })} />}</Field>
@@ -159,7 +163,7 @@ function CaptionStep({ c, set }: StepProps) {
         {PLATFORMS.map((p) => {
           const t = targets.find((x) => x.platform === p)
           const fixed = !!t && (t.status !== 'draft' || !!t.bufferPostId)
-          return <button key={p} type="button" aria-pressed={!!t} disabled={fixed} onClick={() => toggle(p)} className={cx('flex min-h-10 items-center gap-2 rounded-full px-4 text-sm disabled:cursor-not-allowed', t ? 'edge edge-bright bg-fg/7' : 'ring-1 ring-inset ring-fg/35 hover:bg-fg/8')}>{t && <Check size={14} strokeWidth={1.6} aria-hidden />}{PLATFORM[p]}</button>
+          return <button key={p} type="button" aria-pressed={!!t} disabled={fixed} onClick={() => toggle(p)} className={cx('flex min-h-10 items-center gap-2 rounded-full px-4 text-sm disabled:cursor-not-allowed', 'font-medium', t ? 'bg-accent/14 text-accent' : 'bg-fg/7 hover:bg-fg/12')}>{t && <Check size={14} aria-hidden />}{PLATFORM[p]}</button>
         })}
       </div>
       <Field label="Video or image link" hint={error ?? (locked ? 'Locked while a version is approved or in Buffer.' : 'A public https file link. Buffer fetches it when it publishes. TikTok needs one.')}>
@@ -187,6 +191,7 @@ function CaptionStep({ c, set }: StepProps) {
 function ApproveStep({ c, set, goTo }: StepProps & { goTo: (s: Step) => void }) {
   const s = useAppState()
   const who = s.profile.creatorName
+  const live = useSyncStatus().mode === 'endpoint'
   const targets = c.targets ?? []
   const change = (p: Platform, x: Partial<PublishTarget>, item: Partial<ContentItem> = {}) => set({ ...item, targets: targets.map((t) => (t.platform === p ? { ...t, ...x } : t)) })
   if (!targets.length) return <Empty title="No platform versions yet"><Button className="mt-2" onClick={() => goTo('Captions')}>Write the captions</Button></Empty>
@@ -199,25 +204,43 @@ function ApproveStep({ c, set, goTo }: StepProps & { goTo: (s: Step) => void }) 
           // Approving a version approves the item it belongs to: one decision, one click.
           const blocked = t.status === 'draft' ? targetApproveError({ ...c, approval: 'approved' }, t, who) : null
           return (
-            <article key={t.platform} aria-label={`${name} version`} className={cx('flex flex-col gap-4 rounded-[1.75rem] p-5', t.status === 'draft' ? 'edge edge-bright bg-fg/5' : 'well')}>
-              <div className="flex items-center justify-between gap-2"><span>{name}</span><Badge tone={TARGET_TONE[t.status]}>{TARGET_STATUS[t.status]}</Badge></div>
-              {c.leadHook && <p className="text-xs text-muted">Opens with: {hookText(c, c.leadHook)}</p>}
-              <p className="min-h-20 text-sm leading-relaxed whitespace-pre-wrap">{t.caption || 'No caption yet.'}</p>
-              <p className="mt-auto text-sm tabular-nums">{t.scheduledAt ? shortDateTime(t.scheduledAt) : 'No time yet'}</p>
-              {(blocked || t.error) && <Notice tone="danger">{t.error || blocked}</Notice>}
-              {t.status === 'draft' && (blocked ? <Button onClick={() => goTo('Captions')}>Fix it</Button> : (
-                <ConfirmButton variant="primary" message={`Publish on ${name}, ${shortDateTime(t.scheduledAt)}?`} onConfirm={() => change(t.platform, { status: 'approved', error: '' }, c.approval === 'approved' && c.status !== 'needs_review' ? {} : { approval: 'approved', status: 'approved' })}>Approve {name}</ConfirmButton>
-              ))}
-              {t.status === 'approved' && <Button onClick={() => change(t.platform, { status: 'draft' })}>Take it back</Button>}
-              {t.status === 'scheduled' && <ConfirmButton variant="danger" message={`Cancel ${name}? It will not be published.`} onConfirm={() => change(t.platform, { status: 'cancelled' })}>Cancel in Buffer</ConfirmButton>}
-              {t.status === 'failed' && <Button onClick={() => change(t.platform, t.bufferPostId ? { status: 'cancelled', retry: true, error: '' } : { status: 'draft', error: '' })}>Try again</Button>}
-              {t.status === 'cancelled' && !t.bufferPostId && <Button onClick={() => change(t.platform, { status: 'draft', error: '' })}>Back to draft</Button>}
-            </article>
+            <DistortionWave key={t.platform} role="group" aria-label={`${name} version`} palette="green" revealed={t.status !== 'draft'} className="well overflow-hidden rounded-3xl"
+              revealedContent={
+                <div className="flex h-full flex-col gap-4 bg-stage p-5">
+                  {t.status !== 'draft' && <>
+                    <div className="flex items-center justify-between gap-2"><span className="font-medium">{name}</span><Badge tone={TARGET_TONE[t.status]}>{TARGET_STATUS[t.status]}</Badge></div>
+                    <div className="flex flex-1 flex-col items-center justify-center gap-2 py-4 text-center">
+                      {GO.includes(t.status) && <span className="mb-1 flex size-12 items-center justify-center rounded-full bg-ok text-ink-950"><Check size={24} strokeWidth={2.5} aria-hidden /></span>}
+                      <p className="text-xl font-medium tracking-tight">{RECEIPT[t.status]}</p>
+                      <p className="text-sm text-muted tabular-nums">{t.scheduledAt ? shortDateTime(t.scheduledAt) : 'No time yet'}</p>
+                      <p className="mt-2 line-clamp-3 max-w-sm text-xs leading-relaxed whitespace-pre-wrap text-muted">{t.caption}</p>
+                    </div>
+                    {t.error && <Notice tone="danger">{t.error}</Notice>}
+                    {t.status === 'approved' && <p className="flex items-center gap-2 text-xs text-muted">{live ? <><StatusOrb state="connecting" /> Buffer picks this up within 5 minutes.</> : 'Saved in this browser. Buffer needs the Growth OS server.'}</p>}
+                    {t.status === 'approved' && <Button onClick={() => change(t.platform, { status: 'draft' })}>Take it back</Button>}
+                    {t.status === 'scheduled' && <ConfirmButton variant="danger" message={`Cancel ${name}? It will not be published.`} onConfirm={() => change(t.platform, { status: 'cancelled' })}>Cancel in Buffer</ConfirmButton>}
+                    {t.status === 'failed' && <Button onClick={() => change(t.platform, t.bufferPostId ? { status: 'cancelled', retry: true, error: '' } : { status: 'draft', error: '' })}>Try again</Button>}
+                    {t.status === 'cancelled' && !t.bufferPostId && <Button onClick={() => change(t.platform, { status: 'draft', error: '' })}>Back to draft</Button>}
+                  </>}
+                </div>
+              }
+            >
+              <div className="flex h-full flex-col gap-4 bg-stage p-5">
+                <div className="flex items-center justify-between gap-2"><span className="font-medium">{name}</span><Badge tone={TARGET_TONE.draft}>{TARGET_STATUS.draft}</Badge></div>
+                {c.leadHook && <p className="text-xs text-muted">Opens with: {hookText(c, c.leadHook)}</p>}
+                <p className="min-h-20 text-sm leading-relaxed whitespace-pre-wrap">{t.caption || 'No caption yet.'}</p>
+                <p className="mt-auto text-sm tabular-nums">{t.scheduledAt ? shortDateTime(t.scheduledAt) : 'No time yet'}</p>
+                {t.status === 'draft' && (blocked || t.error) && <Notice tone="danger">{t.error || blocked}</Notice>}
+                {t.status === 'draft' && (blocked ? <Button onClick={() => goTo('Captions')}>Fix it</Button> : (
+                  <ConfirmButton variant="primary" message={`Publish on ${name}, ${shortDateTime(t.scheduledAt)}?`} onConfirm={() => change(t.platform, { status: 'approved', error: '' }, c.approval === 'approved' && c.status !== 'needs_review' ? {} : { approval: 'approved', status: 'approved' })}>Approve {name}</ConfirmButton>
+                ))}
+              </div>
+            </DistortionWave>
           )
         })}
       </div>
       {c.approval !== 'approved' && c.status !== 'published' && (
-        <div className="flex flex-wrap items-center gap-3 border-t border-fg/15 pt-4 text-sm">
+        <div className="flex flex-wrap items-center gap-3 border-t border-ink-700 pt-4 text-sm">
           <span className="text-muted">Not right yet?</span>
           <Button size="sm" onClick={() => set({ approval: 'changes_requested', status: 'draft' })} disabled={c.approval === 'changes_requested'}>{c.approval === 'changes_requested' ? 'Changes requested' : 'Request changes'}</Button>
         </div>
@@ -225,6 +248,9 @@ function ApproveStep({ c, set, goTo }: StepProps & { goTo: (s: Step) => void }) 
     </div>
   )
 }
+
+const GO: PublishTarget['status'][] = ['approved', 'scheduled', 'sent']
+const RECEIPT: Record<PublishTarget['status'], string> = { draft: '', approved: 'Approved', scheduled: 'Scheduled in Buffer', sent: 'Live', failed: 'It did not go out', cancelled: 'Cancelled' }
 
 function LiveStep({ c, set }: StepProps) {
   const now = useNow()
@@ -245,7 +271,7 @@ function LiveStep({ c, set }: StepProps) {
           <p className="mt-2 text-xs text-muted">{t.scheduledAt ? shortDateTime(t.scheduledAt) : 'No time yet'}</p>
           {t.liveUrl && <a href={t.liveUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block underline underline-offset-4">Open the live post</a>}
           {t.error && <div className="mt-2"><Notice tone="danger">{t.error}</Notice></div>}
-          <dl className="mt-4 divide-y divide-fg/15 border-t border-fg/15">
+          <dl className="mt-4 divide-y divide-ink-700 border-t border-ink-700">
             {(Object.keys(CHECKPOINT_LABEL) as Checkpoint[]).map((k) => (
               <div key={k} className="flex gap-4 py-2.5"><dt className="w-14 shrink-0 text-xs text-muted">{CHECKPOINT_LABEL[k]}</dt><dd className="text-xs leading-relaxed tabular-nums">{value(t, k).join(', ')}</dd></div>
             ))}
@@ -275,9 +301,9 @@ export function NextBriefCard({ platform, onOpen }: { platform: Platform; onOpen
   const idea = nextBrief(s.content, platform)
   if (!idea) return <Empty title={`Next ${PLATFORM[platform]} brief: ${UNKNOWN}`}>Two live posts need numbers at the same age before one can be called better.</Empty>
   return (
-    <div className="edge edge-bright rounded-[1.75rem] bg-fg/5 p-5">
+    <div className="glass edge rounded-3xl p-5">
       <p className="text-xs text-muted">Next {PLATFORM[platform]} brief, from {idea.learnedFrom}</p>
-      <p className="mt-2 text-lg leading-snug font-light">{idea.title}</p>
+      <p className="mt-2 text-lg leading-snug font-medium">{idea.title}</p>
       <p className="mt-3 text-sm leading-relaxed whitespace-pre-line">{idea.talkingPoints.split('\n').slice(0, 2).join('\n')}</p>
       <Button variant="primary" className="mt-4" onClick={() => onOpen(startItem(platform, idea))}>Start this brief</Button>
     </div>

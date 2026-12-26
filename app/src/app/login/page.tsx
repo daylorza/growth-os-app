@@ -22,7 +22,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent"><Orbit size={23} /></span>
           <div>
             <h1 className="font-semibold tracking-wide">Sign in</h1>
-            <div className="text-[11px] tracking-widest text-muted uppercase">Growth Operating System</div>
+            <div className="text-[11px] text-muted uppercase">Growth Operating System</div>
           </div>
         </div>
         <LoginForm next={safeNext(next)} message={error ? (ERRORS[error] ?? 'Sign-in failed.') : null} />

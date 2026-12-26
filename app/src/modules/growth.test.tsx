@@ -142,10 +142,10 @@ describe('Overview', () => {
     expect(screen.getByText("Nothing is waiting. You're clear.")).toBeTruthy()
   })
 
-  it('shows one platform at a time and steps between them', () => {
+  it('shows one platform at a time and switches between them', () => {
     resetAll(createSampleSeed())
     render(<Overview />)
-    fireEvent.click(screen.getByRole('button', { name: 'Show X' }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Platform' })).getByRole('button', { name: 'X' }))
     expect(screen.getByRole('region', { name: 'Audience velocity, X' })).toBeTruthy()
     fireEvent.click(within(screen.getByRole('group', { name: 'Platform' })).getByRole('button', { name: 'Threads' }))
     expect(screen.getByRole('region', { name: 'Audience velocity, Threads' })).toBeTruthy()

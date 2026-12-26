@@ -1,7 +1,8 @@
 'use client'
 
-import { ArrowDown, ArrowRight, ChartNoAxesColumnIncreasing, Sparkles } from 'lucide-react'
+import { ArrowDown, ArrowRight } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
+import { AgentBot } from '../components/fx'
 import { Badge, Button, Card, CardTitle, Checkbox, CopyButton, Empty, Field, Mono, PageHeader, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
 import { nowStamp, parseDate } from '../lib/dates'
@@ -10,8 +11,8 @@ import { ownerName, useProfile } from '../lib/profile'
 import { isOverdue, nextId } from '../lib/rules'
 import { patch, upsert, useAppState, useToday } from '../lib/store'
 import type { Handoff, Owner, Profile } from '../lib/types'
-
-const ICONS = { analyst: <ChartNoAxesColumnIncreasing size={20} />, creative: <Sparkles size={20} /> }
+import { useNow } from '../lib/useNow'
+import { agentLastSeen } from '../lib/waiting'
 
 const duties = (p: Profile) => ({
   analyst: [
@@ -51,6 +52,7 @@ export default function AgentControl() {
   const p = useProfile()
   const dow = parseDate(useToday()).getDay()
   const d = duties(p)
+  const now = useNow()
   return (
     <>
       <PageHeader eyebrow="Agent Control" title={`${p.agents.analyst.name} and ${p.agents.creative.name} operations`}>
@@ -60,8 +62,9 @@ export default function AgentControl() {
       <div className="grid gap-4 md:grid-cols-2">
         {(['analyst', 'creative'] as const).map((role) => (
           <Card key={role}>
-            <CardTitle icon={ICONS[role]} right={<Badge>Not connected</Badge>}>{p.agents[role].name}</CardTitle>
-            <p className="-mt-2 mb-4 text-sm text-muted">{p.agents[role].role}</p>
+            <div className="well mb-5 flex h-44 items-center justify-center rounded-2xl"><AgentBot role={role} at={agentLastSeen(s, role)} now={now} size={96} /></div>
+            <CardTitle right={<Badge>Not connected</Badge>}>{p.agents[role].name}</CardTitle>
+            <p className="-mt-3 mb-4 text-sm text-muted">{p.agents[role].role}</p>
             <ul className="mb-4 flex flex-col gap-1.5 text-sm">
               {d[role].map((x) => (
                 <li key={x} className="flex gap-2"><span className="text-accent">·</span>{x}</li>
@@ -77,7 +80,7 @@ export default function AgentControl() {
         <ol className="flex flex-col gap-2 text-sm sm:flex-row sm:flex-wrap sm:items-center">
           {PIPELINE.map(([who, what], i) => (
             <li key={what} className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <span className="well rounded-xl border border-ink-600/50 px-3 py-2">
+              <span className="well rounded-xl px-3 py-2">
                 <span className="block text-xs text-accent">{p.owner(who)}</span>
                 {what}
               </span>
@@ -97,11 +100,11 @@ export default function AgentControl() {
         <CardTitle>Weekly loop</CardTitle>
         <div className="grid gap-3 md:grid-cols-3">
           {loop(p).map((l) => {
-            const now = l.days.includes(dow)
+            const today = l.days.includes(dow)
             return (
-              <div key={l.label} className={cx('rounded-xl border p-4', now ? 'border-accent/50 bg-accent/5' : 'border-ink-600')}>
+              <div key={l.label} className={cx('rounded-xl border p-4', today ? 'border-accent/50 bg-accent/5' : 'border-ink-700')}>
                 <div className="flex items-center gap-2 text-sm font-medium">
-                  {l.label} {now && <Badge tone="accent">Today</Badge>}
+                  {l.label} {today && <Badge tone="accent">Today</Badge>}
                 </div>
                 <p className="mt-2 text-sm text-muted">{l.text}</p>
               </div>

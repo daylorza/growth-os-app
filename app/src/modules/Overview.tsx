@@ -1,10 +1,12 @@
 'use client'
 
 import { CHECKPOINT_LABEL, hookWinner } from '@growth-os/contracts/dist/src/engine'
-import { ArrowRight, Play, SkipBack, SkipForward } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
-import { Dial, LightLine, Orb, Waveform } from '../components/Light'
+import { Composer } from '../components/Composer'
+import { NeedsYou, Segmented } from '../components/fx'
+import { Dial, LightLine, Waveform } from '../components/Light'
 import { WaitingList } from '../components/Shell'
 import { Button, Card, CardTitle, Checkbox, Empty, Input } from '../components/ui'
 import { velocity } from '../lib/audience'
@@ -16,7 +18,7 @@ import { patch, upsert, useAppState, useToday } from '../lib/store'
 import { useFollowerSnapshots, useTikTok } from '../lib/tiktokData'
 import type { Checkpoint, Platform } from '../lib/types'
 import { useNow } from '../lib/useNow'
-import { unknownBriefFields, waitingOn } from '../lib/waiting'
+import { KIND_LABEL, unknownBriefFields, waitingOn } from '../lib/waiting'
 import { WeekQueue } from './WeekQueue'
 
 export type Filter = Platform | 'all'
@@ -24,54 +26,44 @@ const num = (v: number | null, digits = 0) => (v == null ? UNKNOWN : v.toLocaleS
 const signed = (v: number | null, digits = 0) => (v == null ? UNKNOWN : `${v > 0 ? '+' : ''}${num(v, digits)}`)
 
 export function PlatformPills({ value, onChange, all = true }: { value: Filter; onChange: (f: Filter) => void; all?: boolean }) {
-  return (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Platform">
-      {([...(all ? ['all' as const] : []), ...PLATFORMS]).map((p) => (
-        <button key={p} type="button" aria-pressed={value === p} onClick={() => onChange(p)} className={cx('min-h-9 rounded-full px-4 text-sm transition-colors', value === p ? 'edge edge-bright bg-fg/7' : 'ring-1 ring-inset ring-fg/30 hover:bg-fg/8')}>
-          {p === 'all' ? 'All' : PLATFORM[p]}
-        </button>
-      ))}
-    </div>
-  )
+  return <Segmented label="Platform" value={value} onChange={onChange} options={[...(all ? [['all', 'All'] as const] : []), ...PLATFORMS.map((p) => [p, PLATFORM[p]] as const)]} />
 }
 
 export default function Overview() {
   const s = useAppState()
   const [filter, setFilter] = useState<Filter>('all')
-  const [lead, setLead] = useState<Platform>('tiktok')
   const now = useNow()
-  const platform = filter === 'all' ? lead : filter
+  const platform = filter === 'all' ? 'tiktok' : filter
   const waiting = waitingOn(s, now ?? 0).filter((w) => filter === 'all' || !w.platform || w.platform === filter)
-  const step = (by: number) => {
-    const next = PLATFORMS[(PLATFORMS.indexOf(platform) + by + PLATFORMS.length) % PLATFORMS.length]
-    setLead(next)
-    if (filter !== 'all') setFilter(next)
-  }
 
   return (
     <>
-      <div className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <h1 className="text-2xl tracking-[0.06em] uppercase sm:text-[1.75rem]">Mission Control</h1>
+      <section aria-labelledby="overview-title" className="pt-6 pb-10 sm:pt-12 sm:pb-14">
+        <h1 id="overview-title" className="mb-7 text-center text-[2rem] leading-[1.08] tracking-[-0.035em] text-balance sm:text-[2.75rem]">What are we making next, {s.profile.creatorName}?</h1>
+        <Composer />
+      </section>
+
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <h2 className="text-lg">Mission Control</h2>
         <div className="sm:ml-auto"><PlatformPills value={filter} onChange={setFilter} /></div>
       </div>
 
-      <Instrument platform={platform} onStep={step} next={waiting[0]?.href ?? null} waiting={waiting.length} />
-
-      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]">
         <WaitingPanel waiting={waiting} />
-        <div className="flex min-w-0 flex-col gap-5">
-          <WeekQueue platform={filter} />
+        <div className="flex min-w-0 flex-col gap-4">
+          <Velocity platform={platform} picked={filter !== 'all'} />
           <SincePanel filter={filter} now={now} />
         </div>
       </div>
 
-      <div className="mt-5"><HookPanel platform={platform} /></div>
+      <WeekQueue platform={filter} className="mt-4" />
+      <div className="mt-4"><HookPanel platform={platform} /></div>
     </>
   )
 }
 
-/** Audience velocity as the instrument: the waveform is the audience, the dial is the milestone, play opens what waits next. */
-function Instrument({ platform, onStep, next, waiting }: { platform: Platform; onStep: (by: number) => void; next: string | null; waiting: number }) {
+/** One platform's audience: followers, the last 28 days, and the milestone. Never a sum across platforms. */
+function Velocity({ platform, picked }: { platform: Platform; picked: boolean }) {
   const s = useAppState()
   const snaps = useFollowerSnapshots()
   const tk = useTikTok()
@@ -79,76 +71,61 @@ function Instrument({ platform, onStep, next, waiting }: { platform: Platform; o
   const name = PLATFORM[platform]
   const goal = s.settings.tiktokGoal.toLocaleString('en-US')
   const seen = v.wave.filter((p) => p.value != null)
-  const at = (i: number) => PLATFORMS[(PLATFORMS.indexOf(platform) + i + PLATFORMS.length) % PLATFORMS.length]
   const stat = (label: string, value: string) => (
     <div key={label}>
-      <dt className="text-xs text-fg">{label}</dt>
-      <dd className={cx('mt-0.5', value === UNKNOWN ? 'unknown' : 'figure text-xl sm:text-2xl')}>{value}</dd>
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd className={cx('mt-1', value === UNKNOWN ? 'unknown' : 'figure text-xl')}>{value}</dd>
     </div>
   )
 
   return (
-    <section aria-label={`Audience velocity, ${name}`} className="glass edge edge-bright rounded-[2.25rem] p-2 sm:rounded-[4.5rem] sm:p-3">
-      <div className="relative grid gap-x-8 gap-y-4 px-5 pt-6 sm:grid-cols-[1fr_auto_1fr] sm:px-14 sm:pt-9">
-        <dl className="order-2 grid grid-cols-2 gap-4 sm:order-1 sm:grid-cols-1 sm:content-start">
-          {stat(v.viewsTo ? `Views, 28 days to ${v.viewsTo}` : 'Views, 28 days', num(v.views28d))}
-          {stat('Engagement rate', v.engagementRate == null ? UNKNOWN : `${num(v.engagementRate, 1)}%`)}
-        </dl>
-        <div className="order-1 text-center sm:order-2" aria-live="polite">
-          <p className="text-4xl font-extralight tracking-[0.04em] uppercase [font-stretch:125%] sm:text-5xl">
-            <span className="tabular-nums">{num(v.followers)}</span>
-          </p>
-          <p className="mt-1.5 text-sm tracking-[0.08em] uppercase [font-stretch:122%] sm:text-base">{name} followers</p>
-          <p className="mt-1.5 text-xs">{v.followersNote}</p>
+    <section aria-label={`Audience velocity, ${name}`} className="glass edge rounded-3xl p-2">
+      <div className="flex items-center gap-4 px-4 pt-4 sm:px-5" aria-live="polite">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[0.9375rem]">{name} followers</h2>
+          <p className={cx('mt-2', v.followers == null ? 'unknown' : 'figure text-5xl sm:text-6xl')}>{num(v.followers)}</p>
+          <p className="mt-2 text-xs text-muted">{v.followersNote}{!picked && '. Pick a platform above to switch.'}</p>
         </div>
-        <dl className="order-3 grid grid-cols-2 gap-4 sm:grid-cols-1 sm:content-start sm:text-right">
-          {stat(v.netTo ? `Net, 28 days to ${v.netTo}` : 'Net, 28 days', signed(v.net))}
-          {stat(v.netTo ? `Growth, 28 days to ${v.netTo}` : 'Growth, 28 days', v.growth == null ? UNKNOWN : `${signed(v.growth, 1)}%`)}
-        </dl>
+        {platform === 'tiktok' && (
+          <div className="flex shrink-0 flex-col items-center gap-1.5">
+            <Dial pct={v.progress?.pct ?? null} label={`Progress to ${goal} TikTok followers`}>{v.progress ? `${Math.round(v.progress.pct)}%` : '?'}</Dial>
+            <p className="text-xs text-muted">{v.progress ? `${v.progress.remaining.toLocaleString('en-US')} to ${goal}` : `Goal ${goal}`}</p>
+          </div>
+        )}
       </div>
-      <div className="relative mt-4 h-32 px-8 sm:mt-2 sm:h-40 sm:px-[9%]">
-        <div className="beam" aria-hidden />
-        <Waveform points={v.wave} className="relative h-full" summary={seen.length ? `${v.waveLabel}, ${name}: ${seen[0].label} to ${seen.at(-1)!.label}, ${seen.length} days` : `${v.waveLabel}, ${name}: ${UNKNOWN}`} />
-        {!seen.length && <p className="absolute inset-x-0 top-1/2 text-center text-sm">{UNKNOWN}. Record a {name} snapshot to light this up.</p>}
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 px-4 pt-6 pb-5 sm:grid-cols-4 sm:px-5">
+        {stat(v.viewsTo ? `Views, 28 days to ${v.viewsTo}` : 'Views, 28 days', num(v.views28d))}
+        {stat('Engagement rate', v.engagementRate == null ? UNKNOWN : `${num(v.engagementRate, 1)}%`)}
+        {stat(v.netTo ? `Net, 28 days to ${v.netTo}` : 'Net, 28 days', signed(v.net))}
+        {stat(v.netTo ? `Growth, 28 days to ${v.netTo}` : 'Growth, 28 days', v.growth == null ? UNKNOWN : `${signed(v.growth, 1)}%`)}
+      </dl>
+      <div className="well rounded-2xl p-4 sm:p-5">
+        <div className="relative h-36">
+          <Waveform points={v.wave} className="h-full" summary={seen.length ? `${v.waveLabel}, ${name}: ${seen[0].label} to ${seen.at(-1)!.label}, ${seen.length} days` : `${v.waveLabel}, ${name}: ${UNKNOWN}`} />
+          {!seen.length && <p className="absolute inset-x-0 top-1/2 text-center text-sm text-muted">{UNKNOWN}. Record a {name} snapshot to fill this in.</p>}
+        </div>
+        {seen.length > 0 && <div className="mt-3 flex justify-between text-xs text-muted tabular-nums" aria-hidden><span>{v.wave[0].label}</span><span>{v.wave.at(-1)!.label}</span></div>}
+        <p className="mt-3 text-xs text-muted">{v.waveLabel}</p>
+        {seen.length > 0 && (
+          <details className="mt-2 text-xs">
+            <summary className="w-fit py-1">Exact values</summary>
+            <ul className="mt-2 grid max-h-48 grid-cols-2 gap-x-6 gap-y-1 overflow-y-auto tabular-nums sm:grid-cols-4" tabIndex={0}>
+              {v.wave.map((p) => <li key={p.label}>{p.label}: {p.value == null ? UNKNOWN : p.value.toLocaleString('en-US')}</li>)}
+            </ul>
+          </details>
+        )}
       </div>
-      <div className="edge edge-bright relative grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-4 rounded-[1.9rem] bg-ink-800/70 px-5 py-5 sm:grid-cols-[1fr_auto_1fr] sm:rounded-[4rem] sm:px-12">
-        <div className="order-2 min-w-0 sm:order-1">
-          <p className="text-sm tracking-[0.06em] [font-stretch:120%]">{v.waveLabel}</p>
-          <p className="mt-1 text-xs">
-            {platform !== 'tiktok' ? 'The milestone counts TikTok only.' : v.progress ? `${v.progress.remaining.toLocaleString('en-US')} to go until ${goal}` : `Milestone ${goal}. Progress ${UNKNOWN}`}
-          </p>
-        </div>
-        <div className="order-1 col-span-2 flex items-center justify-center gap-4 sm:order-2 sm:col-span-1 sm:gap-7">
-          <Orb onClick={() => onStep(-1)} aria-label={`Show ${PLATFORM[at(-1)]}`}><SkipBack size={24} strokeWidth={1.3} /></Orb>
-          {next ? (
-            <Link href={next} className="orb size-20 shrink-0 sm:size-26" aria-label={`Start with the next of ${waiting} waiting on you`}><Play size={30} strokeWidth={1.3} className="ml-1" /></Link>
-          ) : (
-            <Orb size="lg" disabled aria-label="Nothing is waiting on you"><Play size={30} strokeWidth={1.3} className="ml-1" /></Orb>
-          )}
-          <Orb onClick={() => onStep(1)} aria-label={`Show ${PLATFORM[at(1)]}`}><SkipForward size={24} strokeWidth={1.3} /></Orb>
-        </div>
-        <div className="order-3 flex justify-end">
-          <Dial pct={v.progress?.pct ?? null} label={`Progress to ${goal} TikTok followers`}>{v.progress ? `${Math.round(v.progress.pct)}%` : platform === 'tiktok' ? '?' : 'n/a'}</Dial>
-        </div>
-      </div>
-      {seen.length > 0 && (
-        <details className="px-6 py-3 text-xs sm:px-14">
-          <summary className="w-fit cursor-pointer">Exact values</summary>
-          <ul className="mt-2 grid max-h-48 grid-cols-2 gap-x-6 gap-y-1 overflow-y-auto tabular-nums sm:grid-cols-4 lg:grid-cols-6">
-            {v.wave.map((p) => <li key={p.label}>{p.label}: {p.value == null ? UNKNOWN : p.value.toLocaleString('en-US')}</li>)}
-          </ul>
-        </details>
-      )}
     </section>
   )
 }
 
-const FIRST = 5
+const FIRST = 4
 
 function WaitingPanel({ waiting }: { waiting: ReturnType<typeof waitingOn> }) {
   const s = useAppState()
   const t = useToday()
   const [all, setAll] = useState(false)
+  const [first, ...rest] = waiting
   const [newTask, setNewTask] = useState('')
   const todays = s.tasks.filter((x) => x.date === t)
   const overdue = s.tasks.filter((x) => x.date < t && !x.done).length
@@ -157,17 +134,29 @@ function WaitingPanel({ waiting }: { waiting: ReturnType<typeof waitingOn> }) {
   return (
     <Card className="min-w-0">
       <CardTitle right={<span className="figure text-xl">{waiting.length}</span>}>Waiting on {s.profile.creatorName}</CardTitle>
-      <WaitingList items={all ? waiting : waiting.slice(0, FIRST)} />
-      {waiting.length > FIRST && (
+      {first ? (
+        <NeedsYou>
+          <Link href={first.href} className="well block rounded-2xl p-4 transition-colors hover:bg-fg/4">
+            <span className="block text-xs text-muted">Next: {KIND_LABEL[first.kind]}</span>
+            <span className="mt-1.5 line-clamp-2 text-lg leading-snug font-medium tracking-tight">{first.title}</span>
+            <span className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted">{first.detail}</span>
+            <span className="btn-primary mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-full px-4.5 text-sm">Review it <ArrowRight size={15} aria-hidden /></span>
+          </Link>
+        </NeedsYou>
+      ) : (
+        <p className="text-sm">Nothing is waiting. You're clear.</p>
+      )}
+      {rest.length > 0 && <div className="mt-5"><WaitingList items={all ? rest : rest.slice(0, FIRST)} /></div>}
+      {rest.length > FIRST && (
         <Button size="sm" variant="ghost" className="mt-3" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${waiting.length}`}</Button>
       )}
       {unknowns > 0 && (
         <Link href="/settings" className="mt-3 flex min-h-9 items-center justify-between gap-3 text-sm hover:underline">
-          {unknowns} brief field{unknowns === 1 ? '' : 's'} still {UNKNOWN} <ArrowRight size={15} strokeWidth={1.4} aria-hidden />
+          {unknowns} brief field{unknowns === 1 ? '' : 's'} still {UNKNOWN} <ArrowRight size={15} aria-hidden />
         </Link>
       )}
 
-      <h3 className="label mt-5 mb-3 border-t border-fg/20 pt-5">Today's priorities</h3>
+      <h3 className="mt-6 mb-3 border-t border-ink-700 pt-5 text-[0.9375rem] font-medium tracking-tight">Today's priorities</h3>
       {todays.length === 0 && <p className="mb-3 text-sm">Nothing planned for today. Add one small thing.</p>}
       <ul className="flex flex-col gap-3">
         {todays.map((x) => (
@@ -192,13 +181,7 @@ function WaitingPanel({ waiting }: { waiting: ReturnType<typeof waitingOn> }) {
 }
 
 export function CheckpointPicker({ value, onChange }: { value: Checkpoint; onChange: (c: Checkpoint) => void }) {
-  return (
-    <div className="flex rounded-full ring-1 ring-inset ring-fg/35" role="group" aria-label="Post age">
-      {(Object.keys(CHECKPOINT_LABEL) as Checkpoint[]).map((c) => (
-        <button key={c} type="button" aria-pressed={value === c} onClick={() => onChange(c)} className={cx('min-h-9 rounded-full px-3 text-xs', value === c && 'edge edge-bright bg-fg/5')}>{CHECKPOINT_LABEL[c]}</button>
-      ))}
-    </div>
-  )
+  return <Segmented size="sm" label="Post age" value={value} onChange={onChange} options={(Object.keys(CHECKPOINT_LABEL) as Checkpoint[]).map((c) => [c, CHECKPOINT_LABEL[c]] as const)} />
 }
 
 function HookPanel({ platform }: { platform: Platform }) {
@@ -221,7 +204,7 @@ function HookPanel({ platform }: { platform: Platform }) {
       <dl className="mb-5 grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">
         {stats.map(([label, value, points]) => (
           <div key={label}>
-            <dt className="text-xs">{label}</dt>
+            <dt className="text-xs text-muted">{label}</dt>
             <dd className={cx('mt-1', value === UNKNOWN ? 'unknown' : 'figure text-2xl')}>{value}</dd>
             <LightLine points={points.filter((x) => x != null)} className="mt-2 h-7" />
           </div>
@@ -229,7 +212,7 @@ function HookPanel({ platform }: { platform: Platform }) {
       </dl>
       <HookTable rows={w.rows.slice(0, 5)} />
       <div className="mt-4 flex flex-wrap items-center gap-4 text-xs">
-        <Link href="/intelligence" className="inline-flex min-h-9 items-center gap-2 underline-offset-4 hover:underline">All hooks and the next brief <ArrowRight size={14} strokeWidth={1.4} /></Link>
+        <Link href="/intelligence" className="inline-flex min-h-9 items-center gap-2 underline-offset-4 hover:underline">All hooks and the next brief <ArrowRight size={14} /></Link>
         <span className="text-muted">Score: share of your posts it beat at the same age. Velocity: reach against your median.</span>
       </div>
     </Card>

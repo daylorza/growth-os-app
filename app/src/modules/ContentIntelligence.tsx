@@ -90,7 +90,7 @@ export default function ContentIntelligence() {
           {mix.map((m) => (
             <div key={m.pillar} className="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-x-3 gap-y-1.5 text-sm sm:grid-cols-[minmax(0,12rem)_1fr_5rem]">
               <span className="truncate" title={PILLARS[m.pillar].note}>{PILLARS[m.pillar].label}</span>
-              <div className="relative order-last col-span-2 h-2 rounded-full bg-ink-950/40 sm:order-none sm:col-span-1" aria-hidden>
+              <div className="relative order-last col-span-2 h-2 rounded-full bg-fg/6 sm:order-none sm:col-span-1" aria-hidden>
                 <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${m.actual}%` }} />
                 <div className="absolute -inset-y-1 w-0.5 bg-fg/70" style={{ left: `${m.target}%` }} title={`Target ${m.target}%`} />
               </div>
@@ -98,7 +98,7 @@ export default function ContentIntelligence() {
             </div>
           ))}
         </div>
-        <p className="mt-3 text-xs text-faint">White tick = starting target. Ratios are hypotheses to adjust on evidence.</p>
+        <p className="mt-3 text-xs text-faint">Tick = starting target. Ratios are hypotheses to adjust on evidence.</p>
       </Card>
 
       <Card className="mt-4">
@@ -116,7 +116,7 @@ export default function ContentIntelligence() {
         ) : (
           <div className="flex flex-col gap-3">
             {s.experiments.map((x) => (
-              <details key={x.id} className="well rounded-2xl border border-ink-600/50">
+              <details key={x.id} className="well rounded-2xl">
                 <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm">
                   <Mono>{x.id}</Mono>
                   <span className="min-w-0 flex-1 truncate">{x.hypothesis || 'Untitled hypothesis'}</span>
@@ -154,7 +154,7 @@ export default function ContentIntelligence() {
         ) : (
           <div className="flex flex-col gap-3">
             {[...s.reports].sort((a, b) => b.weekOf.localeCompare(a.weekOf)).map((r) => (
-              <details key={r.id} className="well rounded-2xl border border-ink-600/50" open={r === s.reports.at(-1)}>
+              <details key={r.id} className="well rounded-2xl" open={r === s.reports.at(-1)}>
                 <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm">
                   <Mono>{r.id}</Mono> Week of {r.weekOf}
                 </summary>

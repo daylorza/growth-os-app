@@ -52,7 +52,7 @@ export default function TikTokStudio({ tk }: { tk: TikTokSnapshot }) {
               const fStart = followerAt(addDays(w.from, -1))
               const fEnd = followerAt(w.to)
               return (
-                <div key={w.days} className="well rounded-2xl border border-ink-600/50 p-4">
+                <div key={w.days} className="well rounded-2xl p-4">
                   <div className="text-xs text-muted">Last {w.days} days · {shortDate(w.from)}–{shortDate(w.to)}</div>
                   <div className="mt-2 text-2xl figure">{fmt(w.views, 0)} <span className="text-sm font-normal text-muted">views</span></div>
                   <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">

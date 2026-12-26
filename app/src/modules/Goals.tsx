@@ -160,7 +160,7 @@ function TaskList({ tasks }: { tasks: Task[] }) {
         {groups.map(([label, list]) =>
           list.length === 0 ? null : (
             <section key={label}>
-              <h3 className={cx('mb-2 text-xs tracking-wide uppercase', label === 'Overdue' ? 'text-warn' : 'text-muted')}>{label} · {list.length}</h3>
+              <h3 className={cx('mb-2 text-xs font-medium', label === 'Overdue' ? 'text-warn' : 'text-muted')}>{label} · {list.length}</h3>
               <ul className="flex flex-col divide-y divide-ink-700">
                 {list.map((x) => (
                   <li key={x.id} className="flex flex-col gap-2 py-2.5">
