@@ -22,6 +22,7 @@ const VALID: [new () => object, object][] = [
   [dto.UpdateHookDto, { text: 'y' }],
   [dto.CreateScriptDto, { contentItemId: 'C-001', body: 'x' }],
   [dto.UpdateScriptDto, { body: 'y' }],
+  [dto.ScriptFileDto, { file: 'slate.md', text: 'x', base: '' }],
   [dto.CreateCaptionDto, { contentItemId: 'C-001', platform: 'x', text: 'x' }],
   [dto.UpdateCaptionDto, { hashtags: '#a' }],
   [dto.CreateExperimentDto, { hypothesis: 'x' }],
@@ -31,6 +32,7 @@ const VALID: [new () => object, object][] = [
   [dto.CreateLeadDto, { summary: 'x' }],
   [dto.UpdateLeadDto, { status: 'parked' }],
   [dto.CreateSnapshotDto, { platform: 'x', date: '2026-01-01', source: 'audit', metrics: {} }],
+  [dto.SnapshotFileDto, { name: 'x-snapshot-2026-01-01.md', text: 'x' }],
   [dto.LatestQuery, { platform: 'tiktok' }],
   [dto.SnapshotQuery, { since: '2026-01-01' }],
   [dto.SeriesQuery, { platform: 'x', metric: 'followers' }],
@@ -50,6 +52,14 @@ const VALID: [new () => object, object][] = [
   [dto.UpdateReportDto, { limitations: 'x' }],
   [dto.SettingsDto, { campaignStart: '2026-01-01', tiktokGoal: 1, weeklyTikTokTarget: 1, planChecks: {} }],
   [dto.ImportDto, {}],
+  [dto.AutoDeliveryDto, { on: true }],
+  [dto.DeliveryPermitDto, { engagementId: 'E-001' }],
+  [dto.DeliveryResultDto, { result: 'delivered', text: 'x' }],
+  [dto.CreateCouponDto, { code: 'DEMO50', contentItemId: 'C-001' }],
+  [dto.UpdateCouponDto, { active: false }],
+  [dto.CreateRedemptionDto, { code: 'DEMO50', source: 'test' }],
+  [dto.HookQuery, { platform: 'x' }],
+  [dto.WeekQuery, {}],
 ]
 
 describe('contracts: every DTO', () => {

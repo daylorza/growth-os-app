@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Badge, Button, Card, CardTitle, Checkbox, Field, Input, Mono, PageHeader, ProgressBar, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
 import { campaignPosition, shortDate } from '../lib/dates'
+import { snapshotDate } from '../lib/audience'
 import { latestSnapshot, milestoneProgress } from '../lib/metrics'
 import { nextId } from '../lib/rules'
 import { patch, remove, update, upsert, useAppState, useToday } from '../lib/store'
@@ -13,11 +14,11 @@ import { useProfile } from '../lib/profile'
 import type { CheckIn, Owner, Task } from '../lib/types'
 
 const PLAN = [
-  { id: 'p1', days: [1, 3], label: 'Days 1–3 · Set up', items: ['Confirm handles, access, capacity, offers and claims', 'Audit available profiles and recent content', 'Record the baseline', 'Draft bios and first-week briefs for approval'] },
-  { id: 'p2', days: [4, 7], label: 'Days 4–7 · Launch', items: ['Publish a verified project demo', 'Publish an agent lesson', 'Publish a founder story', 'Start the engagement queue', 'Log the first experiment'] },
-  { id: 'p3', days: [8, 14], label: 'Days 8–14 · Learn', items: ['Review comparable posts', 'Turn a recurring question into a follow-up', 'Test one hook or format change', 'Adjust cadence to capacity'] },
-  { id: 'p4', days: [15, 21], label: 'Days 15–21 · Deepen', items: ['Repeat a promising format with a new topic', 'Demonstrate a business workflow', 'Flag relevant leads or collaborators for review'] },
-  { id: 'p5', days: [22, 30], label: 'Days 22–30 · Refine', items: ['Compare against baseline and goals', 'Decide what to repeat, change or stop', 'Draft the next 30-day plan', 'Review access and permissions'] },
+  { id: 'p1', days: [1, 3], label: 'Days 1 to 3 · Set up', items: ['Confirm handles, access, capacity, offers and claims', 'Audit available profiles and recent content', 'Record the baseline', 'Draft bios and first-week briefs for approval'] },
+  { id: 'p2', days: [4, 7], label: 'Days 4 to 7 · Launch', items: ['Publish a verified project demo', 'Publish a workflow lesson', 'Publish a founder story', 'Start the engagement queue', 'Log the first experiment'] },
+  { id: 'p3', days: [8, 14], label: 'Days 8 to 14 · Learn', items: ['Review comparable posts', 'Turn a recurring question into a follow-up', 'Test one hook or format change', 'Adjust cadence to capacity'] },
+  { id: 'p4', days: [15, 21], label: 'Days 15 to 21 · Deepen', items: ['Repeat a promising format with a new topic', 'Demonstrate a business workflow', 'Flag relevant leads or collaborators for review'] },
+  { id: 'p5', days: [22, 30], label: 'Days 22 to 30 · Refine', items: ['Compare against baseline and goals', 'Decide what to repeat, change or stop', 'Draft the next 30-day plan', 'Review access and permissions'] },
 ]
 
 const MORNING = [
@@ -63,7 +64,7 @@ export default function Goals() {
           <CardTitle>First {s.settings.tiktokGoal.toLocaleString('en-US')} TikTok followers</CardTitle>
           <ProgressBar pct={prog?.pct ?? null} label="Progress to the follower goal" />
           <p className="mt-3 text-sm text-muted">
-            {prog ? `${tiktok!.count.toLocaleString('en-US')} now · ${prog.remaining.toLocaleString('en-US')} to go · ${tiktok!.verified ? 'verified' : 'unverified'}` : 'No baseline recorded yet.'}
+            {prog ? `${tiktok!.approx ? 'About ' : ''}${tiktok!.count.toLocaleString('en-US')} on ${snapshotDate(tiktok!)} · ${tiktok!.source} · ${prog.remaining.toLocaleString('en-US')} to go` : 'No baseline recorded yet.'}
           </p>
           <p className="mt-2 text-xs text-faint">An ambition, not a guaranteed result. Link eligibility depends on current TikTok rules; check account settings.</p>
         </Card>
@@ -160,7 +161,7 @@ function TaskList({ tasks }: { tasks: Task[] }) {
         {groups.map(([label, list]) =>
           list.length === 0 ? null : (
             <section key={label}>
-              <h3 className={cx('mb-2 text-xs tracking-wide uppercase', label === 'Overdue' ? 'text-warn' : 'text-muted')}>{label} · {list.length}</h3>
+              <h3 className={cx('mb-2 text-xs font-medium', label === 'Overdue' ? 'text-warn' : 'text-muted')}>{label} · {list.length}</h3>
               <ul className="flex flex-col divide-y divide-ink-700">
                 {list.map((x) => (
                   <li key={x.id} className="flex flex-col gap-2 py-2.5">

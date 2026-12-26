@@ -12,7 +12,9 @@ const inTwoHours = () => toLocalInput(new Date(Date.now() + 7_200_000).toISOStri
 
 function openC001() {
   render(<ContentStudio />)
-  fireEvent.click(screen.getByTitle(/^C-001 ·/))
+  fireEvent.click(screen.getByRole('button', { name: /^Show \d+ live$/ }))
+  fireEvent.click(screen.getAllByRole('button', { name: new RegExp(`^${c001().title}`) })[0])
+  fireEvent.click(screen.getByRole('button', { name: 'All fields' }))
   return screen.getByRole('dialog')
 }
 const row = (d: HTMLElement, platform: string) => within(d).getByTestId(`target-${platform}`)
@@ -54,7 +56,7 @@ describe('Content Studio: publishing through Buffer', () => {
     fireEvent.click(within(x).getByRole('button', { name: 'Confirm' }))
     expect(c001().targets![0]).toMatchObject({ platform: 'x', status: 'approved', caption: 'Native X take' })
     expect((within(x).getByLabelText('X caption') as HTMLTextAreaElement).readOnly).toBe(true)
-    const queue = screen.getByRole('heading', { name: 'Publishing through Buffer' }).closest('section')!
+    const queue = screen.getByRole('list', { name: 'Content queue' })
     expect(within(queue).getByText('Approved, sending to Buffer')).toBeTruthy()
     fireEvent.click(within(x).getByRole('button', { name: 'Unapprove' }))
     expect(c001().targets![0].status).toBe('draft')

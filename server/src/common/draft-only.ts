@@ -7,7 +7,7 @@
  */
 import { isCreator, type Actor } from './actor'
 import { RuleViolation } from './collection.service'
-import type { ContentItem, Engagement, Lead, Platform, PublishTarget, TargetStatus } from '@growth-os/contracts'
+import type { Checkpoint, ContentItem, Engagement, Lead, Platform, PublishTarget, TargetStatus } from '@growth-os/contracts'
 
 const isUrl = (s: string) => /^https?:\/\/\S+\.\S+/.test(s.trim())
 const creatorOnly = (actor: Actor, what: string) => {
@@ -29,7 +29,7 @@ export function checkContent(actor: Actor, prev: ContentItem | null, next: Conte
 export const MIN_LEAD_MINUTES = 10
 const PLATFORM_NAME: Record<Platform, string> = { tiktok: 'TikTok', threads: 'Threads', x: 'X' }
 /** Publishing state and Buffer's metrics: written by the creator, or by the Buffer connector with her key. Never by an agent. */
-const PUBLISH_FIELDS = ['status', 'bufferPostId', 'liveUrl', 'error', 'metrics', 'retry'] as const
+const PUBLISH_FIELDS = ['status', 'bufferPostId', 'liveUrl', 'error', 'metrics', 'checkpoints', 'retry'] as const
 /** Unset and false mean the same: no retry asked for. */
 const publishValue = (t: PublishTarget, k: (typeof PUBLISH_FIELDS)[number]) => (k === 'retry' ? !!t.retry : t[k])
 /** Key order does not matter: a client echoing the metrics back in another order has not changed them. */
@@ -67,10 +67,11 @@ export function checkTargets(actor: Actor, prev: ContentItem | null, next: Conte
     const name = PLATFORM_NAME[t.platform]
     const p = before.get(t.platform)
     if (!p) {
-      if (t.status !== 'draft' || t.bufferPostId || t.liveUrl || t.error || t.metrics || t.retry) throw new RuleViolation(`A new ${name} version starts as a draft.`)
+      if (t.status !== 'draft' || t.bufferPostId || t.liveUrl || t.error || t.metrics || t.checkpoints || t.retry) throw new RuleViolation(`A new ${name} version starts as a draft.`)
       continue
     }
     if (PUBLISH_FIELDS.some((k) => !same(publishValue(t, k), publishValue(p, k)))) creatorOnly(actor, `change the ${name} version's publishing state`)
+    for (const [k, v] of Object.entries(p.checkpoints ?? {})) if (!same(v, t.checkpoints?.[k as Checkpoint])) throw new RuleViolation(`The ${name} ${k} checkpoint is recorded. It no longer changes.`)
     if (t.retry && t.status !== 'cancelled') throw new RuleViolation(`Only a cancelled ${name} version waits to retry.`)
     if (t.retry && !p.retry && p.status !== 'failed') throw new RuleViolation(`Only a failed ${name} version can be retried.`)
     if (p.status === 'sent' && (t.status !== 'sent' || t.caption !== p.caption || t.scheduledAt !== p.scheduledAt || t.bufferPostId !== p.bufferPostId))

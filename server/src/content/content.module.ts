@@ -87,7 +87,7 @@ export class ContentService extends CollectionService<ContentItem> {
     if (next.status === 'published' && prev.status !== 'published') {
       const sent = (next.targets ?? []).filter((t) => t.status === 'sent')
       const body = sent.length ? `Published through Buffer: ${sent.map((t) => `${t.platform} ${t.liveUrl}`).join(', ')}.` : `Published by the creator: ${next.url}.`
-      await this.handoffs.system(ctx, `H-PUBLISHED-${id}`, { contentItemId: id, from: 'creator', to: 'analyst', type: 'question', body: `${body} Measure at 24h and 72h.`, refs: [{ collection: 'content_items', id }] }, 'post_published')
+      await this.handoffs.system(ctx, `H-PUBLISHED-${id}`, { contentItemId: id, from: 'creator', to: 'analyst', type: 'question', body: `${body} Measure at 24h, 72h and 7 days.`, refs: [{ collection: 'content_items', id }] }, 'post_published')
     }
     return next
   }
@@ -104,7 +104,7 @@ const withTargetDefaults = (input: Partial<ContentItem>, prev: ContentItem | nul
         targets: input.targets.map((t) => {
           const p = prev?.targets?.find((x) => x.platform === t.platform)
           const keepRetry = p?.retry && t.retry === undefined && (t.status ?? p.status) === 'cancelled'
-          return { ...blankTarget(t.platform), ...(p?.metrics && { metrics: p.metrics }), ...(keepRetry && { retry: true }), ...t }
+          return { ...blankTarget(t.platform), ...(p?.metrics && { metrics: p.metrics }), ...(p?.checkpoints && { checkpoints: p.checkpoints }), ...(keepRetry && { retry: true }), ...t }
         }),
       }
     : input

@@ -100,15 +100,20 @@ describe('Growth OS follower snapshots', () => {
     expect(c.find((x) => x.platform === 'x')?.count).toBe(40)
     expect(c.filter((x) => x.platform === 'tiktok').every((x) => x.verified)).toBe(true)
   })
+  it("keeps a snapshot file as that day's reading instead of the export row", () => {
+    const file: FollowerSnapshot = { id: 'F', platform: 'tiktok', date: '2026-11-04', count: 511, source: 'TikTok Studio', verified: false, totals: {}, periods: [] }
+    expect(combinedSnapshots([...manual, file], tk).filter((x) => x.platform === 'tiktok' && x.date === '2026-11-04').map((x) => x.id)).toEqual(['S-003', 'F'])
+  })
   it('treats a lone 0-follower day from TikTok as a gap, not a real drop', () => {
     const f = ok(parseExport('g.csv', '"Date","Followers","Difference in followers from previous day"\n"August 22","120","3"\n"August 23","0","-120"\n"August 24","124","124"', 'g', AT, 'filename'))
     expect(f.followers.map((x) => x.count)).toEqual([120, 124])
     const edge = ok(parseExport('h.csv', '"Date","Followers","Difference in followers from previous day"\n"August 23","0","-120"\n"August 24","124","124"', 'h', AT, 'filename'))
     expect(edge.followers.map((x) => x.count)).toEqual([124])
   })
-  it('flags data older than 7 days as stale', () => {
+  it('flags data older than 14 days as stale', () => {
     expect(dataAge(tk, '2026-11-05')).toEqual({ newest: '2026-11-04', days: 1, stale: false })
-    expect(dataAge(tk, '2026-11-12')?.stale).toBe(true)
+    expect(dataAge(tk, '2026-11-18')?.stale).toBe(false)
+    expect(dataAge(tk, '2026-11-19')?.stale).toBe(true)
   })
 })
 

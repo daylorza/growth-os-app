@@ -2,18 +2,20 @@
  * Buffer connector: the one publish path in Growth OS. It schedules a content item's platform version (target) in
  * Buffer only after the creator approved that version and its time, and deletes a Buffer post the creator cancelled.
  * It reads back what Buffer reports (sent with the live link, or failed with Buffer's reason, then post metrics).
+ * It also reads Buffer's Community inbox (comments and mentions) into the engagement queue, so both show one list.
  * It never replies, likes, follows or messages. ci/no-platform-writes.sh allows Buffer's API only in this file, and
  * test/draft-only.spec.ts pins the mutations it may send.
  *
  *   node dist/worker/buffer-connector.js channels   list the Buffer organization and channels (ids, names, services)
  *   node dist/worker/buffer-connector.js sync       schedule approved versions, delete cancelled ones, read back status and metrics
+ *   node dist/worker/buffer-connector.js inbox      queue new comments and mentions from Buffer's Community inbox
  *
  * Env: BUFFER_API_KEY (personal key, host only), BUFFER_ORGANIZATION_ID (optional: defaults to the only organization),
  * BUFFER_CHANNEL_TIKTOK / BUFFER_CHANNEL_THREADS / BUFFER_CHANNEL_X (optional: needed only when a platform has more
  * than one channel), GROWTH_OS_API (default http://127.0.0.1:8767), GROWTH_OS_CREATOR_KEY (sync only).
  * The key is never printed.
  */
-import { TARGET_METRIC_UNITS, type ContentItem, type Platform, type PublishTarget, type TargetMetric } from '@growth-os/contracts'
+import { checkpointFor, samePerson, TARGET_METRIC_UNITS, type ContentItem, type EngagementPlatform, type Platform, type PublishTarget, type TargetMetric } from '@growth-os/contracts'
 
 const BUFFER_API = 'https://api.buffer.com'
 /** Buffer's channel service for each Growth OS platform. */
@@ -155,6 +157,10 @@ export function readChanges(t: PublishTarget, p: BufferPost, now: number): Parti
     const values = (p.metrics ?? [])
       .filter((m) => typeof m?.type === 'string' && typeof m.value === 'number' && Number.isFinite(m.value) && m.value >= 0 && (TARGET_METRIC_UNITS as readonly string[]).includes(m.unit))
       .map(({ type, name, value, unit }) => ({ type, name: name || type, value, unit }))
+    // The first read inside a checkpoint's window is kept for comparison. Without Buffer's own measuring time the age is unknown.
+    const age = (Date.parse(p.metricsUpdatedAt ?? '') - Date.parse(t.scheduledAt)) / HOUR
+    const at = checkpointFor(age)
+    if (at && values.length && !t.checkpoints?.[at]) changes.checkpoints = { ...t.checkpoints, [at]: { measuredAt: p.metricsUpdatedAt!, ageHours: Math.round(age * 10) / 10, values } }
     changes.metrics = { source: 'buffer', measuredAt: p.metricsUpdatedAt ?? '', readAt: new Date(now).toISOString(), values }
   }
   return Object.keys(changes).length ? changes : null
@@ -264,15 +270,110 @@ export async function sync(f: Fetch = fetch as unknown as Fetch, now = Date.now(
   return out
 }
 
+// ---------- Community inbox ----------
+
+const INBOX_PLATFORM: Record<string, EngagementPlatform> = { tiktok: 'tiktok', threads: 'threads', twitter: 'x', instagram: 'instagram' }
+const INBOX_PAGES = 5
+/** Marks queue items this connector added. */
+export const INBOX_NOTE = 'From the Buffer inbox'
+
+export interface InboxItem {
+  id: string
+  text?: string | null
+  publicUrl: string
+  serviceType: string
+  status: string
+  isOwnEngagement: boolean
+  publishedAt?: string | null
+  author: { username: string; name?: string | null }
+  postId?: string
+  isHidden?: boolean
+  isDeleted?: boolean
+}
+
+const INBOX = `query Inbox($input: EngagementInboxByChannelIdsInput!, $after: String) {
+  engagementInboxByChannelIds(input: $input, first: 50, after: $after) {
+    edges { node { id text publicUrl serviceType status isOwnEngagement publishedAt author { username name } ... on Comment { postId isHidden isDeleted } } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`
+
+export async function readInbox(f: Fetch, orgId: string, engagementType: 'comment' | 'mention') {
+  const out: InboxItem[] = []
+  let after: string | null = null
+  for (let i = 0; i < INBOX_PAGES; i++) {
+    const d: { engagementInboxByChannelIds: { edges: { node: InboxItem }[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await gql(f, INBOX, { input: { organizationId: orgId, engagementType }, after })
+    const page = d.engagementInboxByChannelIds
+    out.push(...page.edges.map((e) => e.node))
+    after = page.pageInfo.endCursor
+    if (!page.pageInfo.hasNextPage || !after) break
+  }
+  return out
+}
+
+interface Queued {
+  platform?: string
+  sourcePost?: string
+  author?: string
+  comment?: string
+  note?: string
+}
+
+/**
+ * Buffer's inbox as queue items. Skips the creator's own replies, hidden or deleted comments, and anything another
+ * connector or agent already queued. What was answered or dismissed in Buffer is queued as done, so nobody answers twice.
+ */
+export function inboxItems(items: InboxItem[], posts: Map<string, string>, existing: Queued[]) {
+  return items.flatMap((c) => {
+    const platform = INBOX_PLATFORM[c.serviceType]
+    const text = c.text?.trim()
+    if (!platform || !text || c.isOwnEngagement || c.isHidden || c.isDeleted) return []
+    const author = `@${c.author.username.replace(/^@/, '')}`
+    const seen = existing.some((e) => e.note?.includes(`(${c.id})`) || (!!c.publicUrl && e.sourcePost === c.publicUrl) || (e.platform === platform && e.comment?.trim() === text && samePerson(e.author ?? '', author)))
+    if (seen) return []
+    const answered = c.status === 'replied' || c.status === 'replying'
+    const postUrl = posts.get(c.postId ?? '') ?? ''
+    return [{ platform, author, comment: text, sourcePost: c.publicUrl || postUrl, ...(postUrl ? { postUrl } : {}), channel: 'comment' as const, ...(answered || c.status === 'dismissed' ? { status: 'dismissed' as const } : {}), note: `${INBOX_NOTE} (${c.id}).${answered ? ' Already replied in Buffer.' : ''}` }]
+  })
+}
+
+export async function inbox(f: Fetch = fetch as unknown as Fetch) {
+  const [q, c] = [await api(f, '/api/engagement-queue'), await api(f, '/api/content-items')]
+  if (!q.ok || !c.ok) throw new Error(`Could not read the queue and content: HTTP ${q.status}, ${c.status}`)
+  const known = (await json(q)) as unknown as Queued[]
+  const posts = new Map(((await json(c)) as unknown as ContentItem[]).flatMap((i) => (i.targets ?? []).filter((t) => t.bufferPostId && t.liveUrl).map((t) => [t.bufferPostId, t.liveUrl] as const)))
+  const org = await organizationId(f)
+  const out = { read: 0, queued: 0, problems: [] as string[] }
+  for (const type of ['comment', 'mention'] as const) {
+    const items = await readInbox(f, org, type).catch((e: Error) => e)
+    if (items instanceof Error) {
+      out.problems.push(`${type}s: ${items.message}`)
+      continue
+    }
+    out.read += items.length
+    for (const raw of items) {
+      const [item] = inboxItems([raw], posts, known)
+      if (!item) continue
+      const r = await api(f, '/api/engagement-queue', { method: 'POST', body: item })
+      if (r.ok) {
+        known.push(item)
+        out.queued++
+      } else out.problems.push(`${raw.id}: could not queue it: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`)
+    }
+  }
+  return out
+}
+
 if (require.main === module) {
   const mode = process.argv[2]
   const f = fetch as unknown as Fetch
   const run =
     mode === 'channels' ? organizationId(f).then(async (org) => ({ organizationId: org, channels: await listChannels(f, org) }))
     : mode === 'sync' ? sync(f)
+    : mode === 'inbox' ? inbox(f)
     : null
   if (!run) {
-    console.error('Usage: buffer-connector channels|sync')
+    console.error('Usage: buffer-connector channels|sync|inbox')
     process.exit(1)
   }
   run.then(

@@ -1,6 +1,8 @@
 import { BRIEF_FIELDS, UNKNOWN } from './labels'
 import { addDays, nowStamp, today } from './dates'
-import { privateWorkspace } from './private'
+import { sampleGrowth } from './sampleGrowth'
+import { privateWorkspace, sampleMode } from './private'
+import { reserveIds } from './rules'
 import type { AppState, BriefField, BriefKey, ContentItem, KeywordRule, Owner, Profile } from './types'
 
 export const blankContent = (id: string, plannedDate: string): ContentItem => ({
@@ -48,10 +50,15 @@ const rule = (id: string, keyword: string, replyTemplate: string, demo = true): 
 const unknownBrief = () =>
   Object.fromEntries(BRIEF_FIELDS.map((f) => [f.key, { value: UNKNOWN, verified: false }])) as Record<BriefKey, BriefField>
 
+const NO_RECORDS = { coupons: [], redemptions: [], deliveries: [], drafts: { briefs: [], hooks: [], scripts: [], captions: [] } } satisfies Partial<AppState>
+
 export const DEFAULT_AGENTS: Profile['agents'] = {
   analyst: { name: 'Analyst', role: 'Head of Growth, Audience Intelligence and Community Engagement' },
   creative: { name: 'Creative', role: 'Creative Director, Content Strategist and Brand Architect' },
 }
+
+/** Nobody has set this workspace up yet. Reads as "waiting on you". */
+export const EMPTY_PROFILE: Profile = { creatorName: 'you', brandName: '', company: '', projectName: '', handles: {}, agents: DEFAULT_AGENTS, sample: false }
 
 /** Fictional creator for the public demo. Not a real person or account. */
 export const SAMPLE_PROFILE: Profile = {
@@ -91,6 +98,7 @@ export function createBlankSeed(profile: Profile, start: string = today()): AppS
     tasks: [],
     checkins: [],
     handoffs: [],
+    ...NO_RECORDS,
     tiktokImport: null,
   }
 }
@@ -106,13 +114,14 @@ export function createSampleSeed(start: string = today()): AppState {
   brief.approvalPolicy = { value: `Draft-only. ${p.creatorName} approves every post, reply, message, claim and commitment.`, verified: true }
 
   const d = (n: number) => addDays(start, n)
+  const growth = sampleGrowth(start, blankContent)
   const c = (id: string, n: number, patch: Partial<ContentItem>): ContentItem => ({ ...blankContent(id, d(n)), demo: true, ...patch })
 
   return {
     version: 1,
     profile: p,
     brief,
-    settings: settings(start),
+    settings: { ...settings(start), searchTerms: ['applied to 100 jobs', 'meal planner'] },
     content: [
       c('C-001', 3, {
         title: 'I let an AI plan my groceries for a week',
@@ -133,14 +142,16 @@ export function createSampleSeed(start: string = today()): AppState {
       c('C-002', 4, { title: `The architecture behind ${p.projectName} in 60 seconds`, mode: 'educational', objective: 'Show hands-on engineering depth.', audience: 'AI builders' }),
       c('C-003', 5, { title: `What I got wrong in the first version of ${p.projectName}`, pillar: 'founder', mode: 'founder', objective: 'Credible founder story with a real lesson.', audience: 'Founders, builders' }),
       c('C-004', 6, { title: 'One agent workflow I actually use every day', pillar: 'business', mode: 'educational' }),
+      ...growth.content,
     ],
     engagements: [
+      ...growth.engagements,
       {
         id: 'E-001',
         platform: 'tiktok',
         sourcePost: 'Sample post',
         author: 'sample_viewer',
-        comment: 'AGENT — could this work for my catering business?',
+        comment: 'AGENT, could this work for my catering business?',
         keyword: 'AGENT',
         category: 'client_inquiry',
         draftReply: 'That sounds interesting. What process are you looking to improve?',
@@ -152,14 +163,15 @@ export function createSampleSeed(start: string = today()): AppState {
         demo: true,
       },
     ],
-    resources: [],
+    resources: growth.resources,
     keywords: [
       rule('K-001', 'AGENT', 'Thanks for asking! What kind of workflow are you hoping an agent could help with?'),
       rule('K-002', p.projectName.toUpperCase(), `Glad you're curious about ${p.projectName}. Which part of the demo would you like to see next?`),
       rule('K-003', 'AUTOMATION', 'Good question. Which task are you doing by hand right now that you wish ran on its own?'),
       rule('K-004', 'DEMO', ''),
+      ...growth.keywords,
     ],
-    snapshots: [],
+    snapshots: growth.snapshots,
     experiments: [
       {
         id: 'X-001',
@@ -178,7 +190,7 @@ export function createSampleSeed(start: string = today()): AppState {
       },
     ],
     reports: [],
-    leads: [],
+    leads: growth.leads,
     tasks: [
       { id: 'T-001', title: `Record the ${p.projectName} demo`, owner: 'creator', date: start, done: false, nextSmallestAction: '', demo: true },
       { id: 'T-002', title: 'Review the TikTok script and hook', owner: 'creator', date: start, done: false, nextSmallestAction: '', demo: true },
@@ -197,6 +209,10 @@ export function createSampleSeed(start: string = today()): AppState {
         demo: true,
       },
     ],
+    ...NO_RECORDS,
+    coupons: growth.coupons,
+    redemptions: growth.redemptions,
+    deliveries: growth.deliveries,
     tiktokImport: null,
   }
 }
@@ -216,7 +232,7 @@ export function migrateState(saved: Partial<AppState> & Record<string, unknown>,
     if (brief[old]) brief[key] = brief[old]
     delete brief[old]
   }
-  const s = { ...base, ...saved, profile: saved.profile ?? base.profile, brief: brief as AppState['brief'] }
+  const s = { ...base, ...NO_RECORDS, ...saved, profile: saved.profile ?? base.profile, brief: brief as AppState['brief'] }
   return {
     ...s,
     content: s.content.map((c) => ({ ...c, owner: owner(c.owner) })),
@@ -225,8 +241,34 @@ export function migrateState(saved: Partial<AppState> & Record<string, unknown>,
   }
 }
 
-/** The personal workspace from private/workspace.json when present, otherwise the fictional sample. */
+type Rec = { id: string; demo?: boolean; _meta?: { createdAt?: string; updatedAt?: string } }
+const LISTS = ['content', 'engagements', 'keywords', 'resources', 'snapshots', 'experiments', 'reports', 'leads', 'tasks', 'checkins', 'handoffs', 'coupons', 'redemptions', 'deliveries'] as const satisfies readonly (keyof AppState)[]
+
+/**
+ * A real workspace shows real records only. Example records (`demo`) it was once seeded with are hidden,
+ * unless the creator has changed one since: then it is hers.
+ */
+export function realOnly(s: AppState): AppState {
+  if (s.profile.sample) return s
+  const seeded = privateWorkspace() as Partial<Record<(typeof LISTS)[number], Rec[]>> | undefined
+  const hidden: Rec[] = []
+  const lists = LISTS.map((k) => {
+    const kept = ((s[k] ?? []) as Rec[]).filter((x) => {
+      if (!x.demo) return true
+      const before = seeded?.[k]?.find((o) => o.id === x.id)
+      const changed = x._meta ? x._meta.updatedAt !== x._meta.createdAt : !!before && JSON.stringify(before) !== JSON.stringify(x)
+      if (!changed) hidden.push(x)
+      return changed
+    })
+    return [k, kept.length === s[k]?.length ? s[k] : kept]
+  })
+  if (hidden.length) reserveIds(hidden)
+  return { ...s, ...Object.fromEntries(lists) } as AppState
+}
+
+/** The personal workspace from private/workspace.json when present; the sample only when it was asked for; otherwise empty. */
 export function createSeed(start: string = today()): AppState {
+  if (sampleMode()) return createSampleSeed(start)
   const ws = privateWorkspace()
-  return ws ? migrateState(ws as AppState & Record<string, unknown>, createSampleSeed(start)) : createSampleSeed(start)
+  return ws ? realOnly(migrateState(ws as AppState & Record<string, unknown>, createBlankSeed(ws.profile ?? EMPTY_PROFILE, start))) : createBlankSeed(EMPTY_PROFILE, start)
 }

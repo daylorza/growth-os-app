@@ -40,11 +40,11 @@ describe('auth', () => {
   })
 
   it('accepts the creator login and agent tokens, and reports who is calling', async () => {
-    expect((await as(app, basic).get('/api/session')).body.actor).toEqual({ name: 'creator-test', role: 'creator' })
-    expect((await as(app, bearer('analyst')).get('/api/session')).body.actor).toEqual({ name: 'analyst-agent', role: 'analyst' })
-    expect((await as(app, bearer('worker')).get('/api/session')).body.actor).toEqual({ name: 'scheduler', role: 'worker' })
-    expect((await as(app, bearer('creator')).get('/api/session')).body.actor).toEqual({ name: 'creator-script', role: 'creator' })
-    expect((await as(app, bearer('creative')).get('/api/session')).body.actor).toEqual({ name: 'creative-agent', role: 'creative' })
+    expect((await as(app, basic).get('/api/session')).body.actor).toMatchObject({ name: 'creator-test', role: 'creator' })
+    expect((await as(app, bearer('analyst')).get('/api/session')).body.actor).toMatchObject({ name: 'analyst-agent', role: 'analyst' })
+    expect((await as(app, bearer('worker')).get('/api/session')).body.actor).toMatchObject({ name: 'scheduler', role: 'worker' })
+    expect((await as(app, bearer('creator')).get('/api/session')).body.actor).toMatchObject({ name: 'creator-script', role: 'creator' })
+    expect((await as(app, bearer('creative')).get('/api/session')).body.actor).toMatchObject({ name: 'creative-agent', role: 'creative' })
   })
 
   it('records who wrote each item, when, and from where', async () => {
@@ -77,5 +77,7 @@ describe('auth', () => {
     expect(c.webhooks).toEqual({ analyst: { url: 'https://hooks.example/a', key: 'k' } })
     expect(() => loadConfig({ ...base, GROWTH_OS_CONNECTOR_KEY: 'too-short-for-a-url-key' })).toThrow(/32/)
     expect(loadConfig({ ...base, GROWTH_OS_CONNECTOR_KEY: 'c'.repeat(64) }).keys).toEqual([{ name: 'analyst-connector', role: 'analyst', token: 'c'.repeat(64), scope: 'mcp' }])
+    expect(() => loadConfig({ ...base, GROWTH_OS_SCRIPTS_KEY: 'too-short' })).toThrow(/32/)
+    expect(loadConfig({ ...base, GROWTH_OS_SCRIPTS_KEY: 's'.repeat(64) }).keys).toEqual([{ name: 'scripts-sync', role: 'creator', token: 's'.repeat(64), scope: 'scripts' }])
   })
 })

@@ -7,7 +7,7 @@ import type { AppConfig } from '../src/config'
 import { MemoryStore } from '../src/db/memory.store'
 
 export const CREATOR = { user: 'creator-test', pass: 'creator-test-password-0001' }
-export const TOKENS = { analyst: 'analyst-test-token-000000001', creative: 'creative-test-token-00000001', worker: 'worker-test-token-0000000001', creator: 'creator-test-token-000000001', connector: 'connector-test-key-0123456789abcdef0123' }
+export const TOKENS = { analyst: 'analyst-test-token-000000001', creative: 'creative-test-token-00000001', worker: 'worker-test-token-0000000001', creator: 'creator-test-token-000000001', connector: 'connector-test-key-0123456789abcdef0123', scripts: 'scripts-test-key-0123456789abcdef012345' }
 
 export const testConfig: AppConfig = {
   host: '127.0.0.1',
@@ -22,6 +22,7 @@ export const testConfig: AppConfig = {
     { name: 'scheduler', role: 'worker', token: TOKENS.worker },
     { name: 'creator-script', role: 'creator', token: TOKENS.creator },
     { name: 'analyst-connector', role: 'analyst', token: TOKENS.connector, scope: 'mcp' },
+    { name: 'scripts-sync', role: 'creator', token: TOKENS.scripts, scope: 'scripts' },
   ],
   webhooks: {},
   webhookRetryBaseMs: 1,

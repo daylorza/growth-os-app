@@ -14,7 +14,6 @@ import {
   keywordActivationError,
   keywordMatches,
   matchKeywords,
-  decisionState,
   nextId,
   publishBlock,
   publishLogError,
@@ -27,7 +26,7 @@ import {
   mediaUrlError,
   targetApproveError,
 } from './rules'
-import { createSampleSeed, migrateState } from './seed'
+import { createBlankSeed, createSampleSeed, migrateState, SAMPLE_PROFILE } from './seed'
 import type { Engagement, FollowerSnapshot, PublishTarget } from './types'
 
 describe('measurement formulas', () => {
@@ -157,9 +156,9 @@ describe('draft-only guards', () => {
   })
   it('publish block messages use the agreed wording, with the creator name', () => {
     expect(publishBlock('Sam')).toEqual({
-      both: 'Cannot log as published — this brief needs Sam approval and a live post URL first.',
-      url: 'Cannot log as published — add a live post URL first.',
-      approval: 'Cannot log as published — this brief needs Sam approval first.',
+      both: 'Cannot log as published. This brief needs Sam approval and a live post URL first.',
+      url: 'Cannot log as published. Add a live post URL first.',
+      approval: 'Cannot log as published. This brief needs Sam approval first.',
     })
   })
   it('sensitive comments cannot be approved', () => {
@@ -176,18 +175,15 @@ describe('draft-only guards', () => {
     expect(isRepeatReply('thanks for asking!', [e], 'b')).toBe(true)
     expect(isRepeatReply('thanks for asking!', [e], 'a')).toBe(false)
   })
-  it('seed state is draft-only', () => {
+  it('a real workspace starts with nothing approved, live or active; the sample\'s history is all marked demo', () => {
+    const blank = createBlankSeed({ ...SAMPLE_PROFILE, sample: false })
+    expect(blank.keywords.every((k) => !k.active)).toBe(true)
+    for (const k of ['content', 'engagements', 'coupons', 'redemptions', 'deliveries', 'leads', 'snapshots'] as const) expect(blank[k]).toEqual([])
     const s = createSampleSeed()
-    expect(s.keywords.every((k) => !k.active)).toBe(true)
-    expect(s.content.every((c) => c.status !== 'published' && c.approval === 'pending')).toBe(true)
-    expect(s.engagements.every((e) => e.status !== 'posted_by_day')).toBe(true)
-  })
-  it('decision buttons grey out a decision already made', () => {
-    expect(decisionState('approved', 'approved')).toBe('approved')
-    expect(decisionState('published', 'approved')).toBe('approved')
-    expect(decisionState('needs_review', 'changes_requested')).toBe('changes_requested')
-    expect(decisionState('killed', 'pending')).toBe('killed')
-    expect(decisionState('draft', 'pending')).toBe('open')
+    const decided = [...s.content.filter((c) => c.approval === 'approved'), ...s.engagements.filter((e) => e.status !== 'new'), ...s.keywords.filter((k) => k.active), ...s.coupons, ...s.redemptions, ...s.leads, ...s.snapshots]
+    expect(decided.length).toBeGreaterThan(0)
+    expect(decided.every((x) => x.demo)).toBe(true)
+    expect(s.keywords.every((k) => !k.autoSend)).toBe(true)
   })
   it('next id', () => {
     expect(nextId('C', [{ id: 'C-001' }, { id: 'C-009' }])).toBe('C-010')

@@ -9,14 +9,26 @@
     "start": "next start",
     "lint": "oxlint",
     "test": "vitest run",
-    "tiktok:ingest": "node scripts/tiktok-ingest.ts"
+    "tiktok:ingest": "node scripts/tiktok-ingest.ts",
+    "endpoint:seed": "node scripts/endpoint-seed.ts",
+    "scripts:sync": "node --env-file-if-exists=.env.local scripts/scripts-sync.ts"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "5",
+    "border-beam": "1.4.1",
+    "distortion-waves": "0.1.0",
+    "img-fx": "0.5.1",
+    "liquid-gooey": "0.2.2",
     "lucide-react": "1.64.0",
+    "metal-fx": "2.0.11",
     "next": "16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "server-only": "0.0.1"
+    "server-only": "0.0.1",
+    "thinking-orbs": "0.3.2",
+    "three": "0.187.0",
+    "voice-glow": "0.5.0",
+    "voice-ring": "0.2.0"
   },
   "devDependencies": {
     "@growth-os/contracts": "workspace:^",
@@ -26,6 +38,7 @@
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "0.187",
     "@vitejs/plugin-react": "^6.1.2",
     "jsdom": "30.1.3",
     "oxlint": "^1.90.0",

@@ -88,9 +88,9 @@ describe('Threads connector (read-only)', () => {
     const existing = [{ note: `${NOTE_PREFIX} (reply 7), 2026-11-09.` }, { platform: 'threads', author: '@FAN8', comment: 'Same words', sourcePost: 'https://example.com/@me/post/p1' }]
     const items = queueItems(post, replies, existing, NOW)
     expect(items).toEqual([
-      { platform: 'threads', account: '@me', sourcePost: 'https://example.com/@fan1/post/1', author: '@fan1', comment: 'reply 1', channel: 'comment', note: `${NOTE_PREFIX} (reply 1), 2026-11-10.` },
-      { platform: 'threads', account: '@me', sourcePost: 'https://example.com/@fan4/post/4', author: '@fan4', comment: 'reply 4', channel: 'comment', status: 'dismissed', note: `${NOTE_PREFIX} (reply 4), 2026-11-10. Already replied by the creator, 2026-11-09.` },
-      { platform: 'threads', account: '@me', sourcePost: post.permalink, author: '@fan6', comment: 'reply 6', channel: 'comment', note: `${NOTE_PREFIX} (reply 6), 2026-11-10.` },
+      { platform: 'threads', account: '@me', sourcePost: 'https://example.com/@fan1/post/1', postUrl: post.permalink, author: '@fan1', comment: 'reply 1', channel: 'comment', note: `${NOTE_PREFIX} (reply 1), 2026-11-10.` },
+      { platform: 'threads', account: '@me', sourcePost: 'https://example.com/@fan4/post/4', postUrl: post.permalink, author: '@fan4', comment: 'reply 4', channel: 'comment', status: 'dismissed', note: `${NOTE_PREFIX} (reply 4), 2026-11-10. Already replied by the creator, 2026-11-09.` },
+      { platform: 'threads', account: '@me', sourcePost: post.permalink, postUrl: post.permalink, author: '@fan6', comment: 'reply 6', channel: 'comment', note: `${NOTE_PREFIX} (reply 6), 2026-11-10.` },
     ])
     for (const i of items) expect(i).not.toHaveProperty('draftReply')
   })

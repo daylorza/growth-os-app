@@ -7,5 +7,5 @@ export default defineConfig({
   plugins: [react()],
   // `server-only` throws outside a React Server build; tests import server files directly.
   resolve: { alias: { 'server-only': fileURLToPath(new URL('./src/test/empty.ts', import.meta.url)) } },
-  test: { include: ['src/**/*.test.{ts,tsx}'] },
+  test: { include: ['src/**/*.test.{ts,tsx}'], setupFiles: ['src/test/browser.ts'] },
 })

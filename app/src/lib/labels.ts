@@ -64,13 +64,13 @@ export const CATEGORY: Record<CommentCategory, string> = {
   client_inquiry: 'Client inquiry',
   collaboration: 'Collaboration',
   spam: 'Spam',
-  sensitive: 'Sensitive — escalate',
+  sensitive: 'Sensitive, escalate',
 }
 
 export const REPLY_STATUS: Record<ReplyStatus, string> = {
   new: 'New',
   drafted: 'Draft ready',
-  approved: 'Approved — ready to send',
+  approved: 'Approved, ready to send',
   posted_by_day: 'Posted by you',
   sent_by_agent: 'Sent by the creative agent',
   escalated: 'Escalated to you',
@@ -109,9 +109,9 @@ export const BRIEF_FIELDS: { key: BriefKey; label: string; group: string; multil
   { key: 'availability', label: 'Weekly availability', group: 'Capacity', multiline: true },
   { key: 'goals', label: 'Goals', group: 'Direction', multiline: true },
   { key: 'idealAudience', label: 'Ideal audience', group: 'Direction', multiline: true },
-  { key: 'projectEvent', label: '{project} — exact event or launch name and dates', group: '{project}' },
-  { key: 'projectCapabilities', label: '{project} — verified capabilities', group: '{project}', multiline: true },
-  { key: 'projectPrize', label: '{project} — awards or prize details (do not imply a win)', group: '{project}' },
+  { key: 'projectEvent', label: '{project}: exact event or launch name and dates', group: '{project}' },
+  { key: 'projectCapabilities', label: '{project}: verified capabilities', group: '{project}', multiline: true },
+  { key: 'projectPrize', label: '{project}: awards or prize details (do not imply a win)', group: '{project}' },
   { key: 'offers', label: 'Approved business offers', group: 'Business', multiline: true },
   { key: 'landingPage', label: 'Landing page', group: 'Business' },
   { key: 'contactRoute', label: 'Contact route', group: 'Business' },

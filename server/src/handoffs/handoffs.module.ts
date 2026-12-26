@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Module, Param, Post, Query } from '@nestjs/common'
-import { AUDIT_ID, CreateHandoffDto, HandoffQuery, type ContentItem, type EventName, type Handoff, type PublishTarget, type Ref } from '@growth-os/contracts'
+import { AUDIT_ID, CreateHandoffDto, HandoffQuery, type ContentItem, type EventName, type Handoff, type PublishTarget, type Ref, type Settings, type Singleton } from '@growth-os/contracts'
 import { isCreator, Writer, type WriteContext } from '../common/actor'
 import { CollectionService, RuleViolation, stamp } from '../common/collection.service'
 import { EVENT_FOR_TYPE, EventsModule, EventsService } from '../events/events.module'
@@ -165,6 +165,16 @@ export class HandoffsService extends CollectionService<Handoff> {
     return this.system(ctx, `H-WEEKLY-${weekStart}`, { contentItemId: `AUDIT-${date}`, from: 'creator', to: 'creative', type: 'question', body, refs: [] }, 'weekly_refresh')
   }
 
+  /** Fresh Threads reply targets with grounded drafts, for the creative agent. Idempotent per day. */
+  async targetDiscovery(ctx: WriteContext, now = Date.now()) {
+    const date = new Date(now).toISOString().slice(0, 10)
+    const settings = await this.store.collection<Singleton<Settings>>('settings').get('main')
+    const terms = settings?.value.searchTerms?.filter((t) => t.trim()) ?? []
+    if (!terms.length) return { handoff: null, created: false, reason: 'No search terms. Add them in the Inbox under Reply targets.' }
+    const body = `Reply targets for ${date}. Search Threads, newest first, for: ${terms.map((t) => `"${t}"`).join(', ')}. Read only: do not reply, like, follow or message anyone.\n\nPick up to 10 recent posts where a reply from the creator would really help. For each, POST /api/engagement-queue with kind outreach, platform threads, author, comment (their post, word for word), sourcePost (the link to their post), searchTerm and channel comment. A 409 means this person was already contacted: skip them, never retry under another spelling.\n\nThe Threads connector may have added targets too: GET /api/engagement-queue and look for kind outreach with status new. For every new target read GET /api/engagement-queue/{id}/grounding, then PATCH draftReply and status drafted. Draft in the creator's voice (grounding.voice), about what they wrote. Use only facts, numbers and links that are in the grounding; if a fact is missing, leave it out. No pitch unless they asked for one. Nothing is sent until the creator approves it, and approved replies go out a few at a time.`
+    return this.system(ctx, `H-DISCOVER-${date}`, { contentItemId: `AUDIT-${date}`, from: 'creator', to: 'creative', type: 'question', body, refs: [] }, 'target_discovery')
+  }
+
   /** New TikTok, Threads and Instagram engagement into the queue, for the creative agent. Idempotent per 4-hour UTC window. */
   async engagementSweep(ctx: WriteContext, now = Date.now()) {
     const date = new Date(now).toISOString().slice(0, 10)
@@ -177,7 +187,7 @@ export class HandoffsService extends CollectionService<Handoff> {
   }
 
   /**
-   * measure_request 24h and 72h after a post was published. Idempotent per item and window.
+   * measure_request 24h, 72h and 7 days after a post was published. Idempotent per item and window.
    * A post published through Buffer waits until the Buffer connector has read every live version's metrics past that
    * age (or MEASURE_GRACE_HOURS more have passed), and the request carries what Buffer reported.
    */
@@ -188,7 +198,7 @@ export class HandoffsService extends CollectionService<Handoff> {
       const at = Date.parse(c.publishedAt)
       if (!Number.isFinite(at)) continue
       const live = (c.targets ?? []).filter((t) => t.status === 'sent')
-      for (const hours of [24, 72]) {
+      for (const hours of [24, 72, 168]) {
         if (now < at + hours * HOUR_MS) continue
         const read = live.every((t) => t.metrics && Date.parse(t.metrics.readAt) >= Date.parse(t.scheduledAt) + hours * HOUR_MS)
         if (live.length && !read && now < at + (hours + MEASURE_GRACE_HOURS) * HOUR_MS) continue
@@ -246,6 +256,11 @@ export class DispatchController {
   @Post('engagement-sweep')
   sweep(@Writer() w: WriteContext) {
     return this.handoffs.engagementSweep(w)
+  }
+
+  @Post('target-discovery')
+  discover(@Writer() w: WriteContext) {
+    return this.handoffs.targetDiscovery(w)
   }
 
   @Post('x-refresh')

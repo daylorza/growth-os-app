@@ -1,185 +1,107 @@
 'use client'
 
+import { ArrowRight, ShieldCheck } from 'lucide-react'
 import Link from 'next/link'
-import { CalendarDays, ChartNoAxesColumnIncreasing, ListChecks, Sparkles, SquareCheck, Target, Users, Video } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import { Badge, Button, Card, CardTitle, Checkbox, Empty, Input, ProgressBar, Stat } from '../components/ui'
-import { campaignPosition, parseDate, weekRange } from '../lib/dates'
-import { BRIEF_FIELDS, UNKNOWN, withProject } from '../lib/labels'
-import type { Profile } from '../lib/types'
-import { latestSnapshot, milestoneProgress } from '../lib/metrics'
-import { nextId } from '../lib/rules'
-import { patch, upsert, useAppState, useToday } from '../lib/store'
+import { useState } from 'react'
+import { Composer } from '../components/Composer'
+import { NeedsYou } from '../components/fx'
+import { WaitingList } from '../components/Shell'
+import { Badge, Button, Card, CardTitle } from '../components/ui'
+import { headline } from '../lib/audience'
+import { cx } from '../lib/cx'
+import { PLATFORM, PLATFORMS, UNKNOWN } from '../lib/labels'
+import { NO_SCRIPTS, type ScriptsView } from '../lib/scripts'
+import { EMPTY_PROFILE } from '../lib/seed'
+import { useAppState, useToday } from '../lib/store'
 import { useFollowerSnapshots } from '../lib/tiktokData'
+import { useNow } from '../lib/useNow'
+import { gateCount, KIND_LABEL, waitingOn } from '../lib/waiting'
+import { ScriptList } from './Scripts'
 
-function weeklyLoopFocus(on: string, p: Profile) {
-  const dow = parseDate(on).getDay()
-  if (dow === 1) return `Monday review: ${p.agents.analyst.name} reviews results and questions, ${p.agents.creative.name} proposes three priorities and one experiment, you pick the work.`
-  if (dow === 0 || dow === 6) return 'Weekend: write the weekly report, review open leads and plan next week.'
-  return 'Create, record, approve and engage. Log real links and results as you go.'
-}
-
-export default function Overview() {
+export default function Overview({ scripts = NO_SCRIPTS }: { scripts?: ScriptsView }) {
   const s = useAppState()
-  const [newTask, setNewTask] = useState('')
-  const t = useToday()
-  const snaps = useFollowerSnapshots()
-  const tiktok = latestSnapshot(snaps, 'tiktok')
-  const progress = milestoneProgress(tiktok?.count, s.settings.tiktokGoal)
-  const { start, end } = weekRange(t)
-  const publishedThisWeek = s.content.filter(
-    (c) => c.platform === 'tiktok' && c.status === 'published' && c.publishedAt >= start && c.publishedAt <= end,
-  ).length
-  const pos = campaignPosition(s.settings.campaignStart, t)
-  const todays = s.tasks.filter((x) => x.date === t)
-  const overdue = s.tasks.filter((x) => x.date < t && !x.done)
-  const toReview = s.content.filter((c) => c.status === 'needs_review' || (c.status === 'draft' && c.approval === 'pending'))
-  const repliesToReview = s.engagements.filter((e) => e.status === 'drafted' || e.status === 'escalated')
-  const unknowns = BRIEF_FIELDS.filter((f) => s.brief[f.key].value.trim() === UNKNOWN || !s.brief[f.key].value.trim())
-
-  const addTask = () => {
-    if (!newTask.trim()) return
-    upsert('tasks', { id: nextId('T', s.tasks), title: newTask.trim(), owner: 'creator', date: t, done: false, nextSmallestAction: '' })
-    setNewTask('')
-  }
-
+  const waiting = waitingOn(s, useNow() ?? 0)
+  const name = s.profile.creatorName
   return (
     <>
-      <header className="overview-stage mb-6 rounded-2xl border border-ink-600 px-6 py-7 shadow-[0_18px_55px_rgb(0_0_0/0.2)] sm:px-8 sm:py-8">
-        <div className="max-w-xl">
-          <p className="text-xs font-medium tracking-[0.18em] text-accent uppercase">Overview / Your workspace</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Mission Control</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted sm:text-base">Your performance, priorities and reviews in one place.</p>
-          <div className="mt-5 flex flex-wrap gap-2">
-            <Link href="/studio" className="rounded-lg bg-fg px-4 py-2 text-sm font-medium text-ink-950 transition-colors hover:bg-white">Open Content Studio</Link>
-            <Link href="/audience" className="rounded-lg border border-ink-600 bg-ink-700/80 px-4 py-2 text-sm font-medium text-fg transition-colors hover:bg-ink-700">View performance</Link>
-          </div>
+      <section aria-labelledby="overview-title" className="pt-4 pb-6 sm:pt-6">
+        <h1 id="overview-title" className="mb-5 text-center text-[1.75rem] leading-[1.08] tracking-[-0.035em] text-balance sm:text-[2.25rem]">What are we making next{name === EMPTY_PROFILE.creatorName ? '' : `, ${name}`}?</h1>
+        <Composer />
+      </section>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <WaitingPanel waiting={waiting} name={name} />
+        <div className="grid gap-4">
+          <AudiencePanel />
+          <BufferGate count={gateCount(waiting)} name={name} />
         </div>
-      </header>
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat
-          label="TikTok Followers"
-          icon={<Users size={20} />}
-          value={tiktok ? tiktok.count.toLocaleString('en-US') : UNKNOWN}
-          note={tiktok ? (tiktok.verified ? `Verified · ${tiktok.date} · ${tiktok.id.startsWith('TT-') ? 'TikTok export' : 'manual'}` : `Unverified · ${tiktok.source}`) : 'Add a snapshot in Audience Growth'}
-        />
-        <Stat label="Growth Target" icon={<Target size={20} />} value={s.settings.tiktokGoal.toLocaleString('en-US')} note="Milestone, not a guarantee" />
-        <Stat
-          label="Weekly Videos"
-          icon={<Video size={20} />}
-          value={`${publishedThisWeek} / ${s.settings.weeklyTikTokTarget}`}
-          note="TikToks logged as published this week"
-        />
-        <Stat
-          label="30-Day Campaign"
-          icon={<CalendarDays size={20} />}
-          value={pos.status === 'not_started' ? 'Not started' : pos.status === 'complete' ? 'Complete' : `Week ${pos.week}`}
-          note={pos.status === 'active' ? `Day ${pos.day} of 30` : `Starts ${s.settings.campaignStart}`}
-        />
       </div>
-
-      <Card className="mt-4">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-base font-medium">First {s.settings.tiktokGoal.toLocaleString('en-US')} Followers</h2>
-          <span className="text-accent tabular-nums">{progress ? `${Math.round(progress.pct)}%` : '—'}</span>
-        </div>
-        <div className="mt-4">
-          <ProgressBar pct={progress?.pct ?? null} label="Progress to the follower goal" />
-        </div>
-        <p className="mt-3 text-sm text-muted">
-          {progress
-            ? `${progress.remaining.toLocaleString('en-US')} followers remaining · ${tiktok?.verified ? 'Verified baseline' : 'Illustrative baseline'}`
-            : 'No baseline yet. Record your current TikTok follower count to start tracking.'}
-        </p>
-      </Card>
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-        <Card>
-          <CardTitle icon={<SquareCheck size={20} />}>Today's priorities</CardTitle>
-          {todays.length === 0 && <p className="mb-3 text-sm text-muted">Nothing planned for today. Add one small thing.</p>}
-          <ul className="flex flex-col gap-3">
-            {todays.map((x) => (
-              <li key={x.id}>
-                <Checkbox checked={x.done} onChange={(done) => patch('tasks', x.id, { done })} label={x.title} />
-              </li>
-            ))}
-          </ul>
-          <form
-            className="mt-4 flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              addTask()
-            }}
-          >
-            <Input value={newTask} onChange={(e) => setNewTask(e.target.value)} placeholder="Add a priority for today" aria-label="New priority" />
-            <Button type="submit" disabled={!newTask.trim()}>
-              Add
-            </Button>
-          </form>
-          {overdue.length > 0 && (
-            <p className="mt-3 text-xs text-warn">
-              {overdue.length} earlier task{overdue.length > 1 ? 's' : ''} still open. <Link className="underline" href="/goals">Pick the smallest next step</Link>
-            </p>
-          )}
-        </Card>
-
-        <Card>
-          <CardTitle icon={<ListChecks size={20} />}>Waiting on you</CardTitle>
-          <ul className="flex flex-col gap-3 text-sm">
-            <li className="flex items-center justify-between gap-3">
-              <Link href="/studio" className="hover:text-accent">Content to review</Link>
-              <Badge tone={toReview.length ? 'accent' : 'neutral'}>{toReview.length}</Badge>
-            </li>
-            <li className="flex items-center justify-between gap-3">
-              <Link href="/engagement" className="hover:text-accent">Replies and escalations</Link>
-              <Badge tone={repliesToReview.length ? 'accent' : 'neutral'}>{repliesToReview.length}</Badge>
-            </li>
-            <li className="flex items-center justify-between gap-3">
-              <Link href="/settings" className="hover:text-accent">Brief fields still UNKNOWN</Link>
-              <Badge tone={unknowns.length ? 'warn' : 'ok'}>{unknowns.length}</Badge>
-            </li>
-          </ul>
-          <p className="mt-4 border-t border-ink-600 pt-4 text-xs leading-relaxed text-muted">{weeklyLoopFocus(t, s.profile)}</p>
-        </Card>
-      </div>
-
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <AgentCard icon={<ChartNoAxesColumnIncreasing size={20} />} name={s.profile.agents.analyst.name} role="Analytics & engagement" />
-        <AgentCard icon={<Sparkles size={20} />} name={s.profile.agents.creative.name} role="Creative & scripts" />
-      </div>
-
-      {unknowns.length > 0 && (
-        <Card className="mt-4">
-          <CardTitle right={<Link href="/settings" className="text-xs text-accent">Fill in the brief</Link>}>Missing inputs</CardTitle>
-          {unknowns.length === 0 ? (
-            <Empty title="Brief complete" />
-          ) : (
-            <ul className="grid gap-x-6 gap-y-2 text-sm text-muted sm:grid-cols-2">
-              {unknowns.slice(0, 6).map((f) => (
-                <li key={f.key}>· {withProject(f.label, s.profile.projectName)}</li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      )}
+      <div className="mt-4"><ScriptList view={scripts} limit={12} /></div>
     </>
   )
 }
 
-function AgentCard({ icon, name, role }: { icon: ReactNode; name: string; role: string }) {
+const FIRST = 2
+
+function WaitingPanel({ waiting, name }: { waiting: ReturnType<typeof waitingOn>; name: string }) {
+  const [all, setAll] = useState(false)
+  const [first, ...rest] = waiting
   return (
-    <Link href="/agents" className="block">
-      <Card className="transition-colors hover:border-accent/40">
-        <div className="flex items-center gap-3">
-          <span className="text-accent">{icon}</span>
-          <span className="text-base font-medium">{name}</span>
-        </div>
-        <p className="mt-2 text-sm text-muted">{role}</p>
-        <div className="mt-3">
-          <Badge>Not connected</Badge>
-        </div>
-      </Card>
+    <Card className="min-w-0">
+      <CardTitle right={<span className="figure text-xl">{waiting.length}</span>}>Waiting on {name}</CardTitle>
+      {first ? (
+        <NeedsYou>
+          <Link href={first.href} className="well flex items-center gap-3 rounded-2xl p-4 transition-colors hover:bg-fg/4">
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs text-muted">{KIND_LABEL[first.kind]}</span>
+              <span className="mt-1 line-clamp-2 leading-snug font-medium tracking-tight">{first.title}</span>
+              <span className="mt-1 line-clamp-1 text-xs text-muted">{first.detail}</span>
+            </span>
+            <span className="btn-primary inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm">Review <ArrowRight size={15} aria-hidden /></span>
+          </Link>
+        </NeedsYou>
+      ) : (
+        <p className="text-sm">Nothing is waiting. You're clear.</p>
+      )}
+      {rest.length > 0 && <div className="mt-4"><WaitingList items={all ? rest : rest.slice(0, FIRST)} /></div>}
+      {rest.length > FIRST && <Button size="sm" variant="ghost" className="mt-2" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${waiting.length}`}</Button>}
+    </Card>
+  )
+}
+
+/** One number per platform, with its date and source. Never a sum. */
+function AudiencePanel() {
+  const snaps = useFollowerSnapshots()
+  const today = useToday()
+  return (
+    <Card className="min-w-0">
+      <CardTitle right={<Link href="/audience" className="inline-flex min-h-9 items-center gap-1.5 text-sm text-muted hover:text-fg">Details <ArrowRight size={14} aria-hidden /></Link>}>Followers</CardTitle>
+      <ul className="-my-3 divide-y divide-ink-700">
+        {PLATFORMS.map((p) => {
+          const h = headline(snaps, p, today)
+          return (
+            <li key={p} aria-label={PLATFORM[p]} className="flex items-center gap-4 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2 text-sm font-medium">{PLATFORM[p]} {h.stale && <Badge>Stale</Badge>}</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-muted">{h.note}</span>
+              </span>
+              <span className={cx('shrink-0', h.value == null ? 'unknown' : 'figure text-2xl')}>{h.value ?? UNKNOWN}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </Card>
+  )
+}
+
+function BufferGate({ count, name }: { count: number; name: string }) {
+  return (
+    <Link href="/studio" className="edge glass flex items-center gap-4 rounded-3xl p-5 transition-colors hover:bg-fg/6 sm:px-6">
+      <ShieldCheck size={20} className="shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[0.9375rem] font-medium">Buffer gate</span>
+        <span className="mt-0.5 block text-xs text-muted">Only what {name} approved goes out, at the approved time.</span>
+      </span>
+      <span className={cx('text-sm', count ? 'text-warn' : 'text-ok')}>{count ? `${count} to approve` : 'Nothing waiting'}</span>
     </Link>
   )
 }

@@ -1,5 +1,6 @@
 import { Controller, Get, Inject, Injectable, Logger, Module, type OnModuleDestroy } from '@nestjs/common'
 import type { EventName, EventRecord, Handoff, Owner, WebhookPayload } from '@growth-os/contracts'
+import { currentTenant } from '../common/tenant'
 import { CONFIG, type AppConfig } from '../config'
 import { DuplicateIdError, Store } from '../db/store'
 
@@ -41,7 +42,8 @@ export class EventsService implements OnModuleDestroy {
   async emit(event: EventName, handoff: Handoff): Promise<EventRecord | null> {
     const to: Owner = handoff.to
     const payload: WebhookPayload = { event, contentItemId: handoff.contentItemId, handoffId: handoff.id, from: handoff.from, at: new Date().toISOString() }
-    const hook = this.config.webhooks[to]
+    const tenant = currentTenant()
+    const hook = (this.config.tenants?.find((t) => t.id === tenant) ?? this.config).webhooks[to]
     const record: EventRecord = { id: `${event}:${handoff.id}:${to}`, to, payload, status: hook ? 'pending' : 'no_listener', attempts: 0 }
     try {
       await this.repo.insert(record)

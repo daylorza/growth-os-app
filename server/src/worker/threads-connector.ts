@@ -1,18 +1,22 @@
 /**
  * Read-only Threads connector for the creator's own account. It reads replies to her recent posts and queues new ones
  * in the Engagement Hub as drafts. It never posts, replies, hides, likes, follows or messages: the only Threads calls are
- * the OAuth token endpoints, her own post list (`/me/threads`) and each post's replies (`/{id}/conversation`).
- * Scopes: threads_basic and threads_read_replies only. ci/no-platform-writes.sh and test/draft-only.spec.ts allow this
+ * the OAuth token endpoints, her own post list (`/me/threads`), each post's replies (`/{id}/conversation`) and, when
+ * switched on, public keyword search (`/keyword_search`) for reply targets.
+ * Scopes: threads_basic and threads_read_replies, plus threads_keyword_search with THREADS_KEYWORD_SEARCH=1. ci/no-platform-writes.sh and test/draft-only.spec.ts allow this
  * file, and only these Threads paths.
  *
  *   node dist/worker/threads-connector.js serve   127.0.0.1 page: /start sends the creator to Threads, /callback stores the token
  *   node dist/worker/threads-connector.js pull    refresh the token when due, queue new replies to recent posts
+ *   node dist/worker/threads-connector.js discover search the creator's terms, queue new people as reply targets (no drafts, nothing sent)
  *
  * Env: THREADS_APP_ID, THREADS_APP_SECRET, THREADS_REDIRECT_URI (registered in the Meta app),
  * THREADS_TOKEN_FILE (default /var/lib/growth-os/threads/token.json), THREADS_CONNECTOR_PORT (default 8769),
  * THREADS_LOOKBACK_DAYS (default 7), GROWTH_OS_API (default http://127.0.0.1:8767), GROWTH_OS_CREATOR_KEY (pull only).
+ * THREADS_KEYWORD_SEARCH=1 once Meta approved the app for keyword search (authorize again at /start after setting it).
  * Secrets and tokens are never printed.
  */
+import { samePerson } from '@growth-os/contracts'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -24,10 +28,16 @@ export const THREADS = {
   longLived: 'https://graph.threads.com/access_token',
   refresh: 'https://graph.threads.com/refresh_access_token',
   myPosts: 'https://graph.threads.com/v1.0/me/threads',
+  search: 'https://graph.threads.com/v1.0/keyword_search',
   /** Media node prefix: only `${media}<post id>/conversation` is read. */
   media: 'https://graph.threads.com/v1.0/',
 } as const
 export const SCOPES = ['threads_basic', 'threads_read_replies']
+const SEARCH_SCOPE = 'threads_keyword_search'
+const searchOn = () => process.env.THREADS_KEYWORD_SEARCH === '1'
+const SEARCH_FIELDS = 'id,text,username,permalink,timestamp'
+/** New targets per run: a list the creator can get through, not a feed. */
+const MAX_TARGETS = 10
 const POST_FIELDS = 'id,permalink,username,timestamp'
 const REPLY_FIELDS = 'id,text,username,permalink,timestamp,replied_to,is_reply_owned_by_me,hide_status'
 /** Hidden or restricted replies are left out: the creator (or Threads) already dealt with them. */
@@ -68,7 +78,7 @@ export interface ThreadsReply {
 type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
 
 export function authorizeUrl(appId: string, redirectUri: string, state: string) {
-  const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, scope: SCOPES.join(','), response_type: 'code', state })
+  const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, scope: [...SCOPES, ...(searchOn() ? [SEARCH_SCOPE] : [])].join(','), response_type: 'code', state })
   return `${THREADS.authorize}?${q}`
 }
 
@@ -206,6 +216,7 @@ export function queueItems(post: ThreadsPost, replies: ThreadsReply[], existing:
         platform: 'threads' as const,
         account: handle(post.username),
         sourcePost: r.permalink || post.permalink || '',
+        ...(post.permalink ? { postUrl: post.permalink } : {}),
         author: handle(r.username) || 'UNKNOWN',
         comment: r.text!.trim(),
         channel: 'comment' as const,
@@ -258,6 +269,52 @@ export async function pull(f: Fetch = fetch as unknown as Fetch, now = Date.now(
   return out
 }
 
+// ---------- reply targets ----------
+
+export const search = (f: Fetch, accessToken: string, q: string, since: number) =>
+  get(f, THREADS.search, { q, search_type: 'RECENT', since: String(Math.floor(since / 1000)), fields: SEARCH_FIELDS, limit: '50', access_token: accessToken }).then((b) => (b as Page<ThreadsReply>).data ?? [])
+
+/** People worth a reply: not the creator, one post per person, and nobody who was ever in the queue. */
+export function targets(found: { term: string; post: ThreadsReply }[], own: string, existing: QueueItem[], max = MAX_TARGETS) {
+  const taken = existing.filter((e) => e.platform === 'threads').map((e) => e.author ?? '')
+  const out = []
+  for (const { term, post } of found) {
+    const author = handle(post.username)
+    if (!author || !post.text?.trim() || !post.permalink || samePerson(author, own) || taken.some((t) => samePerson(t, author))) continue
+    taken.push(author)
+    out.push({ kind: 'outreach' as const, platform: 'threads' as const, account: handle(own), author, comment: post.text.trim(), sourcePost: post.permalink, searchTerm: term, channel: 'comment' as const, note: `Found by Threads search for "${term}".` })
+    if (out.length === max) break
+  }
+  return out
+}
+
+export async function discover(f: Fetch = fetch as unknown as Fetch, now = Date.now()) {
+  if (!searchOn()) throw new Error('Threads keyword search is off. Set THREADS_KEYWORD_SEARCH=1 once Meta approved the app for it, then authorize again at /start.')
+  const stored = readToken()
+  if (!stored) throw new Error('No Threads authorization yet. Open the connector /start page first.')
+  const token = await freshToken(f, stored, (t) => writeToken(t), now)
+  const [s, p, q] = [await api(f, '/api/settings'), await api(f, '/api/profile'), await api(f, '/api/engagement-queue')]
+  if (!s.ok || !p.ok || !q.ok) throw new Error(`Could not read settings, profile and queue: HTTP ${s.status}, ${p.status}, ${q.status}`)
+  const terms = ((await json(s)) as { searchTerms?: string[] }).searchTerms?.filter((t) => t.trim()) ?? []
+  const own = ((await json(p)) as { handles?: Record<string, string> }).handles?.threads ?? ''
+  if (!own) throw new Error('Add the Threads handle to the profile first, so the creator is never queued as a target.')
+  const out = { terms: terms.length, found: 0, queued: 0, problems: terms.length ? ([] as string[]) : ['No search terms. Add them in the Inbox under Reply targets.'] }
+  const found: { term: string; post: ThreadsReply }[] = []
+  for (const term of terms) {
+    const posts = await search(f, token.accessToken, term, now - DAY).catch((e: Error) => e)
+    if (posts instanceof Error) out.problems.push(`"${term}": ${posts.message}`)
+    else found.push(...posts.map((post) => ({ term, post })))
+  }
+  out.found = found.length
+  if (found.length && found.every((x) => samePerson(x.post.username ?? '', own))) out.problems.push('Search returned only the creator\'s own posts. Meta has not approved this app for threads_keyword_search yet.')
+  for (const t of targets(found, own, (await json(q)) as unknown as QueueItem[])) {
+    const r = await api(f, '/api/engagement-queue', { method: 'POST', body: t })
+    if (r.ok) out.queued++
+    else if (r.status !== 409) out.problems.push(`${t.author}: could not queue the target: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`)
+  }
+  return out
+}
+
 // ---------- authorization page ----------
 
 export function serve(f: Fetch = fetch as unknown as Fetch) {
@@ -303,8 +360,8 @@ export function serve(f: Fetch = fetch as unknown as Fetch) {
 if (require.main === module) {
   const mode = process.argv[2]
   if (mode === 'serve') serve()
-  else if (mode === 'pull')
-    pull().then(
+  else if (mode === 'pull' || mode === 'discover')
+    (mode === 'pull' ? pull() : discover()).then(
       (r) => {
         console.log(JSON.stringify(r))
         if (r.problems.length) process.exitCode = 1
@@ -315,7 +372,7 @@ if (require.main === module) {
       },
     )
   else {
-    console.error('Usage: threads-connector serve|pull')
+    console.error('Usage: threads-connector serve|pull|discover')
     process.exit(1)
   }
 }

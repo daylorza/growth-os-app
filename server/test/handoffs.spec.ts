@@ -315,7 +315,7 @@ describe('measure requests for posts published through Buffer', () => {
     const item = (await repo.get(id))!
     await repo.replace({ ...item, status: 'published', approval: 'approved', url: 'https://example.com/threads/1', publishedAt: new Date(published).toISOString(), targets })
     const service = app.get(HandoffsService)
-    const run = async (atHours: number) => (await service.measureRequests({ actor: { name: 'scheduler', role: 'worker' }, source: 'scheduler' }, published + atHours * H)).sent
+    const run = async (atHours: number) => (await service.measureRequests({ actor: { name: 'scheduler', role: 'worker', via: 'key', tenant: 'main' }, source: 'scheduler' }, published + atHours * H)).sent
     const body = async (hours: number) => (await as(app, basic).get(`/api/content-items/${id}/handoffs`)).body.find((h: { id: string }) => h.id === `H-MEASURE-${id}-${hours}h`)?.body as string | undefined
     return { app, id, run, body, repo }
   }

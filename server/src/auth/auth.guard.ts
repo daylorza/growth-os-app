@@ -2,9 +2,13 @@ import { ForbiddenException, Injectable, UnauthorizedException, type CanActivate
 import { ROUTES, rolesFor, type RouteSpec } from '@growth-os/contracts'
 import type { Response } from 'express'
 import type { AuthedRequest } from '../common/actor'
+import { enterTenant } from '../common/tenant'
 import { CredentialsService } from './credentials.service'
 
 export const CHALLENGE = 'Basic realm="Growth OS", charset="UTF-8"'
+
+/** All the scripts folder sync needs. Its key can read and update script files, and cannot approve or publish anything. */
+const SYNC_ROUTES = ['GET /api/scripts', 'PUT /api/scripts/file']
 
 const toExpress = (p: string) => p.replace(/\{(\w+)\}/g, ':$1')
 const TABLE = new Map<string, RouteSpec>(ROUTES.map((r) => [`${r.method} ${toExpress(r.path)}`, r]))
@@ -30,7 +34,9 @@ export class AuthGuard implements CanActivate {
     if (req.header('x-growth-key-source') === 'query' && actor.scope !== 'mcp') throw new ForbiddenException('Only the connector key may be sent in the URL.')
     if (!spec) throw new ForbiddenException('This route is not in the API contract.')
     if (actor.scope === 'mcp' && spec.path !== '/mcp') throw new ForbiddenException('This key only works on /mcp.')
+    if (actor.scope === 'scripts' && !SYNC_ROUTES.includes(`${spec.method} ${spec.path}`)) throw new ForbiddenException('This key only syncs script files.')
     if (!rolesFor(spec).includes(actor.role)) throw new ForbiddenException(`The ${actor.role} role cannot call ${spec.method} ${spec.path}.`)
+    enterTenant(actor.tenant)
     // The dashboard identifies itself so writes are attributed to it rather than to a manual API call.
     req.actor = actor.role === 'creator' && req.header('x-growth-client') === 'dashboard' ? { ...actor, name: 'dashboard' } : actor
     return true

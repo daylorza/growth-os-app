@@ -2,10 +2,12 @@
 
 import { Lock } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { Segmented } from '../components/fx'
 import { Badge, Button, Card, CardTitle, Checkbox, ConfirmButton, Field, Input, Notice, PageHeader, Textarea } from '../components/ui'
 import { BRIEF_FIELDS, UNKNOWN, withProject } from '../lib/labels'
 import { hasPrivateWorkspace } from '../lib/private'
 import { exportJSON, importJSON, resetAll, update, useAppState, useSyncStatus } from '../lib/store'
+import { setTheme, useThemeChoice, type ThemeChoice } from '../lib/theme'
 import type { BriefKey, Profile, Settings as SettingsT } from '../lib/types'
 import ConnectorsCard from './Connectors'
 import { ProfileFields } from './Setup'
@@ -21,6 +23,17 @@ const PERMISSIONS = [
 
 const looksLikeSecret = (v: string) =>
   /\b(password|passcode|pwd|2fa|otp|auth(entication)? code|verification code)\b/i.test(v) || /(^|\s)\d{6}(\s|$)/.test(v)
+
+const THEMES: readonly (readonly [ThemeChoice, string])[] = [['system', 'Match this device'], ['light', 'Light'], ['dark', 'Dark']]
+
+function Appearance() {
+  return (
+    <Card className="mt-4">
+      <CardTitle right={<Segmented label="Theme" options={THEMES} value={useThemeChoice()} onChange={(t) => setTheme(t)} />}>Appearance</CardTitle>
+      <p className="text-sm text-muted">Saved in this browser only.</p>
+    </Card>
+  )
+}
 
 export default function Settings() {
   const s = useAppState()
@@ -38,10 +51,12 @@ export default function Settings() {
   return (
     <>
       <PageHeader eyebrow="Settings & Integrations" title="Accounts, permissions and automation">
-        The approved brief is the source of truth for both agents. Blank is never permission to invent: unknown stays UNKNOWN.
+        Blank is never permission to invent: unknown stays UNKNOWN.
       </PageHeader>
 
       <Notice tone="danger">Never enter passwords, two-factor codes or authentication codes anywhere in this dashboard.</Notice>
+
+      <Appearance />
 
       <Card className="mt-4">
         <CardTitle right={s.profile.sample && <Badge>Fictional sample</Badge>}>Workspace profile</CardTitle>
@@ -51,11 +66,12 @@ export default function Settings() {
       <ConnectorsCard />
 
       <Card className="mt-4">
-        <CardTitle right={<Badge tone={unknown ? 'warn' : 'ok'}>{unknown} UNKNOWN</Badge>}>Approved brief</CardTitle>
-        <div className="flex flex-col gap-6">
+        <details>
+        <summary className="flex min-h-9 cursor-pointer items-center gap-3 text-[0.9375rem]">Approved brief <span className="ml-auto"><Badge tone={unknown ? 'warn' : 'ok'}>{unknown} UNKNOWN</Badge></span></summary>
+        <div className="mt-5 flex flex-col gap-6">
           {groups.map((g) => (
             <fieldset key={g} className="grid gap-4 sm:grid-cols-2">
-              <legend className="mb-3 text-xs tracking-widest text-accent uppercase">{withProject(g, s.profile.projectName)}</legend>
+              <legend className="mb-3 text-xs text-fg font-medium">{withProject(g, s.profile.projectName)}</legend>
               {BRIEF_FIELDS.filter((f) => f.group === g).map((f) => {
                 const v = s.brief[f.key]
                 return (
@@ -86,6 +102,7 @@ export default function Settings() {
             </fieldset>
           ))}
         </div>
+        </details>
       </Card>
 
       <Card className="mt-4">
@@ -105,7 +122,7 @@ export default function Settings() {
           <ul className="flex flex-col divide-y divide-ink-700">
             <li className="flex items-center justify-between py-2.5 text-sm">
               <span>Publish through Buffer</span>
-              <Badge tone="accent">Only what {s.profile.creatorName} approves, at the time set</Badge>
+              <Badge tone="accent">Only what {s.profile.creatorName} approves</Badge>
             </li>
             {PERMISSIONS.map((p) => (
               <li key={p} className="flex items-center justify-between py-2.5 text-sm">
@@ -160,7 +177,7 @@ export default function Settings() {
             <Button onClick={() => setPendingImport(null)}>Cancel</Button>
           </div>
         )}
-        {live && <p className="mt-3 text-xs text-faint">Import and reset are off on the live endpoint: they would overwrite the workspace your agents use. Export still works.</p>}
+        {live && <p className="mt-3 text-xs text-faint">Import and reset are off on the live endpoint: they would overwrite the live workspace. Export still works.</p>}
         {importMsg && <p className="mt-3 text-xs text-muted">{importMsg}</p>}
       </Card>
     </>

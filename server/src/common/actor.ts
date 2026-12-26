@@ -1,5 +1,6 @@
 import { createParamDecorator, type ExecutionContext } from '@nestjs/common'
 import type { Role } from '@growth-os/contracts'
+import type { KeyScope } from '../config'
 import type { Request } from 'express'
 
 export type { Role }
@@ -8,8 +9,12 @@ export type { Role }
 export interface Actor {
   name: string
   role: Role
-  /** Set for keys limited to the MCP endpoint. */
-  scope?: 'mcp'
+  /** login: the creator's own sign-in. key: any bearer key, including the creator's scripts. */
+  via: 'login' | 'key'
+  /** The workspace this credential belongs to. */
+  tenant: string
+  /** Set for keys limited to the MCP endpoint, or to the scripts folder sync. */
+  scope?: KeyScope
 }
 
 export interface WriteContext {

@@ -33,7 +33,22 @@ export class KeywordsService extends CollectionService<KeywordRule> {
   protected readonly collectionName = 'keywords'
   protected readonly idPrefix = 'K'
   protected defaults(): Omit<KeywordRule, 'id'> {
-    return { keyword: '', approvedResource: '', deliveryMethod: '', cta: '', replyTemplate: '', active: false, resourceId: '', postUrls: [] }
+    return { keyword: '', approvedResource: '', deliveryMethod: '', cta: '', replyTemplate: '', active: false, resourceId: '', postUrls: [], autoSend: false, autoSendText: '', autoSendAt: '' }
+  }
+
+  /** Any change to what a campaign says, delivers or covers switches auto-send off: the creator reads the new DM first. */
+  update(ctx: WriteContext, id: string, changes: Partial<KeywordRule>) {
+    const { autoSend: _a, autoSendText: _t, autoSendAt: _d, ...rest } = changes
+    return super.update(ctx, id, Object.keys(rest).length ? { ...rest, autoSend: false, autoSendText: '', autoSendAt: '' } : rest)
+  }
+
+  /** The switch itself, after the campaigns service checked who is asking and what they read. null switches it off. */
+  setAutoSend(ctx: WriteContext, id: string, text: string | null) {
+    return super.update(ctx, id, { autoSend: text !== null, autoSendText: text ?? '', autoSendAt: text === null ? '' : new Date().toISOString() })
+  }
+
+  importOne(ctx: WriteContext, doc: KeywordRule) {
+    return super.importOne(ctx, { ...doc, autoSend: false, autoSendText: '', autoSendAt: '' })
   }
 }
 

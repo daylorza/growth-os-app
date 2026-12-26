@@ -1,3 +1,4 @@
+import type { SnapshotPeriod, SnapshotTotals } from '@growth-os/contracts'
 import type { TikTokSnapshot } from './tiktok'
 
 export type Platform = 'tiktok' | 'x' | 'threads'
@@ -27,6 +28,8 @@ export interface PostMetrics {
 }
 
 /** A platform version published through Buffer: draft → approved (creator) → scheduled (Buffer connector) → sent, or failed / cancelled. */
+export type Checkpoint = 'h24' | 'h72' | 'd7'
+export type HookKind = 'curiosity' | 'opinion' | 'outcome'
 export type TargetStatus = 'draft' | 'approved' | 'scheduled' | 'sent' | 'failed' | 'cancelled'
 
 export interface PublishTarget {
@@ -41,6 +44,8 @@ export interface PublishTarget {
   error: string
   /** Read from Buffer once sent. A metric Buffer did not report is absent, never 0. */
   metrics?: TargetMetrics
+  /** Metrics frozen at 24h, 72h and 7 days. A missed one stays absent (UNKNOWN). */
+  checkpoints?: Partial<Record<Checkpoint, { measuredAt: string; ageHours: number; values: TargetMetrics['values'] }>>
   /** Retrying a failed version: once Buffer's post is deleted, it returns to draft. */
   retry?: boolean
 }
@@ -84,6 +89,10 @@ export interface ContentItem {
   mediaUrl?: string
   /** Platform versions to publish through Buffer. Unset on older items. */
   targets?: PublishTarget[]
+  /** The hook this post opens with. */
+  leadHook?: HookKind
+  /** The measured post this brief came from. */
+  learnedFrom?: string
   demo?: boolean
 }
 
@@ -118,6 +127,13 @@ export interface Engagement {
   note: string
   createdAt: string
   updatedAt: string
+  /** outreach: a post found by discovery that is worth a reply. Unset: inbound. */
+  kind?: 'inbound' | 'outreach'
+  /** The creator's post a comment sits under. */
+  postUrl?: string
+  searchTerm?: string
+  /** When the stagger queue lets this approved reply out. */
+  sendAfter?: string
   demo?: boolean
 }
 
@@ -133,6 +149,9 @@ export interface KeywordRule {
   resourceId?: string
   /** Only comments on these posts count. Empty or missing: any post. */
   postUrls?: string[]
+  autoSend?: boolean
+  autoSendText?: string
+  autoSendAt?: string
   demo?: boolean
 }
 
@@ -145,13 +164,75 @@ export interface Resource {
   demo?: boolean
 }
 
+/** One automatic campaign DM: who got it, when, and on which post. Written only by the endpoint. */
+export interface CampaignDelivery {
+  id: string
+  campaignId: string
+  keyword: string
+  engagementId: string
+  platform: EngagementPlatform
+  recipient: string
+  postUrl: string
+  text: string
+  status: 'issued' | 'delivered' | 'not_delivered'
+  issuedAt: string
+  resultAt: string
+  note: string
+}
+
+export interface Coupon {
+  id: string
+  code: string
+  contentItemId: string
+  offer: string
+  percentOff: number | 'UNKNOWN'
+  active: boolean
+  demo?: boolean
+}
+
+export interface Redemption {
+  id: string
+  couponId: string
+  code: string
+  contentItemId: string
+  customer: string
+  amount: number | 'UNKNOWN'
+  currency: string
+  at: string
+  source: string
+  leadId: string
+  demo?: boolean
+}
+
+type Draft = { id: string; contentItemId: string; status: string; createdAt: string }
+/** What the creative agent wrote for each item, read-only here. */
+export interface Drafts {
+  briefs: (Draft & { objective: string; audience: string; talkingPoints: string; cta: string; claimSource: string })[]
+  hooks: (Draft & { kind: HookKind; text: string })[]
+  scripts: (Draft & { body: string })[]
+  captions: (Draft & { platform: Platform; text: string; hashtags: string })[]
+}
+
 export interface FollowerSnapshot {
   id: string
   platform: Platform
   date: string
-  count: number
+  /** Absent: this snapshot could not read the follower count (UNKNOWN). */
+  count?: number
   source: string
   verified: boolean
+  /** Other metrics observed with this snapshot. Absent: UNKNOWN. */
+  views28d?: number
+  engagementRate?: number
+  /** The date as known when it is not one exact day, e.g. "November 2026". `date` then only sorts it. */
+  dateLabel?: string
+  /** The count was read as "about". */
+  approx?: boolean
+  /** Which count this is when a platform shows more than one. */
+  reading?: string
+  /** Totals and dated figures exactly as the platform displayed them (often rounded). Present when it came from a snapshot file. */
+  totals?: SnapshotTotals
+  periods?: SnapshotPeriod[]
   demo?: boolean
 }
 
@@ -268,6 +349,9 @@ export interface Settings {
   tiktokGoal: number
   weeklyTikTokTarget: number
   planChecks: Record<string, boolean>
+  searchTerms?: string[]
+  replyGapMinutes?: number
+  replyDailyCap?: number
 }
 
 export type ConnectorId = 'tiktok' | 'x' | 'threads' | 'instagram' | 'youtube' | 'linkedin'
@@ -307,10 +391,18 @@ export interface AppState {
   tasks: Task[]
   checkins: CheckIn[]
   handoffs: Handoff[]
+  coupons: Coupon[]
+  redemptions: Redemption[]
+  deliveries: CampaignDelivery[]
+  drafts: Drafts
   /** TikTok exports imported in this browser via Settings (the repo vault is bundled separately). */
   tiktokImport: TikTokSnapshot | null
 }
 
-export type CollectionKey = {
-  [K in keyof AppState]: AppState[K] extends { id: string }[] ? K : never
-}[keyof AppState]
+/** Collections the dashboard edits item by item. Redemptions and deliveries are records: added through their own calls. */
+export type CollectionKey = Exclude<
+  {
+    [K in keyof AppState]: AppState[K] extends { id: string }[] ? K : never
+  }[keyof AppState],
+  'redemptions' | 'deliveries'
+>

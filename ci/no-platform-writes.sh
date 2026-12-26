@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PATTERN='api\.twitter\.com|api\.x\.com|upload\.twitter\.com|upload\.x\.com|/2/tweets|statuses/(update|retweet)|favorites/create|friendships/create|direct_messages|/2/dm_|/2/users/[^ ]*/(likes|following|retweets|bookmarks)|media/upload|(create|post|send)Tweet|graph\.facebook\.com|graph\.instagram\.com|open\.tiktokapis\.com|open-api\.tiktok\.com|api\.buffer\.com|api\.bufferapp\.com|graph\.threads\.(com|net)|threads\.(com|net)/oauth|threads_publish|manage_reply|manage_pending_reply'
+PATTERN='replyToEngagement|reactToEngagement|dismissEngagement|api\.twitter\.com|api\.x\.com|upload\.twitter\.com|upload\.x\.com|/2/tweets|statuses/(update|retweet)|favorites/create|friendships/create|direct_messages|/2/dm_|/2/users/[^ ]*/(likes|following|retweets|bookmarks)|media/upload|(create|post|send)Tweet|graph\.facebook\.com|graph\.instagram\.com|open\.tiktokapis\.com|open-api\.tiktok\.com|api\.buffer\.com|api\.bufferapp\.com|graph\.threads\.(com|net)|threads\.(com|net)/oauth|threads_publish|manage_reply|manage_pending_reply'
 
 # Exception 1: the read-only TikTok connector (and its tests) may name TikTok's OAuth token endpoint and
 # Display API reads, nothing else. Every TikTok URL there must be on this list; every other platform stays banned.
@@ -19,9 +19,9 @@ BUFFER_FILES=(server/src/worker/buffer-connector.ts server/test/buffer.spec.ts s
 BUFFER_ALLOWED='^https://api\.buffer\.com/?$'
 
 # Exception 3: the read-only Threads connector (and its tests) may name the Threads OAuth endpoints, the creator's own
-# post list and the media node prefix (read for /conversation only). Threads write endpoints stay banned even there.
+# post list, public keyword search and the media node prefix (read for /conversation only). Threads write endpoints stay banned even there.
 THREADS_FILES=(server/src/worker/threads-connector.ts server/test/threads.spec.ts server/test/draft-only.spec.ts)
-THREADS_ALLOWED='^https://(threads\.com/oauth/authorize|graph\.threads\.com/(oauth/access_token|access_token|refresh_access_token|v1\.0/me/threads|v1\.0/))$'
+THREADS_ALLOWED='^https://(threads\.com/oauth/authorize|graph\.threads\.com/(oauth/access_token|access_token|refresh_access_token|v1\.0/me/threads|v1\.0/keyword_search|v1\.0/))$'
 
 without() { local p="$PATTERN"; for alt in "$@"; do p="${p//|$alt/}"; done; printf '%s' "$p"; }
 

@@ -1,14 +1,15 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { Wait } from '../components/fx'
 import { Badge, Button, Card, CardTitle, ConfirmButton, Input, Notice } from '../components/ui'
 import { CONNECTORS, type ConnectorDef } from '../lib/connectors'
 import { shortDate } from '../lib/dates'
 import { connectorServer, connectUrl, disconnect, fetchConnections, syncTikTok, type ServerConnection } from '../lib/oauth'
 import { update, useAppState, useToday } from '../lib/store'
 import { mergeSnapshots } from '../lib/tiktok'
-import type { HandleKey } from '../lib/types'
-import { dataAge, importTikTokFiles, useTikTok, vaultSnapshot, type ImportResult } from '../lib/tiktokData'
+import type { FollowerSnapshot, HandleKey } from '../lib/types'
+import { dataAge, importTikTokFiles, useFollowerSnapshots, useTikTok, vaultSnapshot, type ImportResult } from '../lib/tiktokData'
 import { FreshnessNotice } from './TikTokStudio'
 
 export default function ConnectorsCard() {
@@ -22,16 +23,15 @@ export default function ConnectorsCard() {
     fetchConnections().then(setConnections, (e: Error) => setServerError(e.message))
   }, [server])
 
-  const inUse = (c: ConnectorDef) => !!c.reader || !!s.profile.handles[c.id]?.trim() || connections.some((x) => x.id === c.id)
+  const inUse = (c: ConnectorDef) => !!s.profile.handles[c.id]?.trim() || connections.some((x) => x.id === c.id)
   const active = CONNECTORS.filter(inUse)
   const unused = CONNECTORS.filter((c) => !inUse(c))
-  const read = active.filter((c) => c.reader).length
 
   return (
     <Card className="mt-4">
-      <CardTitle right={<Badge tone={read ? 'ok' : 'neutral'}>{read} read by your agents</Badge>}>Accounts and connectors</CardTitle>
+      <CardTitle>Accounts and connectors</CardTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">
-        Read-only. Your agents read these accounts with their own access and record what they see here. Nothing on this page can post, reply or message.
+        Read-only. Each account shows the date of its newest data. Nothing on this page can post, reply or message.
       </p>
       {serverError && <Notice tone="danger">{serverError}</Notice>}
       <div className="flex flex-col gap-3">
@@ -45,8 +45,8 @@ export default function ConnectorsCard() {
 }
 
 /** Latest date anything arrived for a platform: a snapshot or an engagement item. */
-function latestData(s: ReturnType<typeof useAppState>, id: ConnectorDef['id']) {
-  const dates = [...s.snapshots.filter((x) => x.platform === id && !x.demo).map((x) => x.date), ...s.engagements.filter((e) => e.platform === id && !e.demo).map((e) => e.createdAt.slice(0, 10))]
+function latestData(s: ReturnType<typeof useAppState>, snaps: FollowerSnapshot[], id: ConnectorDef['id']) {
+  const dates = [...snaps.filter((x) => x.platform === id && !x.demo && !x.dateLabel).map((x) => x.date), ...s.engagements.filter((e) => e.platform === id && !e.demo).map((e) => e.createdAt.slice(0, 10))]
   return dates.sort().at(-1) ?? null
 }
 
@@ -56,16 +56,13 @@ function ConnectorRow({ c, server, connection, onConnections }: { c: ConnectorDe
   const url = connectUrl(c.id)
   const t = useToday()
   const age = c.id === 'tiktok' ? dataAge(tk, t) : null
-  const latest = [latestData(s, c.id), age?.newest ?? null].filter((d): d is string => !!d).sort().at(-1) ?? null
-  const agent = c.reader ? s.profile.agents[c.reader.role].name : null
+  const latest = [latestData(s, useFollowerSnapshots(), c.id), age?.newest ?? null].filter((d): d is string => !!d).sort().at(-1) ?? null
   const handles = [s.profile.handles[c.id], ...(c.extraHandles ?? []).map((h) => s.profile.handles[h.key])].filter((h): h is string => !!h?.trim())
   const apiLast = c.api ? s.snapshots.filter((x) => x.platform === c.id && x.id.startsWith(c.api!.idPrefix)).map((x) => x.date).sort().at(-1) : undefined
   const status = connection ? (
     <Badge tone="ok">Connected · {connection.handle}</Badge>
   ) : apiLast && c.api ? (
     <Badge tone="ok">{c.api.label} · {shortDate(apiLast)}</Badge>
-  ) : agent ? (
-    <Badge tone="ok">Read by {agent}</Badge>
   ) : age ? (
     <Badge tone={age.stale ? 'warn' : 'ok'}>Exports · {shortDate(age.newest)}</Badge>
   ) : (
@@ -74,7 +71,7 @@ function ConnectorRow({ c, server, connection, onConnections }: { c: ConnectorDe
   const setHandle = (key: HandleKey, v: string) => update((st) => ({ ...st, profile: { ...st.profile, handles: { ...st.profile.handles, [key]: v } } }))
 
   return (
-    <details className="rounded-xl border border-ink-600 bg-ink-900">
+    <details className="well rounded-2xl">
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3 px-4 py-3">
         <span className="w-24 text-sm font-medium">{c.name}</span>
         <span className="min-w-32 flex-1 truncate text-xs text-muted">{handles.join(' · ') || 'No handle set'}</span>
@@ -96,11 +93,6 @@ function ConnectorRow({ c, server, connection, onConnections }: { c: ConnectorDe
           {c.api && (
             <p className="text-xs text-muted">
               Counts: the {c.api.label} connector on the host, {c.api.schedule}{apiLast ? ` (last pull ${shortDate(apiLast)})` : ' (not authorized yet)'}. Read-only.
-            </p>
-          )}
-          {agent && c.reader && (
-            <p className="text-xs text-muted">
-              {c.api ? 'Everything else: ' : ''}{agent} reads it through {c.reader.via}. Sign-ins stay with {agent}; never enter a password here.
             </p>
           )}
           {(server || connection) && (
@@ -139,22 +131,29 @@ function ConnectorRow({ c, server, connection, onConnections }: { c: ConnectorDe
 function SyncTikTokButton() {
   const s = useAppState()
   const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   return (
     <>
       <Button
         size="sm"
+        disabled={busy}
         onClick={async () => {
+          setBusy(true)
+          setMsg(null)
           try {
             const snap = await syncTikTok()
             update((st) => ({ ...st, tiktokImport: st.tiktokImport ? mergeSnapshots(st.tiktokImport, snap) : snap }))
             setMsg('Synced.')
           } catch (e) {
             setMsg((e as Error).message)
+          } finally {
+            setBusy(false)
           }
         }}
       >
         Sync now
       </Button>
+      <Wait active={busy} state="searching">Reading your TikTok numbers</Wait>
       {msg && <span className="text-xs text-muted" role="status">{msg} {s.tiktokImport && `(${s.tiktokImport.exports.length} sources in this browser)`}</span>}
     </>
   )

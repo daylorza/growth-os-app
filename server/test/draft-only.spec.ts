@@ -33,7 +33,7 @@ describe('draft-only', () => {
   it('only the webhook outbox and the workers make outbound calls; only the TikTok, Threads and Buffer connectors reach a platform', () => {
     const files = sourceFiles(srcDir)
     const outbound = files.filter((f) => /\bfetch\(|fetch as |from 'node:https?'|axios|undici/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(srcDir.length + 1))
-    expect(outbound.sort()).toEqual(['events/events.module.ts', 'worker/buffer-connector.ts', 'worker/dispatch-worker.ts', 'worker/threads-connector.ts', 'worker/tiktok-connector.ts'])
+    expect(outbound.sort()).toEqual(['events/events.module.ts', 'worker/buffer-connector.ts', 'worker/dispatch-worker.ts', 'worker/stripe-connector.ts', 'worker/threads-connector.ts', 'worker/tiktok-connector.ts'])
     expect(files.filter((f) => PLATFORM_HOSTS.test(readFileSync(f, 'utf8'))).map((f) => f.slice(srcDir.length + 1)).sort()).toEqual(['worker/buffer-connector.ts', 'worker/threads-connector.ts', 'worker/tiktok-connector.ts'])
   })
 
@@ -54,16 +54,24 @@ describe('draft-only', () => {
   it('the Threads connector calls only the OAuth endpoints, the creator\'s post list and reply reads', () => {
     const src = readFileSync(join(srcDir, 'worker', 'threads-connector.ts'), 'utf8')
     const urls = new Set([...src.matchAll(/https:\/\/[a-z0-9.-]*threads\.(?:com|net)[^'"`\s]*/gi)].map((m) => m[0]))
-    expect(urls).toEqual(new Set(['https://threads.com/oauth/authorize', 'https://graph.threads.com/oauth/access_token', 'https://graph.threads.com/access_token', 'https://graph.threads.com/refresh_access_token', 'https://graph.threads.com/v1.0/me/threads', 'https://graph.threads.com/v1.0/']))
+    expect(urls).toEqual(new Set(['https://threads.com/oauth/authorize', 'https://graph.threads.com/oauth/access_token', 'https://graph.threads.com/access_token', 'https://graph.threads.com/refresh_access_token', 'https://graph.threads.com/v1.0/me/threads', 'https://graph.threads.com/v1.0/keyword_search', 'https://graph.threads.com/v1.0/']))
     // The media prefix is only ever followed by a post id and /conversation.
     expect([...src.matchAll(/THREADS\.media\}([^`]*)`/g)].map((m) => m[1])).toEqual(['${encodeURIComponent(postId)}/conversation'])
     expect(src).not.toMatch(/threads_(publish|content_publish|manage_replies|manage_insights)|manage_(pending_)?reply|\/repost|\/replies\b/i)
     expect(src).toMatch(/SCOPES = \['threads_basic', 'threads_read_replies'\]/)
     // The only POST to Threads is the authorization-code exchange; the other POST queues a draft in this endpoint.
     const posts = src.split('\n').filter((l) => l.includes("method: 'POST'"))
-    expect(posts).toHaveLength(2)
+    expect(posts).toHaveLength(3)
     expect(posts.every((l) => /f\(THREADS\.token, \{ method: 'POST'|api\(f, '\/api\/engagement-queue', \{ method: 'POST'/.test(l))).toBe(true)
     expect(new Set([...src.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1]))).toEqual(new Set(['threads.com', 'graph.threads.com', '127.0.0.1', 'localhost']))
+  })
+
+  it('the Stripe connector only reads checkout sessions', () => {
+    const src = readFileSync(join(srcDir, 'worker', 'stripe-connector.ts'), 'utf8')
+    expect([...src.matchAll(/https:\/\/[^'"`\s]*stripe[^'"`\s]*/g)].map((m) => m[0])).toEqual(['https://api.stripe.com/v1/checkout/sessions'])
+    // The one call to Stripe sets no method (GET); the one POST goes to this endpoint.
+    expect([...src.matchAll(/f\(`\$\{SESSIONS\}[^`]*`, \{ (\w+)/g)].map((m) => m[1])).toEqual(['headers'])
+    expect(src.split('\n').filter((l) => l.includes("method: 'POST'")).every((l) => l.includes("api(f, '/api/redemptions'"))).toBe(true)
   })
 
   it('the Buffer connector calls only api.buffer.com and this endpoint, and sends only schedule, edit or cancel mutations', () => {

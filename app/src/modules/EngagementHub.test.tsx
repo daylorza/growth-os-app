@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSampleSeed } from '../lib/seed'
 import { getState, resetAll } from '../lib/store'
 import EngagementHub from './EngagementHub'
+
+let mode: 'endpoint' | 'local' = 'endpoint'
+vi.mock('../lib/store', async (original) => {
+  const store = await original<typeof import('../lib/store')>()
+  return { ...store, useSyncStatus: () => ({ mode, pending: false, error: null, lastSync: null }) }
+})
 
 const URL_ = 'https://www.tiktok.com/@someone/video/123'
 
@@ -19,6 +25,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  mode = 'endpoint'
 })
 
 describe('engagement links and sending through the creative agent', () => {
@@ -55,6 +62,13 @@ describe('engagement links and sending through the creative agent', () => {
     expect(h.itemId).toMatch(/^AUDIT-\d{4}-\d{2}-\d{2}$/)
     expect(h.message).toContain('Here is how.')
     expect(screen.getByRole('button', { name: `Asked ${creative} to send` })).toHaveProperty('disabled', true)
+  })
+
+  it('does not offer to hand a reply over when no server is there to pass it on', () => {
+    mode = 'local'
+    render(<EngagementHub />)
+    fireEvent.click(screen.getByRole('button', { name: /Approved to post/ }))
+    expect(screen.queryByRole('button', { name: /^Send via/ })).toBeNull()
   })
 
   it('lets you type post links one per line and saves them when you leave the box', () => {

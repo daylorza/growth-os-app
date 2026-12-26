@@ -2,12 +2,12 @@
 
 import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
-import { Badge, Button, Card, CardTitle, ConfirmButton, Field, Input, Mono, Notice, Textarea } from '../components/ui'
+import { Badge, Button, ConfirmButton, Field, Input, Notice, Textarea } from '../components/ui'
 import { fromLocalInput, shortDateTime, toLocalInput } from '../lib/dates'
 import { PLATFORM, PLATFORMS, TARGET_STATUS, TARGET_TONE } from '../lib/labels'
 import { useProfile } from '../lib/profile'
 import { mediaUrlError, MIN_LEAD_MINUTES, targetApproveError } from '../lib/rules'
-import { patch, useAppState, useSyncStatus } from '../lib/store'
+import { patch, useSyncStatus } from '../lib/store'
 import { fmt } from '../lib/metrics'
 import type { ContentItem, Platform, PublishTarget, TargetMetrics } from '../lib/types'
 
@@ -167,35 +167,5 @@ function BufferMetrics({ m }: { m: TargetMetrics }) {
       </dl>
       <p className="text-xs text-faint">From Buffer, measured {shortDateTime(m.measuredAt)}.</p>
     </div>
-  )
-}
-
-/** Every platform version on its way to Buffer or waiting on the creator, soonest first. */
-export function BufferQueue({ onOpen }: { onOpen: (id: string) => void }) {
-  const s = useAppState()
-  const rows = s.content
-    .flatMap((c) => (c.targets ?? []).filter((t) => t.status === 'approved' || t.status === 'scheduled' || t.status === 'failed').map((t) => ({ c, t })))
-    .sort((a, b) => a.t.scheduledAt.localeCompare(b.t.scheduledAt))
-  return (
-    <Card className="mt-4">
-      <CardTitle>Publishing through Buffer</CardTitle>
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted">Approved platform versions show up here with their publish time, until they are live.</p>
-      ) : (
-        <ul className="flex flex-col gap-2 text-sm">
-          {rows.map(({ c, t }) => (
-            <li key={`${c.id}-${t.platform}`} className="flex flex-wrap items-center gap-3">
-              <Mono>{c.id}</Mono>
-              <span className="w-16 text-xs">{PLATFORM[t.platform]}</span>
-              <span className="w-28 text-xs text-muted">{shortDateTime(t.scheduledAt)}</span>
-              <button className="min-w-0 flex-1 truncate text-left hover:text-accent" onClick={() => onOpen(c.id)}>
-                {c.title || 'Untitled'}
-              </button>
-              <Badge tone={TARGET_TONE[t.status]}>{TARGET_STATUS[t.status]}</Badge>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
   )
 }

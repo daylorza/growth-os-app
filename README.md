@@ -1,8 +1,8 @@
 # Growth OS
 
-A growth dashboard for creators on TikTok, X and Threads. Plan a 30-day content calendar, draft replies to comments, track real analytics from platform exports, and coordinate two AI agents: an analyst and a creative. Nothing goes out without your approval: approve a platform version and Buffer publishes it at the time you set, or publish it yourself. The app never replies, likes, follows or messages.
+A growth dashboard for creators on TikTok, X and Threads. See what needs your approval, open the next script to film, and check one honest follower number per platform. Nothing goes out without your approval: approve a platform version and Buffer publishes it at the time you set, or publish it yourself. The app never replies, likes, follows or messages.
 
-![Overview: mission control for a fictional sample creator](docs/screenshots/overview.png)
+![Overview, showing the labelled fictional sample](docs/screenshots/overview.png)
 
 ## Try it
 
@@ -13,7 +13,7 @@ pnpm install
 pnpm dev
 ```
 
-Open http://localhost:5173. The app starts on **Nova**, a fictional sample creator with generated data. Choose **Make it yours** to swap the sample for your own empty workspace: your name, brand, agent names and handles. Your data stays in your browser.
+Open http://localhost:5173. The app starts empty: unknown numbers say `UNKNOWN`. Choose **Set it up** to add your name, brand and handles. Your data stays in your browser. To look around with made-up data, run `GROWTH_OS_SAMPLE=1 pnpm dev`; every screen is then labelled SAMPLE.
 
 Requires Node 22.18+ and [pnpm](https://pnpm.io). Without an endpoint the dashboard runs in local mode: data stays in your browser.
 
@@ -21,21 +21,20 @@ Requires Node 22.18+ and [pnpm](https://pnpm.io). Without an endpoint the dashbo
 
 | Module | What it does |
 |---|---|
-| Overview | Followers, growth target, weekly cadence, campaign week, today's priorities, what's waiting on you |
-| Audience Growth | TikTok, X and Threads follower history, 7/14/28-day views and engagement, audience signals, per-video table |
-| Content Studio | 30-day calendar and creative briefs: three hooks, script, visuals, caption, CTA, native X version. Per-platform captions and publish times for TikTok, Threads and X, approved one by one and published through Buffer, with a queue of what is on its way |
-| Engagement Hub | One queue for everyone who needs an answer (the agents add X, TikTok, Threads and Instagram comments and messages as drafts, with the account they came in on), a Resources list (what you give out), keyword campaigns tied to a resource and to specific posts (`{name}` fills in per person), and reply drafts that warn on prices, DM promises and repeats. The nav shows how many need action |
-| Agent Control | Copyable system prompts for the analyst and creative agents, handoff chain, weekly loop, handoff log |
-| Content Intelligence | Content mix vs targets, experiment log, weekly audience report, auto-drafted weekly report |
-| Brand & Revenue | Lead pipeline. Revenue only counts with evidence |
-| Goals & Accountability | 30-day plan, morning and evening check-ins, tasks with "smallest next action" for anything overdue |
-| Settings & Integrations | Workspace profile, account connectors, approved brief, draft-only permissions, backup and restore |
+| Overview | A box that turns a sentence (typed or spoken) into a post, what is waiting on you, one follower number per platform with its date and source, the Buffer gate, and the scripts to film |
+| Audience | TikTok, X and Threads, never added together. Figures as the platform reported them, old numbers marked stale, TikTok exports day by day |
+| Scripts | The scripts in your own folder: read, approve, reject, edit or ask for a redo, and copy the caption and first comment |
+| Content Engine | The queue: title, platform, status, approve. Open a post for its brief, hook, script, captions and results |
+| Inbox | One queue for TikTok, Threads, X and Instagram, including Buffer's Community inbox. Campaigns, resources and reply settings are folded underneath |
+| Leads & Coupons | One code per video, redemptions, and a lead for each. Revenue only counts with evidence |
+| Goals | 30-day plan, check-ins, tasks with "smallest next action" for anything overdue |
+| Settings | Profile, accounts, approved brief, draft-only permissions, backup and restore |
 
-![Audience Growth: TikTok export analytics](docs/screenshots/audience.png)
+![Audience, showing the labelled fictional sample](docs/screenshots/audience.png)
 
 ## Principles
 
-- **Creator-approved publishing only.** Approval gates are built into the flow. Buffer publishes a platform version only after you approved that version and its time; agents can draft captions but never approve, schedule or publish. A post can't be logged as published without your approval and a live URL. Sensitive comments can only be escalated, never auto-answered. Keyword campaigns stay off until there's a real resource to deliver.
+- **Creator-approved publishing only.** Approval gates are built into the flow. Buffer publishes a platform version only after you approved that version and its time; agents can draft captions but never approve, schedule or publish. A post can't be logged as published without your approval and a live URL. Sensitive comments can only be escalated, never auto-answered. Keyword campaigns stay off until there's a real resource to deliver, and their automatic DMs stay off until you, signed in, read the exact DM and switch it on.
 - **No invented numbers.** Unknown values stay `UNKNOWN`. Metrics show "Unavailable" rather than guessing. TikTok views and X impressions are never added together.
 - **Private by default.** With no endpoint configured, everything lives in your browser's local storage. With the optional endpoint (below), one authenticated server you host is the single source of truth for you and your agents. No tracking, no third-party accounts.
 
@@ -55,12 +54,139 @@ For a permanent personal setup, create a `private/` folder at the repo root. It'
 private/
   workspace.json              # your profile and starting data (Settings → Export backup)
   vault/tiktok/inbox/         # drop TikTok Studio exports here
+  scripts                     # link to your scripts folder (see Scripts folder)
+  snapshots/*.md              # one dated snapshot per platform (see Daily stats)
   brand/MASTER_AGENT_PROMPT.md  # optional: your own agent system prompt
 ```
 
-Then run `cd app && pnpm tiktok:ingest`. New exports are copied into an immutable `raw/` folder with SHA-256 receipts, and the app's snapshot is regenerated. Re-running skips files it has already seen.
+For the TikTok exports, run `cd app && pnpm tiktok:ingest`. New exports are copied into an immutable `raw/` folder with SHA-256 receipts, and the app's snapshot is regenerated. Re-running skips files it has already seen.
 
-A test fails if any tracked file contains a name or handle from `private/workspace.json`. Private files are read by the Next.js server per request (local mode only) and are never bundled into a build. `GROWTH_OS_IGNORE_PRIVATE=1` previews the public sample even when `private/` exists.
+A test fails if any tracked file contains a name or handle from `private/workspace.json`. Private files are read by the Next.js server per request (local mode only) and are never bundled into a build. `GROWTH_OS_IGNORE_PRIVATE=1` shows the empty app and `GROWTH_OS_SAMPLE=1` the labelled sample, even when `private/` exists.
+
+### Daily stats
+
+One small Markdown file per platform and day. Overview and Audience show the latest one with its source and date. Drop the file in a folder, or send the same file in one API call. There is no import step and no database to edit.
+
+```
+threads-snapshot-2026-01-10.md      (tiktok-snapshot-…, threads-snapshot-… or x-snapshot-…)
+
+# Threads snapshot, Jan 10, 2026
+
+Source: Threads app, read-only
+
+- Followers: 512
+- Following: 31
+
+## Last 7 days, Jan 3 to Jan 9
+- Views: 9.9K
+- Likes: 140
+- Comments: UNKNOWN
+- Shares: 6
+- Net followers: +12
+```
+
+- **File drop (dashboard on this machine).** Files go in `private/snapshots/`, or in any folder listed in `GROWTH_OS_SNAPSHOT_DIRS` (in `app/.env.local`, separated by `:`). Only the top of each folder is read, and nothing in it is changed. A new file shows when you return to the tab, or within a minute.
+- **One API call (deployed dashboard).** The creative agent may send TikTok and Threads, the analyst any platform. Sending the same day again replaces it, unless the creator verified it.
+
+  ```
+  f=threads-snapshot-2026-01-10.md
+  jq -n --arg name "$f" --rawfile text "$f" '{name: $name, text: $text}' |
+    curl -fsS -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d @- "$URL/api/audience/snapshot-file"
+  ```
+
+- **Required:** the platform and date in the file name, a `Source:` line (the part before the first comma is shown) and a `Followers:` line. Everything else is optional.
+- **Totals**, above the first `##`: `Followers`, `Following`, `Posts`, `Total likes`.
+- **Dated figures**, under a heading with a date range: `Views`, `Profile views`, `Likes`, `Comments`, `Shares`, `Net followers`. X's own words work too: `Impressions`, `Profile visits`, `Replies`, `Reposts`. Add a second section for another range, such as the last 28 days.
+- **Missing** is `UNKNOWN`. Write `UNKNOWN` or leave the line out, never 0. If the newest file could not read the followers, the dashboard says UNKNOWN and gives the last known count with its date.
+- **As displayed:** `9.9K` stays `9.9K`. Notes in brackets, such as `(+15%)`, are ignored. Other lines and sections are ignored too.
+- **Two follower counts on one day:** two lines, `Followers: 200 (profile read)` and `Followers: 205 (accounts read)`. Both are shown and the gap never counts as growth.
+- **Only the month is known:** `x-snapshot-2026-01.md` with `Followers: about 800`.
+- **Stale:** older than 14 days gets a quiet Stale flag next to its date.
+- **A file that cannot be read** is named at the top of Audience with the reason. The API refuses it with the same reason.
+
+TikTok Studio CSVs are extra detail (day by day, per video): import them in Settings, or put them in `private/vault/tiktok/inbox/` and run `pnpm tiktok:ingest`.
+
+### Scripts folder
+
+One folder of Markdown files is the source of truth. The dashboard on your Mac reads and writes it directly. The deployed dashboard reads a copy in its database, which one command keeps in sync, both ways.
+
+```
+your scripts folder ◀──link──▶ dashboard on your Mac
+        ▲
+        └──── pnpm scripts:sync ────▶ /api/scripts ──▶ MongoDB ◀──▶ deployed dashboard
+```
+
+**Link it once**, from the repo root:
+
+```
+ln -sfn "/path/to/your scripts folder" private/scripts
+```
+
+There is no copy and no import: a new file shows when you return to the tab, or within a minute. The link lives in the gitignored `private/` folder (or in `GROWTH_OS_PRIVATE_DIR`), so `pnpm install`, `pnpm dev` and `pnpm build` leave it alone and no script ends up in a build. `git clean -fdx` does remove it, and moving the folder breaks it: Scripts then says so, and the same command fixes it. `GROWTH_OS_SCRIPTS_DIR` names a folder outright and wins over the link.
+
+- **Which files:** `.md` files at the top of the folder and in subfolders ending in `-series`, when the name contains script, outline or idea, or the text has a Hook line. A file anywhere one level down also counts once it has a `status`. Files left out are listed at the bottom of the Scripts screen.
+- **Title:** the first `#` heading.
+- **Status:** `idea`, `outline ready`, `approved`, `redo`, `filmed`, `posted` or `rejected`, in front matter:
+
+  ```
+  ---
+  status: outline ready
+  series: Bot tips
+  order: 1
+  ---
+  # The title
+  ```
+
+  Without one, a file with beats is `outline ready`, and anything else (or an outline that says "Confirm first") is `idea`.
+- **Several scripts in one file:** two or more `## 1. Title` headings. Each is its own script, with its own `Status: approved` line under the heading.
+- **Copy buttons:** a `## Caption` or `## First comment` section, or a `- First comment: "…"` line.
+
+**What you can do to a script.** Every change is written to the Markdown file. None of them posts, schedules or sends anything.
+
+| Button | What it does to the file |
+|---|---|
+| Approve | Sets the status to `approved` |
+| Reject | Sets `rejected` and remembers the old status in a `was` line. The script leaves the lists. Nothing is deleted: the **Rejected** filter has it, and **Put back** restores it exactly |
+| Edit | Saves your text. In a file with several scripts, only that one changes |
+| Redo | Sets `redo` and saves your note in a `redo` line. The script stays in the list, flagged. It messages nobody: whoever writes the new draft reads the note, replaces the text, sets the status back to `outline ready` and removes the `redo` line |
+
+An edit or a redo first saves the old file in the hidden `.versions` folder next to your scripts. **Earlier versions**, at the bottom of an open script, shows them. A save is refused if the file changed since you opened it, and your text stays on screen.
+
+#### Sync scripts to the deployed dashboard
+
+1. Once: get the sync key from the host and put it in the Mac's Keychain. The installer creates it. It can only read and update script files, so it cannot approve or publish anything.
+
+   ```
+   ssh -t <host> "sudo sed -n 's/^Environment=GROWTH_OS_SCRIPTS_KEY=//p' /etc/systemd/system/growth-os-api.service"
+   security add-generic-password -U -a "$USER" -s growth-os-scripts -w      # asks for the key: paste it, twice
+   ```
+
+2. Once: set `GROWTH_OS_SYNC_URL=http://<tailnet IP>:8766` in `app/.env.local`.
+3. Whenever you like: `cd app && pnpm scripts:sync`. Add `--dry-run` to only see what it would do. The first run sends everything.
+
+What happens when:
+
+| Case | Result |
+|---|---|
+| Run twice | Files are matched by name. The second run changes nothing |
+| Changed in the folder | Sent |
+| Approved, rejected, edited or redo in the deployed dashboard | Saved in the database at once and marked "Not in your folder yet". The next sync writes it to the file |
+| Changed in both places | A conflict: neither side is touched and the file is named. Pick one with `--keep mac <file>` or `--keep server <file>`; replaced words are kept as an earlier version |
+| Two saves at once in the deployed dashboard | The second is refused |
+| Deleted in the folder | Hidden in the deployed dashboard, kept in the database. A file with the same name brings it back |
+| Renamed | The new name is added and the old one hidden. Earlier versions stay under the old name |
+| Folder empty or missing | The sync stops. It never takes that for "everything was deleted" |
+| Mac offline, or Tailscale off | The deployed dashboard keeps showing the last sync. Changes on both sides wait |
+
+Limits:
+
+- It runs when you run it. New files do not reach the deployed dashboard on their own.
+- A file can be 300 KB and must be plain UTF-8 text. Anything else is left alone and named.
+- Only scripts are sent. Other notes in the folder stay on the Mac.
+- The server keeps the last 40 earlier versions of a file. The folder keeps all of them.
+- Earlier versions are kept for changes made in the dashboard or by the sync. An editor or an agent that overwrites a file directly is outside that, except that a redo has already saved the version it was asked about.
+
+Agents read the redo notes in the folder, or from `GET /api/scripts`: items with a `file` are script files, with the whole Markdown in `body`. Only the creator can change those.
 
 ## Central endpoint (one source of truth for you and your agents)
 
@@ -138,6 +264,7 @@ All routes need a credential except `/health`. See `packages/contracts/openapi.j
 | `GET/POST /api/content`, `GET/PATCH/DELETE /api/content/:id` | Content items (dashboard) |
 | `GET/POST /api/content-items`, `GET …/:id`, `…/:id/handoffs`, `…/:id/next-step`, `POST …/:id/decision` | Content items (agents), thread, next step, creator decision |
 | `GET/POST /api/handoffs` (`?acknowledged=false&to=&contentItemId=`), `POST /api/handoffs/:id/ack` | The handoff log |
+| `PUT /api/scripts/file` | One file of the scripts folder, by name (creator and the sync key) |
 | `/api/briefs`, `/api/hooks`, `/api/scripts`, `/api/captions` | Creative drafts (GET, POST, PATCH, DELETE) |
 | `/api/experiments`, `/api/engagement-queue`, `/api/leads` | Analyst data |
 | `/api/keywords`, `/api/tasks`, `/api/checkins`, `/api/reports`, `/api/settings` | The dashboard's planning data |
@@ -184,7 +311,7 @@ Pushes `private/workspace.json`, `private/endpoint-seed.json` (extra verified re
 
 ### Scheduler and analyst
 
-- **Scheduler** (`server/src/worker/dispatch-worker.ts`): `dispatch-worker.js daily` sends today's `daily_audit` to the analyst (idempotent per day); `dispatch-worker.js measure` sends `measure_request` 24h and 72h after a post is published; `dispatch-worker.js x` sends `x_refresh` (one X snapshot request on today's audit thread, idempotent per 4-hour UTC window); `dispatch-worker.js weekly` sends `weekly_refresh` to the creative agent (TikTok and Threads snapshots after Sunday's stats, idempotent per week); `dispatch-worker.js sweep` sends `engagement_sweep` to the creative agent (new TikTok, Threads and Instagram engagement into the queue as drafts, idempotent per 4-hour UTC window). It contains no LLM call and no platform call, and its key can only call `/api/dispatch/*`. The analyst agent reads X and the creative agent reads TikTok and Threads, each through its own connection; the creative agent has no webhook, so it picks the request up on its own scheduled run.
+- **Scheduler** (`server/src/worker/dispatch-worker.ts`): `dispatch-worker.js daily` sends today's `daily_audit` to the analyst (idempotent per day); `dispatch-worker.js measure` sends `measure_request` 24h, 72h and 7 days after a post is published; `dispatch-worker.js discover` sends `target_discovery` to the creative agent (fresh Threads reply targets with grounded drafts, idempotent per day); `dispatch-worker.js x` sends `x_refresh` (one X snapshot request on today's audit thread, idempotent per 4-hour UTC window); `dispatch-worker.js weekly` sends `weekly_refresh` to the creative agent (TikTok and Threads snapshots after Sunday's stats, idempotent per week); `dispatch-worker.js sweep` sends `engagement_sweep` to the creative agent (new TikTok, Threads and Instagram engagement into the queue as drafts, idempotent per 4-hour UTC window). It contains no LLM call and no platform call, and its key can only call `/api/dispatch/*`. The analyst agent reads X and the creative agent reads TikTok and Threads, each through its own connection; the creative agent has no webhook, so it picks the request up on its own scheduled run.
 - **Schedule:** TBD, to be filled in by the analyst agent once approved. The timers ship disabled (placeholder 08:00 daily, measurement hourly, X refresh every 4h plus a random 0-2h delay, TikTok and Threads refresh Sunday 8 PM US Eastern, engagement sweep every 4h plus a random 0-2h delay). Enable only after approval: `sudo systemctl enable --now growth-os-dispatch-daily.timer growth-os-dispatch-measure.timer growth-os-dispatch-x.timer growth-os-dispatch-weekly.timer growth-os-dispatch-sweep.timer`.
 - **Paste-in mode:** Agent Control → "Paste reply" stores the analyst's reply as an analysis handoff for `AUDIT-<date>`.
 
@@ -222,6 +349,18 @@ Run only one live dashboard. Once the endpoint is live, a local preview is a col
 2. `sudo systemctl start growth-os-buffer-channels && journalctl -u growth-os-buffer-channels -n 5` lists the organization and channels. With one channel per platform nothing else is needed; otherwise add `BUFFER_ORGANIZATION_ID=…` or `BUFFER_CHANNEL_TIKTOK=…` / `BUFFER_CHANNEL_THREADS=…` / `BUFFER_CHANNEL_X=…` to the same file.
 3. `sudo systemctl enable --now growth-os-buffer-sync.timer`. Logs: `journalctl -u growth-os-buffer-sync`.
 
+
+The same connector's `inbox` mode (`growth-os-buffer-inbox.timer`, every 30 minutes) reads comments and mentions from Buffer's Community inbox into the engagement queue. It only reads. Anything answered or dismissed in Buffer arrives as done, and a comment another connector already queued is skipped. Buffer marks this part of its API experimental, and it does not offer direct messages yet, so DMs still come from the creative agent's sweep.
+
+**Checkpoints.** The first Buffer read inside each window (24 to 48h, 72 to 120h, 7 to 10 days, by Buffer's own measuring time) is kept on the version and never changes. A missed window stays UNKNOWN. `GET /api/insights/hooks?platform=threads&checkpoint=h72` answers which hook format wins; it needs three measured posts for each of two formats and says UNKNOWN until then. `/api/insights/weekly` and `/api/insights/next-brief` build on the same numbers.
+
+**Threads reply targets.** Two sources, both read-only: the daily `target_discovery` request (`growth-os-dispatch-discover.timer`), and `threads-connector.js discover` (`growth-os-threads-discover.timer`), which calls Threads keyword search. Meta returns only your own posts from that search until it approves the app for `threads_keyword_search`; after approval set `THREADS_KEYWORD_SEARCH=1` in `/etc/growth-os/threads.env` and authorize again at `/start`. Search terms live in Inbox → Reply targets. The API refuses an outreach item for anyone who was ever in the queue, under any spelling.
+
+**Campaign auto-send.** Growth OS contacts nobody itself. When a campaign's auto-send is on, the creative agent asks `POST /api/campaign-deliveries/permits` for one engagement item and gets a single-use permit with the exact DM, or a refusal. The API checks that the comment holds the keyword, the post is one of the campaign's, the text is the one the creator read, the person was never contacted, and a stagger slot is free. The agent reports back on `/api/campaign-deliveries/{id}/result`. Only the creator's own sign-in can switch it on, never a key, and any change to the campaign or its resource stops it.
+
+**Stripe connector (read-only).** Put a restricted key with read access to Checkout Sessions, Coupons and Promotion Codes in `/etc/growth-os/stripe.env` as `STRIPE_RESTRICTED_KEY=…`, then `sudo systemctl enable --now growth-os-stripe-pull.timer`. Create the same code in Stripe and under Leads & Coupons, one per video. Each paid checkout that used it becomes one redemption and one lead.
+
+**Client workspaces.** A second tenant is configuration. Add it to `/var/lib/growth-os/tenants.json` (readable by the app user only): `[{ "id": "client1", "env": { "GROWTH_OS_USER": "…", "GROWTH_OS_PASS": "…", "GROWTH_OS_CREATIVE_KEY": "…" } }]`, with the same names as the main workspace. It gets its own login on the same dashboard, its own keys and webhooks, and its own database (`growth_os_client1`). The credential decides the workspace, so no request can name another one. Its connectors are the same workers run with that workspace's `GROWTH_OS_CREATOR_KEY` and its own Buffer, Threads and Stripe env files; the installer does not create those units yet.
 
 ### Stack mapping
 
