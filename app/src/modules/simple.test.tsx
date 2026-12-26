@@ -9,7 +9,7 @@ import { headline } from '../lib/audience'
 import { periodChange } from '../lib/metrics'
 import { setPrivateData } from '../lib/private'
 import { nextId } from '../lib/rules'
-import { markScript } from '../lib/scriptActions'
+import { changeScript } from '../lib/scriptActions'
 import { parseScripts } from '../lib/scripts'
 import { blankContent, createBlankSeed, createSampleSeed, createSeed, EMPTY_PROFILE, realOnly, SAMPLE_PROFILE } from '../lib/seed'
 import { readSnapshotFolders } from '../lib/snapshotFolders'
@@ -17,9 +17,10 @@ import { getState, initStore, resetAll, SnapshotFilesContext } from '../lib/stor
 import type { FollowerSnapshot } from '../lib/types'
 import AudienceGrowth from './AudienceGrowth'
 import Overview from './Overview'
+import Scripts from './Scripts'
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), useSearchParams: () => new URLSearchParams() }))
-vi.mock('../lib/scriptActions', () => ({ markScript: vi.fn(async () => null) }))
+vi.mock('../lib/scriptActions', () => ({ changeScript: vi.fn(async () => null), scriptVersions: vi.fn(async () => []) }))
 
 const real = () => createBlankSeed({ ...SAMPLE_PROFILE, creatorName: 'Sam', sample: false })
 const snap = (over: Partial<FollowerSnapshot>): FollowerSnapshot => ({ id: 'S-1', platform: 'tiktok', date: '2026-01-10', count: 500, source: 'TikTok Studio', verified: true, ...over })
@@ -130,7 +131,53 @@ describe('scripts on Overview', () => {
     const d = within(screen.getByRole('dialog'))
     expect(d.getByRole('button', { name: 'Copy first comment' })).toBeTruthy()
     fireEvent.click(d.getByRole('button', { name: 'Approve to film' }))
-    await waitFor(() => expect(markScript).toHaveBeenCalledWith('slate.md#0', 'r1', 'approved'))
+    await waitFor(() => expect(changeScript).toHaveBeenCalledWith('slate.md#0', 'r1', { kind: 'status', status: 'approved' }))
     expect(getState()).toBe(before)
+  })
+
+  it('a rejected script leaves the lists and waits behind the filter, where it can be put back', async () => {
+    resetAll(real())
+    const view = { source: 'folder' as const, scripts: parseScripts('slate.md', '# Slate\n\n## 1. First\n- Beats: a\n\n## 2. Second\nStatus: rejected\nWas: approved\n- Beats: b\n\n## 3. Third\nStatus: redo\nRedo: Shorter hook\n- Beats: c\n', 'r1'), skipped: [] }
+    render(<Overview scripts={view} />)
+    expect(screen.queryByRole('button', { name: /^Second/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /^Third.*Redo: Shorter hook/ })).toBeTruthy()
+    cleanup()
+    render(<Scripts view={view} />)
+    expect(screen.queryByRole('button', { name: /^Second/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Rejected 1' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Second/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Put back' }))
+    await waitFor(() => expect(changeScript).toHaveBeenLastCalledWith('slate.md#1', 'r1', { kind: 'restore' }))
+  })
+
+  it('saves an edit against the version it started from, and never drops unsaved text', async () => {
+    resetAll(real())
+    const view = (rev: string) => ({ source: 'folder' as const, scripts: scripts.map((s) => ({ ...s, rev })), skipped: [] })
+    const { rerender } = render(<Scripts view={view('r1')} />)
+    fireEvent.click(screen.getByRole('button', { name: /^First/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const box = screen.getByRole('textbox', { name: 'Script' }) as HTMLTextAreaElement
+    expect(box.value).toBe(scripts[0].source)
+    fireEvent.change(box, { target: { value: `${box.value}\n- New line` } })
+    rerender(<Scripts view={view('r2')} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.getByText(/not saved/)).toBeTruthy()
+    vi.mocked(changeScript).mockResolvedValueOnce('The file changed since you opened it.')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(changeScript).toHaveBeenLastCalledWith('slate.md#0', 'r1', { kind: 'edit', text: `${scripts[0].source}\n- New line` }))
+    await waitFor(() => expect(screen.getByText(/The file changed/)).toBeTruthy())
+    expect((screen.getByRole('textbox', { name: 'Script' }) as HTMLTextAreaElement).value).toContain('- New line')
+  })
+
+  it('a redo needs a note', async () => {
+    resetAll(real())
+    render(<Scripts view={{ source: 'folder', scripts, skipped: [] }} />)
+    fireEvent.click(screen.getByRole('button', { name: /^First/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }))
+    const ask = screen.getByRole('button', { name: 'Ask for a redo' }) as HTMLButtonElement
+    expect(ask.disabled).toBe(true)
+    fireEvent.change(screen.getByRole('textbox', { name: /should .* change/ }), { target: { value: 'Shorter' } })
+    fireEvent.click(ask)
+    await waitFor(() => expect(changeScript).toHaveBeenLastCalledWith('slate.md#0', 'r1', { kind: 'redo', note: 'Shorter' }))
   })
 })

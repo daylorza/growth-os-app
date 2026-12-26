@@ -45,7 +45,8 @@ Motion comes from the libraries at https://libraries.dev (MIT; read `https://lib
 - `private/workspace.json`: the owner's profile and starting data (an exported backup from Settings works).
 - Snapshot files (`<platform>-snapshot-YYYY-MM-DD.md`, format in README "Daily stats") from `private/snapshots/` and `GROWTH_OS_SNAPSHOT_DIRS`, or `POST /api/audience/snapshot-file`. One parser for both: `packages/contracts/src/snapshotFile.ts`. Figures stay as displayed, missing is absent, an unreadable line is reported. Two counts for one day are both shown and never treated as growth. Stale after 14 days (`STALE_AFTER_DAYS`).
 - `GROWTH_OS_IGNORE_PRIVATE=1 pnpm dev` shows the empty app even when `private/` exists.
-- `GROWTH_OS_SCRIPTS_DIR`: the creator's folder of Markdown scripts, read per request (`src/lib/scripts.ts`, format in README). The files are the source of truth. The only write is one status line, from the creator's click. Never copy scripts into tracked files.
+- Scripts: the creator's folder of Markdown files, linked at `private/scripts` (or `GROWTH_OS_SCRIPTS_DIR`), read per request. The files are the source of truth. All changes go through `applyChange` in `src/lib/scripts.ts`, for the folder and for the server copy alike, and only on the creator's click; an edit or a redo keeps the replaced version. Never copy scripts into tracked files.
+- `pnpm scripts:sync` (`src/lib/scriptsSync.ts`) syncs that folder with the endpoint's `scripts` collection, both ways, by file name. `folderRev` is the version the folder last had: if both sides moved away from it, that is a conflict and neither is touched. Its key (`GROWTH_OS_SCRIPTS_KEY`, scope `scripts`) reaches only `GET /api/scripts` and `PUT /api/scripts/file`.
 - Names shown in the UI (creator, agents, brand, company, project) all come from the profile. Never hardcode them.
 
 ## Connectors (`src/lib/connectors.ts`, `src/lib/oauth.ts`)

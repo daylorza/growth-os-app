@@ -69,6 +69,7 @@ export const ROUTES: RouteSpec[] = [
   ...crud('briefs', '/api/briefs', dto.CreateCreativeBriefDto, dto.UpdateCreativeBriefDto),
   ...crud('hooks', '/api/hooks', dto.CreateHookDto, dto.UpdateHookDto),
   ...crud('scripts', '/api/scripts', dto.CreateScriptDto, dto.UpdateScriptDto),
+  { method: 'PUT', path: '/api/scripts/file', tag: 'scripts', summary: 'Create or update one file of the scripts folder, by file name (creator only). Marks and edits a script; publishes nothing', body: dto.ScriptFileDto, roles: ['creator'] },
   ...crud('captions', '/api/captions', dto.CreateCaptionDto, dto.UpdateCaptionDto),
 
   ...crud('experiments', '/api/experiments', dto.CreateExperimentDto, dto.UpdateExperimentDto),

@@ -2343,6 +2343,38 @@
           "id"
         ]
       },
+      "ScriptFileDto": {
+        "properties": {
+          "file": {
+            "pattern": "^(?!\\.)[^/\\\\\\0]+(?:\\/(?!\\.)[^/\\\\\\0]+)?(?<=\\.md)$",
+            "type": "string",
+            "maxLength": 300
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 300000
+          },
+          "base": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "keep": {
+            "type": "boolean"
+          },
+          "inFolder": {
+            "type": "boolean"
+          },
+          "gone": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "text",
+          "base"
+        ]
+      },
       "SeriesQuery": {
         "properties": {
           "platform": {
@@ -4206,6 +4238,42 @@
         "responses": {
           "200": {
             "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/scripts/file": {
+      "put": {
+        "tags": [
+          "scripts"
+        ],
+        "summary": "Create or update one file of the scripts folder, by file name (creator only). Marks and edits a script; publishes nothing",
+        "operationId": "putApiScriptsFile",
+        "x-roles": [
+          "creator"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptFileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "400": {
+            "description": "Validation failed or a draft-only rule was broken"
           },
           "401": {
             "description": "Missing or invalid credential"

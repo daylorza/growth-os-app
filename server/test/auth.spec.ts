@@ -77,5 +77,7 @@ describe('auth', () => {
     expect(c.webhooks).toEqual({ analyst: { url: 'https://hooks.example/a', key: 'k' } })
     expect(() => loadConfig({ ...base, GROWTH_OS_CONNECTOR_KEY: 'too-short-for-a-url-key' })).toThrow(/32/)
     expect(loadConfig({ ...base, GROWTH_OS_CONNECTOR_KEY: 'c'.repeat(64) }).keys).toEqual([{ name: 'analyst-connector', role: 'analyst', token: 'c'.repeat(64), scope: 'mcp' }])
+    expect(() => loadConfig({ ...base, GROWTH_OS_SCRIPTS_KEY: 'too-short' })).toThrow(/32/)
+    expect(loadConfig({ ...base, GROWTH_OS_SCRIPTS_KEY: 's'.repeat(64) }).keys).toEqual([{ name: 'scripts-sync', role: 'creator', token: 's'.repeat(64), scope: 'scripts' }])
   })
 })

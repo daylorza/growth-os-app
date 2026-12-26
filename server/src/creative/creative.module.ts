@@ -1,9 +1,14 @@
-import { BadRequestException, Body, Controller, Delete, Get, Inject, Injectable, Module, Param, Patch, Post, Query, ValidationPipe } from '@nestjs/common'
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Inject, Injectable, Module, Param, Patch, Post, Put, Query, ValidationPipe } from '@nestjs/common'
 import {
   CreateCaptionDto,
   CreateCreativeBriefDto,
   CreateHookDto,
   CreateScriptDto,
+  SCRIPT_MAX_BYTES,
+  SCRIPT_VERSIONS_KEPT,
+  ScriptFileDto,
+  scriptFileId,
+  scriptRev,
   UpdateCaptionDto,
   UpdateCreativeBriefDto,
   UpdateHookDto,
@@ -16,7 +21,7 @@ import {
   type Script,
 } from '@growth-os/contracts'
 import { isCreator, Writer, type WriteContext } from '../common/actor'
-import { CollectionService, RuleViolation } from '../common/collection.service'
+import { CollectionService, RuleViolation, stamp } from '../common/collection.service'
 import { VALIDATION } from '../common/validation'
 import { AuditService } from '../db/audit.service'
 import { Store, type CollectionName } from '../db/store'
@@ -108,6 +113,52 @@ export class ScriptsService extends CreativeService<Script> {
   protected defaults(): Omit<Script, 'id'> {
     return { ...this.baseDefaults(), contentItemId: '', body: '' }
   }
+  private turn: Promise<unknown> = Promise.resolve()
+
+  protected checkWrite(ctx: WriteContext, prev: Script | null, next: Script) {
+    if (prev?.file) throw new RuleViolation('This is a file of the scripts folder. Change it with PUT /api/scripts/file.')
+    super.checkWrite(ctx, prev, next)
+  }
+
+  /** Files of the scripts folder live next to the drafts. These are the drafts only. */
+  async drafts() {
+    return (await this.list()).filter((s) => !s.file)
+  }
+
+  /**
+   * One file of the creator's scripts folder, stored whole and unread. Writes take turns and name the version they
+   * replace, so of two edits at once the second is refused instead of winning.
+   */
+  saveFile(ctx: WriteContext, body: ScriptFileDto) {
+    this.own(ctx)
+    const run = this.turn.then(() => this.replaceFile(ctx, body))
+    this.turn = run.catch(() => undefined)
+    return run
+  }
+
+  private async replaceFile(ctx: WriteContext, { file: name, text, base, keep, inFolder, gone = false }: ScriptFileDto) {
+    if (Buffer.byteLength(text) > SCRIPT_MAX_BYTES) throw new BadRequestException(`A script file can be ${SCRIPT_MAX_BYTES / 1000} KB at most.`)
+    const [file, id, rev] = [name.normalize('NFC'), scriptFileId(name), scriptRev(text)]
+    const prev = await this.repo.get(id)
+    const changed = prev?.rev !== rev
+    if (prev && !changed && !!prev.gone === gone && (!inFolder || prev.folderRev === rev)) return { status: 'unchanged' as const, script: prev }
+    if (changed && (prev?.rev ?? '') !== base) throw new ConflictException(`${file} changed since you opened it.`)
+    const now = new Date().toISOString()
+    const script: Script = {
+      ...(prev ?? { ...this.defaults(), id }),
+      file,
+      body: text,
+      rev,
+      folderRev: inFolder ? rev : (prev?.folderRev ?? ''),
+      gone,
+      previous: [...(prev?.previous ?? []), ...(prev && changed && keep ? [{ body: prev.body, rev: prev.rev!, replacedAt: now }] : [])].slice(-SCRIPT_VERSIONS_KEPT),
+      _meta: stamp(ctx, prev?._meta),
+    }
+    if (prev) await this.repo.replace(script)
+    else await this.repo.insert(script)
+    await this.audit.record(ctx, prev ? 'update' : 'create', this.collectionName, id)
+    return { status: prev ? ('updated' as const) : ('added' as const), script }
+  }
 }
 
 @Injectable()
@@ -152,7 +203,17 @@ export const HooksController = routes('hooks', HooksService, CreateHookDto, Upda
 export const ScriptsController = routes('scripts', ScriptsService, CreateScriptDto, UpdateScriptDto)
 export const CaptionsController = routes('captions', CaptionsService, CreateCaptionDto, UpdateCaptionDto)
 
+@Controller('api/scripts')
+export class ScriptFilesController {
+  constructor(private readonly scripts: ScriptsService) {}
+
+  @Put('file')
+  save(@Writer() w: WriteContext, @Body() body: ScriptFileDto) {
+    return this.scripts.saveFile(w, body)
+  }
+}
+
 const SERVICES = [BriefsService, HooksService, ScriptsService, CaptionsService]
 
-@Module({ imports: [HandoffsModule], controllers: [BriefsController, HooksController, ScriptsController, CaptionsController], providers: SERVICES, exports: SERVICES })
+@Module({ imports: [HandoffsModule], controllers: [BriefsController, HooksController, ScriptsController, ScriptFilesController, CaptionsController], providers: SERVICES, exports: SERVICES })
 export class CreativeModule {}

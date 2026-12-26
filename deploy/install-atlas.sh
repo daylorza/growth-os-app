@@ -62,6 +62,10 @@ WORKER_KEY="$(keep growth-os-api.service GROWTH_OS_WORKER_KEY "$(secret)")"
 # Analyst connector key: /mcp only, may be sent as ?key=. Rotate it alone with ROTATE_CONNECTOR_KEY=1.
 CONNECTOR_KEY="$(keep growth-os-api.service GROWTH_OS_CONNECTOR_KEY "$(openssl rand -hex 32)")"
 [ "${ROTATE_CONNECTOR_KEY:-0}" = 1 ] && CONNECTOR_KEY="$(openssl rand -hex 32)"
+# Scripts sync key: reads and updates script files only. It is the one key that lives on the creator's Mac.
+# Rotate it alone with ROTATE_SCRIPTS_KEY=1.
+SCRIPTS_KEY="$(keep growth-os-api.service GROWTH_OS_SCRIPTS_KEY "$(openssl rand -hex 32)")"
+[ "${ROTATE_SCRIPTS_KEY:-0}" = 1 ] && SCRIPTS_KEY="$(openssl rand -hex 32)"
 CONNECTOR_NAME="$(keep growth-os-api.service GROWTH_OS_CONNECTOR_NAME "${CONNECTOR_NAME:-analyst-connector}")"
 ANALYST_NAME="$(keep growth-os-api.service GROWTH_OS_ANALYST_NAME "${ANALYST_NAME:-analyst}")"
 CREATIVE_NAME="$(keep growth-os-api.service GROWTH_OS_CREATIVE_NAME "${CREATIVE_NAME:-creative}")"
@@ -130,6 +134,7 @@ Environment=GROWTH_OS_WORKER_KEY=$WORKER_KEY
 Environment=GROWTH_OS_WORKER_NAME=$WORKER_NAME
 Environment=GROWTH_OS_CONNECTOR_KEY=$CONNECTOR_KEY
 Environment=GROWTH_OS_CONNECTOR_NAME=$CONNECTOR_NAME
+Environment=GROWTH_OS_SCRIPTS_KEY=$SCRIPTS_KEY
 # Optional client workspaces, written on the host only (readable by $APP_USER). No file: one workspace.
 Environment=GROWTH_OS_TENANTS_FILE=/var/lib/growth-os/tenants.json
 # The analyst's listener (URL and sender key from its routine panel), added on the host only.

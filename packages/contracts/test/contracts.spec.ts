@@ -22,6 +22,7 @@ const VALID: [new () => object, object][] = [
   [dto.UpdateHookDto, { text: 'y' }],
   [dto.CreateScriptDto, { contentItemId: 'C-001', body: 'x' }],
   [dto.UpdateScriptDto, { body: 'y' }],
+  [dto.ScriptFileDto, { file: 'slate.md', text: 'x', base: '' }],
   [dto.CreateCaptionDto, { contentItemId: 'C-001', platform: 'x', text: 'x' }],
   [dto.UpdateCaptionDto, { hashtags: '#a' }],
   [dto.CreateExperimentDto, { hypothesis: 'x' }],

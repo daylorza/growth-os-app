@@ -459,6 +459,22 @@ export interface Hook extends CreativeDoc {
 
 export interface Script extends CreativeDoc {
   body: string
+  /** Set when this is one file of the creator's scripts folder: `body` is then the whole Markdown file, unchanged. */
+  file?: string
+  /** Of `body`. */
+  rev?: string
+  /** The rev the creator's folder last had. Different from `rev`: changed in the dashboard, not in the folder yet. */
+  folderRev?: string
+  /** The file is no longer in the folder. Hidden, never deleted. */
+  gone?: boolean
+  /** Replaced versions, oldest first. */
+  previous?: ScriptVersion[]
+}
+
+export interface ScriptVersion {
+  body: string
+  rev: string
+  replacedAt: string
 }
 
 export interface Caption extends CreativeDoc {

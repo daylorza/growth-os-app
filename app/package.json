@@ -10,7 +10,8 @@
     "lint": "oxlint",
     "test": "vitest run",
     "tiktok:ingest": "node scripts/tiktok-ingest.ts",
-    "endpoint:seed": "node scripts/endpoint-seed.ts"
+    "endpoint:seed": "node scripts/endpoint-seed.ts",
+    "scripts:sync": "node --env-file-if-exists=.env.local scripts/scripts-sync.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5",

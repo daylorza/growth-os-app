@@ -1,13 +1,15 @@
 import type { Owner, Role } from '@growth-os/contracts'
 import { existsSync, readFileSync } from 'node:fs'
 
+export type KeyScope = 'mcp' | 'scripts'
+
 export interface ApiKey {
   /** Recorded as the author of every write made with this key. */
   name: string
   role: Exclude<Role, 'creator'> | 'creator'
   token: string
-  /** A key limited to the MCP endpoint (the analyst's connector). Revocable on its own. */
-  scope?: 'mcp'
+  /** A key limited to the MCP endpoint (the analyst's connector) or to the scripts folder sync. Revocable on its own. */
+  scope?: KeyScope
 }
 
 export interface Webhook {
@@ -78,6 +80,7 @@ function loadTenants(file: string | undefined): TenantConfig[] {
  * Fails closed: the server refuses to start without a creator login.
  * Keys: GROWTH_OS_ANALYST_KEY, GROWTH_OS_CREATIVE_KEY, GROWTH_OS_CREATOR_KEY (scripts), GROWTH_OS_WORKER_KEY (scheduler),
  * GROWTH_OS_CONNECTOR_KEY (analyst, /mcp only; the one the dashboard host accepts as ?key=).
+ * GROWTH_OS_SCRIPTS_KEY (creator, the scripts folder sync only; the one key that lives on the creator's Mac).
  * Names for attribution: GROWTH_OS_<ROLE>_NAME. Webhooks: ANALYST_WEBHOOK_URL / ANALYST_WEBHOOK_KEY (and CREATIVE_…).
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -86,12 +89,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (!creatorUser || creatorPass.length < MIN_SECRET) throw new Error(`GROWTH_OS_USER and GROWTH_OS_PASS (min ${MIN_SECRET} characters) are required.`)
   const connector = env.GROWTH_OS_CONNECTOR_KEY?.trim()
   if (connector && connector.length < 32) throw new Error('GROWTH_OS_CONNECTOR_KEY is too short (min 32 characters).')
+  const scripts = env.GROWTH_OS_SCRIPTS_KEY?.trim()
+  if (scripts && scripts.length < 32) throw new Error('GROWTH_OS_SCRIPTS_KEY is too short (min 32 characters).')
   const keys: ApiKey[] = [
     ...key(env, 'analyst', 'analyst'),
     ...key(env, 'creative', 'creative'),
     ...key(env, 'creator', creatorUser),
     ...key(env, 'worker', 'scheduler'),
     ...(connector ? [{ name: env.GROWTH_OS_CONNECTOR_NAME?.trim() || 'analyst-connector', role: 'analyst' as const, token: connector, scope: 'mcp' as const }] : []),
+    ...(scripts ? [{ name: 'scripts-sync', role: 'creator' as const, token: scripts, scope: 'scripts' as const }] : []),
   ]
   const tenants = loadTenants(env.GROWTH_OS_TENANTS_FILE?.trim())
   const tokens = [...keys, ...tenants.flatMap((t) => t.keys)].map((k) => k.token)

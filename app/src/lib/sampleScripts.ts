@@ -20,4 +20,17 @@ Status: approved
 Status: idea
 
 - Hook: "Here is the whole setup, start to finish."
+
+## 4. The grocery list that fixed itself
+Status: redo
+Redo: Shorter hook. Open on the empty fridge, not on the app.
+
+- Hook: "I stopped writing grocery lists three weeks ago and this is what happened."
+- Beats: the empty fridge, the list, the one thing it always forgets.
+
+## 5. Ten apps I deleted
+Status: rejected
+Was: idea
+
+- Hook: "I deleted ten apps and kept one."
 `

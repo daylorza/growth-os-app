@@ -65,6 +65,7 @@ import {
   type Task,
 } from './domain'
 import { UNKNOWN } from './unknown'
+import { SCRIPT_FILE_PATTERN, SCRIPT_MAX_BYTES } from './scriptFile'
 import { ID_PATTERN, ISO_DATE, OptionalText, RequiredText } from './validation'
 
 // ---------- shared ----------
@@ -243,6 +244,22 @@ export class CreateScriptDto {
   @RequiredText(50_000) body: string
 }
 export class UpdateScriptDto extends PartialType(CreateScriptDto) {}
+
+/** One file of the creator's scripts folder. */
+export class ScriptFileDto {
+  /** The file's name in the folder: `slate.md` or `bots-series/one.md`. The key: the same name always updates the same record. */
+  @RequiredText(300) @Matches(SCRIPT_FILE_PATTERN, { message: 'file must be a .md name, at most one folder deep' }) file: string
+  /** The whole file, unchanged. */
+  @RequiredText(SCRIPT_MAX_BYTES) text: string
+  /** The rev this replaces, empty for a new file. Refused (409) when the server has another one. */
+  @RequiredText(16) base: string
+  /** Keep the replaced text as an earlier version. */
+  @IsOptional() @IsBoolean() keep?: boolean
+  /** The folder has exactly this text. Sent by the sync, not the dashboard. */
+  @IsOptional() @IsBoolean() inFolder?: boolean
+  /** The file is no longer in the folder. */
+  @IsOptional() @IsBoolean() gone?: boolean
+}
 
 export class CreateCaptionDto {
   @IsOptional() @Matches(ID_PATTERN) id?: string

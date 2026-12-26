@@ -121,7 +121,7 @@ export class StateService {
       this.campaigns.list(),
       this.briefs.list(),
       this.hooks.list(),
-      this.scripts.list(),
+      this.scripts.drafts(),
       this.captions.list(),
       this.audience.getVault(),
     ])

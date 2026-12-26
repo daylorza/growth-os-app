@@ -23,7 +23,7 @@ Requires Node 22.18+ and [pnpm](https://pnpm.io). Without an endpoint the dashbo
 |---|---|
 | Overview | A box that turns a sentence (typed or spoken) into a post, what is waiting on you, one follower number per platform with its date and source, the Buffer gate, and the scripts to film |
 | Audience | TikTok, X and Threads, never added together. Figures as the platform reported them, old numbers marked stale, TikTok exports day by day |
-| Scripts | The scripts in your own folder: read the outline, copy the caption and first comment, mark it approved |
+| Scripts | The scripts in your own folder: read, approve, reject, edit or ask for a redo, and copy the caption and first comment |
 | Content Engine | The queue: title, platform, status, approve. Open a post for its brief, hook, script, captions and results |
 | Inbox | One queue for TikTok, Threads, X and Instagram, including Buffer's Community inbox. Campaigns, resources and reply settings are folded underneath |
 | Leads & Coupons | One code per video, redemptions, and a lead for each. Revenue only counts with evidence |
@@ -54,6 +54,7 @@ For a permanent personal setup, create a `private/` folder at the repo root. It'
 private/
   workspace.json              # your profile and starting data (Settings → Export backup)
   vault/tiktok/inbox/         # drop TikTok Studio exports here
+  scripts                     # link to your scripts folder (see Scripts folder)
   snapshots/*.md              # one dated snapshot per platform (see Daily stats)
   brand/MASTER_AGENT_PROMPT.md  # optional: your own agent system prompt
 ```
@@ -107,11 +108,25 @@ TikTok Studio CSVs are extra detail (day by day, per video): import them in Sett
 
 ### Scripts folder
 
-Set `GROWTH_OS_SCRIPTS_DIR` to a folder of Markdown files (in `app/.env.local`, for example). The dashboard reads it on every request, so a new file appears on its own: when you return to the tab, or within a minute. There is no import and no database.
+One folder of Markdown files is the source of truth. The dashboard on your Mac reads and writes it directly. The deployed dashboard reads a copy in its database, which one command keeps in sync, both ways.
+
+```
+your scripts folder ◀──link──▶ dashboard on your Mac
+        ▲
+        └──── pnpm scripts:sync ────▶ /api/scripts ──▶ MongoDB ◀──▶ deployed dashboard
+```
+
+**Link it once**, from the repo root:
+
+```
+ln -sfn "/path/to/your scripts folder" private/scripts
+```
+
+There is no copy and no import: a new file shows when you return to the tab, or within a minute. The link lives in the gitignored `private/` folder (or in `GROWTH_OS_PRIVATE_DIR`), so `pnpm install`, `pnpm dev` and `pnpm build` leave it alone and no script ends up in a build. `git clean -fdx` does remove it, and moving the folder breaks it: Scripts then says so, and the same command fixes it. `GROWTH_OS_SCRIPTS_DIR` names a folder outright and wins over the link.
 
 - **Which files:** `.md` files at the top of the folder and in subfolders ending in `-series`, when the name contains script, outline or idea, or the text has a Hook line. A file anywhere one level down also counts once it has a `status`. Files left out are listed at the bottom of the Scripts screen.
 - **Title:** the first `#` heading.
-- **Status:** `idea`, `outline ready`, `approved`, `filmed` or `posted`, in front matter:
+- **Status:** `idea`, `outline ready`, `approved`, `redo`, `filmed`, `posted` or `rejected`, in front matter:
 
   ```
   ---
@@ -125,9 +140,53 @@ Set `GROWTH_OS_SCRIPTS_DIR` to a folder of Markdown files (in `app/.env.local`, 
   Without one, a file with beats is `outline ready`, and anything else (or an outline that says "Confirm first") is `idea`.
 - **Several scripts in one file:** two or more `## 1. Title` headings. Each is its own script, with its own `Status: approved` line under the heading.
 - **Copy buttons:** a `## Caption` or `## First comment` section, or a `- First comment: "…"` line.
-- **Approve** writes that one status line back to the file, and refuses if the file changed since you opened it. It posts, schedules and sends nothing.
 
-On a server without the folder, Scripts lists the content items that have a script body instead. `pnpm endpoint:seed` (in `app/`) copies your scripts and snapshot files there once: a copy, not a sync. It prints the plan until you add `--write`.
+**What you can do to a script.** Every change is written to the Markdown file. None of them posts, schedules or sends anything.
+
+| Button | What it does to the file |
+|---|---|
+| Approve | Sets the status to `approved` |
+| Reject | Sets `rejected` and remembers the old status in a `was` line. The script leaves the lists. Nothing is deleted: the **Rejected** filter has it, and **Put back** restores it exactly |
+| Edit | Saves your text. In a file with several scripts, only that one changes |
+| Redo | Sets `redo` and saves your note in a `redo` line. The script stays in the list, flagged. It messages nobody: whoever writes the new draft reads the note, replaces the text, sets the status back to `outline ready` and removes the `redo` line |
+
+An edit or a redo first saves the old file in the hidden `.versions` folder next to your scripts. **Earlier versions**, at the bottom of an open script, shows them. A save is refused if the file changed since you opened it, and your text stays on screen.
+
+#### Sync scripts to the deployed dashboard
+
+1. Once: get the sync key from the host and put it in the Mac's Keychain. The installer creates it. It can only read and update script files, so it cannot approve or publish anything.
+
+   ```
+   ssh -t <host> "sudo sed -n 's/^Environment=GROWTH_OS_SCRIPTS_KEY=//p' /etc/systemd/system/growth-os-api.service"
+   security add-generic-password -U -a "$USER" -s growth-os-scripts -w      # asks for the key: paste it, twice
+   ```
+
+2. Once: set `GROWTH_OS_SYNC_URL=http://<tailnet IP>:8766` in `app/.env.local`.
+3. Whenever you like: `cd app && pnpm scripts:sync`. Add `--dry-run` to only see what it would do. The first run sends everything.
+
+What happens when:
+
+| Case | Result |
+|---|---|
+| Run twice | Files are matched by name. The second run changes nothing |
+| Changed in the folder | Sent |
+| Approved, rejected, edited or redo in the deployed dashboard | Saved in the database at once and marked "Not in your folder yet". The next sync writes it to the file |
+| Changed in both places | A conflict: neither side is touched and the file is named. Pick one with `--keep mac <file>` or `--keep server <file>`; replaced words are kept as an earlier version |
+| Two saves at once in the deployed dashboard | The second is refused |
+| Deleted in the folder | Hidden in the deployed dashboard, kept in the database. A file with the same name brings it back |
+| Renamed | The new name is added and the old one hidden. Earlier versions stay under the old name |
+| Folder empty or missing | The sync stops. It never takes that for "everything was deleted" |
+| Mac offline, or Tailscale off | The deployed dashboard keeps showing the last sync. Changes on both sides wait |
+
+Limits:
+
+- It runs when you run it. New files do not reach the deployed dashboard on their own.
+- A file can be 300 KB and must be plain UTF-8 text. Anything else is left alone and named.
+- Only scripts are sent. Other notes in the folder stay on the Mac.
+- The server keeps the last 40 earlier versions of a file. The folder keeps all of them.
+- Earlier versions are kept for changes made in the dashboard or by the sync. An editor or an agent that overwrites a file directly is outside that, except that a redo has already saved the version it was asked about.
+
+Agents read the redo notes in the folder, or from `GET /api/scripts`: items with a `file` are script files, with the whole Markdown in `body`. Only the creator can change those.
 
 ## Central endpoint (one source of truth for you and your agents)
 
@@ -205,6 +264,7 @@ All routes need a credential except `/health`. See `packages/contracts/openapi.j
 | `GET/POST /api/content`, `GET/PATCH/DELETE /api/content/:id` | Content items (dashboard) |
 | `GET/POST /api/content-items`, `GET …/:id`, `…/:id/handoffs`, `…/:id/next-step`, `POST …/:id/decision` | Content items (agents), thread, next step, creator decision |
 | `GET/POST /api/handoffs` (`?acknowledged=false&to=&contentItemId=`), `POST /api/handoffs/:id/ack` | The handoff log |
+| `PUT /api/scripts/file` | One file of the scripts folder, by name (creator and the sync key) |
 | `/api/briefs`, `/api/hooks`, `/api/scripts`, `/api/captions` | Creative drafts (GET, POST, PATCH, DELETE) |
 | `/api/experiments`, `/api/engagement-queue`, `/api/leads` | Analyst data |
 | `/api/keywords`, `/api/tasks`, `/api/checkins`, `/api/reports`, `/api/settings` | The dashboard's planning data |
