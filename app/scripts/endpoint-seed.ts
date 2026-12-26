@@ -1,14 +1,14 @@
 /**
- * Copies scripts and dated snapshots from this machine to the Growth OS endpoint, once. It is a copy, not a sync:
- * later edits in the folder do not follow. Records already there are left alone. Prints the plan unless --write is given.
+ * Copies scripts and snapshot files from this machine to the Growth OS endpoint, once. It is a copy, not a sync:
+ * later edits in the folder do not follow. Scripts already there are left alone. Prints the plan unless --write is given.
  *
  *   GROWTH_OS_API=http://host:8767 GROWTH_OS_CREATOR_KEY=… GROWTH_OS_SCRIPTS_DIR=… pnpm endpoint:seed [--write]
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
+import { isSnapshotName } from '@growth-os/contracts/dist/src/snapshotFile.js'
 import { readFolder } from '../src/lib/scriptsFolder.ts'
-import type { FollowerSnapshot } from '../src/lib/types'
 
 const env = (k: string) => process.env[k]?.trim() ?? ''
 const api = env('GROWTH_OS_API').replace(/\/$/, '')
@@ -46,13 +46,10 @@ if (scriptsDir) {
   await add('/api/content', items, (x) => `script    ${(x as (typeof items)[number]).title}`)
 }
 
-const snapshots = join(env('GROWTH_OS_PRIVATE_DIR') || join(process.cwd(), '..', 'private'), 'snapshots')
-if (existsSync(snapshots)) {
-  const all = readdirSync(snapshots).filter((f) => f.endsWith('.json')).flatMap((f) => JSON.parse(readFileSync(join(snapshots, f), 'utf8')) as FollowerSnapshot[])
-  // The endpoint stores exact counts on exact days. "About" and "sometime in a month" stay out rather than turn exact.
-  const exact = all.filter((s) => !s.approx && !s.dateLabel)
-  for (const s of all.filter((x) => !exact.includes(x))) console.log(`left out       snapshot  ${s.platform}: not an exact count on an exact day`)
-  const items = exact.map((s) => ({ id: s.id, platform: s.platform, date: s.date, source: [s.source, s.reading].filter(Boolean).join(', '), sourceType: 'manual', metrics: { followers: s.count, ...(/^\d+$/.test(s.totals?.Following ?? '') ? { following: Number(s.totals!.Following) } : {}) }, verified: s.verified }))
-  await add('/api/audience/snapshots', items, (x) => `snapshot  ${(x as (typeof items)[number]).platform} ${(x as (typeof items)[number]).date}`)
+// Each file goes up unchanged, in one call. Sending a day again replaces it or changes nothing.
+const dirs = [join(env('GROWTH_OS_PRIVATE_DIR') || join(process.cwd(), '..', 'private'), 'snapshots'), ...env('GROWTH_OS_SNAPSHOT_DIRS').split(delimiter)].filter((d) => d && existsSync(d))
+for (const [name, dir] of new Map(dirs.toReversed().flatMap((d) => readdirSync(d).filter(isSnapshotName).map((f) => [f, d] as const)))) {
+  const r = write ? await call<{ status: string }>('/api/audience/snapshot-file', { name, text: readFileSync(join(dir, name), 'utf8') }) : null
+  console.log(`${(r?.status ?? 'would send').padEnd(15)}${name}`)
 }
 if (!write) console.log('\nNothing was written. Run again with --write.')

@@ -4,14 +4,15 @@
  * and hands it to the client through props. A fresh clone has none and starts empty.
  */
 import type { TikTokSnapshot } from './tiktok'
-import type { AppState, FollowerSnapshot } from './types'
+import type { SnapshotFiles } from './store'
+import type { AppState } from './types'
 
 export interface PrivateData {
   workspace?: Partial<AppState>
   tiktok?: TikTokSnapshot
   masterPrompt?: string
-  /** Dated readings kept as files next to the workspace. */
-  snapshots?: FollowerSnapshot[]
+  /** Dated snapshot files, one per platform and day. */
+  snapshotFiles?: SnapshotFiles
   /** The fictional sample was asked for (GROWTH_OS_SAMPLE=1). */
   sample?: boolean
 }
@@ -26,5 +27,4 @@ export const privateWorkspace = () => data.workspace
 export const privateTikTok = () => data.tiktok
 export const privateMasterPrompt = () => data.masterPrompt
 export const hasPrivateWorkspace = () => !!data.workspace
-export const privateSnapshots = () => data.snapshots ?? []
 export const sampleMode = () => !!data.sample

@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Badge, Button, Card, CardTitle, Checkbox, Field, Input, Mono, PageHeader, ProgressBar, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
 import { campaignPosition, shortDate } from '../lib/dates'
+import { snapshotDate } from '../lib/audience'
 import { latestSnapshot, milestoneProgress } from '../lib/metrics'
 import { nextId } from '../lib/rules'
 import { patch, remove, update, upsert, useAppState, useToday } from '../lib/store'
@@ -63,7 +64,7 @@ export default function Goals() {
           <CardTitle>First {s.settings.tiktokGoal.toLocaleString('en-US')} TikTok followers</CardTitle>
           <ProgressBar pct={prog?.pct ?? null} label="Progress to the follower goal" />
           <p className="mt-3 text-sm text-muted">
-            {prog ? `${tiktok!.count.toLocaleString('en-US')} now · ${prog.remaining.toLocaleString('en-US')} to go · ${tiktok!.verified ? 'verified' : 'unverified'}` : 'No baseline recorded yet.'}
+            {prog ? `${tiktok!.approx ? 'About ' : ''}${tiktok!.count.toLocaleString('en-US')} on ${snapshotDate(tiktok!)} · ${tiktok!.source} · ${prog.remaining.toLocaleString('en-US')} to go` : 'No baseline recorded yet.'}
           </p>
           <p className="mt-2 text-xs text-faint">An ambition, not a guaranteed result. Link eligibility depends on current TikTok rules; check account settings.</p>
         </Card>

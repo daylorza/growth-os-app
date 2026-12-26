@@ -7,6 +7,8 @@ import Goals from '../modules/Goals'
 import type { InitialData } from '../lib/store'
 import { WorkspaceProvider } from './WorkspaceProvider'
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
+
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 afterEach(() => vi.useRealTimers())
 

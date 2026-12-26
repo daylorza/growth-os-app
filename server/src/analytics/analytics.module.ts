@@ -57,6 +57,9 @@ export const ANALYTICS_CATALOG = {
 const TABLE = ANALYTICS_CATALOG.tables[0].name
 const sqlString = (s: string) => `'${s.replace(/'/g, "''")}'`
 
+/** Counts that can be compared over time. "About", a vague date, or two readings for one day would turn a gap into growth. */
+export const isComparable = (s: AudienceSnapshot) => !s.approx && !s.dateLabel && !s.reading
+
 @Injectable()
 export class AnalyticsService {
   constructor(private readonly store: Store) {}
@@ -65,12 +68,16 @@ export class AnalyticsService {
     return this.store.collection<Fact>('analytics_facts')
   }
 
-  /** Called on every snapshot write. Only observed numbers become facts; UNKNOWN stays absent, never 0. */
-  async appendSnapshot(ctx: WriteContext, s: AudienceSnapshot) {
-    const ingestedAt = new Date().toISOString()
+  /**
+   * Called on every snapshot write. Only observed numbers become facts; UNKNOWN stays absent, never 0.
+   * `after` is the retraction this write replaces: its rows must carry a later time to count as live.
+   */
+  async appendSnapshot(ctx: WriteContext, s: AudienceSnapshot, after = '') {
+    const now = new Date().toISOString()
+    const ingestedAt = now > after ? now : new Date(Date.parse(after) + 1).toISOString()
     for (const metric of METRICS) {
       const value = s.metrics[metric]
-      if (value === UNKNOWN) continue
+      if (value === UNKNOWN || (metric === 'followers' && !isComparable(s))) continue
       await this.facts.insert({ id: `${s.id}:${metric}:${ingestedAt}`, op: 'observe', snapshotId: s.id, platform: s.platform, date: s.date, metric, value, source: s.source, sourceType: s.sourceType, verified: s.verified, ingestedAt, ingestedBy: ctx.actor.name })
     }
   }
@@ -78,6 +85,7 @@ export class AnalyticsService {
   async appendRetraction(ctx: WriteContext, s: AudienceSnapshot) {
     const ingestedAt = new Date().toISOString()
     await this.facts.insert({ id: `${s.id}:retract:${ingestedAt}`, op: 'retract', snapshotId: s.id, platform: s.platform, date: s.date, metric: '*', value: null, source: s.source, sourceType: s.sourceType, verified: s.verified, ingestedAt, ingestedBy: ctx.actor.name })
+    return ingestedAt
   }
 
   /** Live facts for one platform: observations whose snapshot was not retracted. */

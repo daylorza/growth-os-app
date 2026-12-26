@@ -258,10 +258,32 @@ export interface AudienceMetrics {
   /** Percent, e.g. 5.8 for 5.8%. */
   engagementRate: Metric
 }
+/** Running totals, exactly as the platform displayed them. Absent: UNKNOWN. */
+export interface SnapshotTotals {
+  following?: string
+  posts?: string
+  likes?: string
+}
+/** Figures for one dated stretch, exactly as displayed ("9.9K", "+12"). Absent: UNKNOWN. */
+export interface SnapshotPeriod {
+  label: string
+  from: string
+  to: string
+  values: { views?: string; profileViews?: string; likes?: string; comments?: string; shares?: string; netFollowers?: string }
+}
 /** One platform on one date. Platforms are never combined into a total. */
 export interface AudienceSnapshot extends BaseDoc {
   platform: Platform
   date: string
+  /** The date as known when it is not one exact day, e.g. "January 2026". `date` then only sorts it. */
+  dateLabel?: string
+  /** The follower count was read as "about", or rounded by the platform. */
+  approx?: boolean
+  /** Which count this is when a platform showed two for one day. */
+  reading?: string
+  /** Present when the snapshot came from a snapshot file. */
+  totals?: SnapshotTotals
+  periods?: SnapshotPeriod[]
   source: string
   sourceType: (typeof SNAPSHOT_SOURCE_TYPES)[number]
   metrics: AudienceMetrics

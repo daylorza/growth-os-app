@@ -34,7 +34,9 @@ describe('endpoint sync', () => {
 
   it('maps follower snapshots without inventing counts', () => {
     expect(toFollowerSnapshot(snap())).toMatchObject({ count: 10, platform: 'x' })
-    expect(toFollowerSnapshot(snap({ metrics: { ...snap().metrics, followers: 'UNKNOWN' } }))).toBeNull()
+    expect(toFollowerSnapshot(snap({ metrics: { ...snap().metrics, followers: 'UNKNOWN' } }))).not.toHaveProperty('count')
+    const periods = [{ label: 'Last 7 days', from: '2026-01-03', to: '2026-01-09', values: { views: '1.2K' } }]
+    expect(toFollowerSnapshot(snap({ periods, totals: { following: '40' }, reading: 'profile' }))).toMatchObject({ periods, totals: { following: '40' }, reading: 'profile' })
     const a = createSampleSeed('2026-01-01')
     const added = { ...a, snapshots: [...a.snapshots, { id: 'S-999', platform: 'tiktok' as const, date: '2026-01-02', count: 5, source: '', verified: false }] }
     expect(diff(a, added)).toEqual([{ method: 'POST', path: '/api/audience/snapshots', body: { id: 'S-999', platform: 'tiktok', date: '2026-01-02', source: 'Manual', sourceType: 'manual', metrics: { followers: 5 }, verified: false } }])

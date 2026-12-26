@@ -1,5 +1,6 @@
 import { Controller, Get, Injectable, Module, Query } from '@nestjs/common'
 import { HookQuery, hookWinner, nextBrief, PLATFORMS, WeekQuery, weekSummary } from '@growth-os/contracts'
+import { isComparable } from '../analytics/analytics.module'
 import { AudienceModule, AudienceService } from '../audience/audience.module'
 import { ContentModule, ContentService } from '../content/content.module'
 
@@ -25,7 +26,7 @@ export class InsightsService {
     const to = q.to ?? day(Date.now())
     const from = q.from ?? day(Date.parse(to) - 6 * 86_400_000)
     const [content, snapshots] = await Promise.all([this.content.list(), this.audience.list()])
-    const counts = snapshots.flatMap((s) => (typeof s.metrics.followers === 'number' ? [{ platform: s.platform, date: s.date, count: s.metrics.followers }] : []))
+    const counts = snapshots.flatMap((s) => (typeof s.metrics.followers === 'number' && isComparable(s) ? [{ platform: s.platform, date: s.date, count: s.metrics.followers }] : []))
     return { from, to, platforms: PLATFORMS.map((p) => weekSummary(content, counts, p, from, to)) }
   }
 }

@@ -3,7 +3,7 @@ import { today } from './dates'
 import { privateWorkspace, sampleMode, setPrivateData, type PrivateData } from './private'
 import { diff, fetchState, fromEndpoint, send, type EndpointState } from './remote'
 import { createBlankSeed, createSeed, migrateState, realOnly, type Migrations } from './seed'
-import type { AppState, CollectionKey } from './types'
+import type { AppState, CollectionKey, FollowerSnapshot } from './types'
 
 const REAL_KEY = 'growth-os:v1'
 /** The sample keeps its own copy, so trying it never touches real data. */
@@ -213,6 +213,15 @@ export function useAppState() {
 
 /** The date the server rendered with, provided by the workspace provider for hydration. */
 export const ServerTodayContext = createContext<string | null>(null)
+
+export interface SnapshotFiles {
+  snapshots: FollowerSnapshot[]
+  /** Files or lines that could not be read, in plain words. */
+  problems: string[]
+}
+/** Snapshot files the server read for this request (local mode). A refreshed page brings new ones. */
+export const SnapshotFilesContext = createContext<SnapshotFiles>({ snapshots: [], problems: [] })
+
 const noSubscribe = () => () => {}
 
 /** Today's date: the server's during hydration, then the browser's own. Use this in render instead of today(). */

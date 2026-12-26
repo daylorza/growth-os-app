@@ -94,3 +94,45 @@ describe('audience snapshots: the creative agent', () => {
     expect((await day.get('/api/analytics/summary?platform=threads')).body.platform).toBe('threads')
   })
 })
+
+describe('snapshot files over the API', () => {
+  let app: INestApplication
+  beforeAll(async () => {
+    app = await makeApp()
+  })
+  afterAll(() => app.close())
+  const file = (name: string, followers: string) => ({ name, text: `Source: Threads app, read-only\n- Followers: ${followers}\n- Following: 40\n## Last 7 days, Jan 3 to Jan 9\n- Views: 1.2K\n- Net followers: +3` })
+  const URL = '/api/audience/snapshot-file'
+  const THREADS = 'threads-snapshot-2026-01-10.md'
+
+  it('one call records the day, as displayed and unverified', async () => {
+    const r = await as(app, bearer('creative')).post(URL, file(THREADS, '210'))
+    expect(r.status).toBe(201)
+    expect(r.body).toMatchObject({ status: 'added', snapshots: [{ id: 'S-FILE-threads-2026-01-10', source: 'Threads app', sourceType: 'creative_agent', verified: false, metrics: { followers: 210, following: 40, views7d: 'UNKNOWN' }, periods: [{ from: '2026-01-03', to: '2026-01-09', values: { views: '1.2K', netFollowers: '+3' } }] }] })
+    expect((await as(app, basic).get('/api/audience/latest?platform=threads')).body.metrics.followers).toBe(210)
+  })
+
+  it('the same day again changes nothing, or replaces it, and analytics follow', async () => {
+    const creative = as(app, bearer('creative'))
+    const series = async () => (await as(app, basic).get('/api/analytics/series?platform=threads&metric=followers')).body.points.map((p: { value: number }) => p.value)
+    expect((await creative.post(URL, file(THREADS, '210'))).body.status).toBe('unchanged')
+    expect((await creative.post(URL, file(THREADS, '212'))).body.status).toBe('replaced')
+    expect(await series()).toEqual([212])
+    const two = await creative.post(URL, file(THREADS, '212 (profile) / 215 (insights)'))
+    expect(two.body.snapshots.map((s: { reading: string }) => s.reading)).toEqual(['profile', 'insights'])
+    expect(await series()).toEqual([])
+    expect((await creative.post(URL, file(THREADS, '213'))).body.snapshots).toHaveLength(1)
+    expect((await as(app, basic).get('/api/audience/snapshots?platform=threads')).body).toHaveLength(1)
+    expect(await series()).toEqual([213])
+  })
+
+  it('refuses what it cannot read, a future day, the wrong lane and no login', async () => {
+    const creative = as(app, bearer('creative'))
+    expect((await creative.post(URL, file(THREADS, '500 to 510'))).status).toBe(400)
+    expect((await creative.post(URL, file('threads-snapshot-2999-01-10.md', '1'))).status).toBe(400)
+    expect((await creative.post(URL, file('x-snapshot-2026-01-10.md', '1'))).status).toBe(403)
+    expect((await as(app, bearer('worker')).post(URL, file(THREADS, '1'))).status).toBe(403)
+    expect((await as(app, bearer('analyst')).post(URL, file('x-snapshot-2026-01-10.md', '1'))).status).toBe(201)
+    expect((await as(app, basic).get('/api/audience/latest?platform=threads')).body.metrics.followers).toBe(213)
+  })
+})

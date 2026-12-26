@@ -1,11 +1,11 @@
 import 'server-only'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { delimiter, join } from 'node:path'
 import { headers } from 'next/headers'
 import { today } from './dates'
 import type { PrivateData } from './private'
 import type { EndpointState } from './remote'
-import type { FollowerSnapshot } from './types'
+import { readSnapshotFolders } from './snapshotFolders'
 
 /** Where the server finds its data. */
 export type Initial = (
@@ -24,9 +24,8 @@ export const isSample = () => !apiBase() && process.env.GROWTH_OS_SAMPLE === '1'
 
 const readJson = (f: string) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined)
 
-/** Dated readings from a platform's own screen, one JSON list per file in private/snapshots/. */
-const readSnapshots = (dir: string): FollowerSnapshot[] =>
-  existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')).sort().flatMap((f) => readJson(join(dir, f)) as FollowerSnapshot[]) : []
+/** Folders where snapshot files arrive: private/snapshots, plus any in GROWTH_OS_SNAPSHOT_DIRS (separated by ":"). */
+const snapshotDirs = () => [join(privateDir(), 'snapshots'), ...(process.env.GROWTH_OS_SNAPSHOT_DIRS ?? '').split(delimiter).map((d) => d.trim()).filter(Boolean)]
 
 /** Local mode: the gitignored private folder, read per request so it is never baked into a build. */
 export function readPrivate(): PrivateData {
@@ -37,7 +36,7 @@ export function readPrivate(): PrivateData {
   return {
     workspace: readJson(join(dir, 'workspace.json')),
     tiktok: readJson(join(dir, 'vault', 'tiktok', 'tiktok-snapshot.json')),
-    snapshots: readSnapshots(join(dir, 'snapshots')),
+    snapshotFiles: readSnapshotFolders(snapshotDirs(), today()),
     masterPrompt: existsSync(prompt) ? readFileSync(prompt, 'utf8') : undefined,
   }
 }

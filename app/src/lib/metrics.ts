@@ -18,8 +18,9 @@ export const profileToFollow = (
 export const fmt = (v: number | null | undefined, digits = 1) =>
   v == null || Number.isNaN(v) ? 'UNKNOWN' : v.toLocaleString('en-US', { maximumFractionDigits: digits })
 
+/** Snapshots that read a follower count, oldest first. */
 export function sortedSnapshots(snaps: FollowerSnapshot[], platform: Platform) {
-  return snaps.filter((s) => s.platform === platform).sort((a, b) => a.date.localeCompare(b.date))
+  return snaps.filter((s): s is FollowerSnapshot & { count: number } => s.platform === platform && s.count != null).sort((a, b) => a.date.localeCompare(b.date))
 }
 
 export function latestSnapshot(snaps: FollowerSnapshot[], platform: Platform) {

@@ -2414,6 +2414,23 @@
           "planChecks"
         ]
       },
+      "SnapshotFileDto": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "text"
+        ]
+      },
       "SnapshotQuery": {
         "properties": {
           "platform": {
@@ -2960,6 +2977,44 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateSnapshotDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "400": {
+            "description": "Validation failed or a draft-only rule was broken"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/audience/snapshot-file": {
+      "post": {
+        "tags": [
+          "audience"
+        ],
+        "summary": "Record one dated snapshot from a snapshot file. Sending the same day again replaces it",
+        "operationId": "postApiAudienceSnapshotFile",
+        "x-roles": [
+          "creator",
+          "analyst",
+          "creative"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotFileDto"
               }
             }
           }

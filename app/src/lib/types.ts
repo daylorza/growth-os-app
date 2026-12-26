@@ -1,3 +1,4 @@
+import type { SnapshotPeriod, SnapshotTotals } from '@growth-os/contracts'
 import type { TikTokSnapshot } from './tiktok'
 
 export type Platform = 'tiktok' | 'x' | 'threads'
@@ -216,7 +217,8 @@ export interface FollowerSnapshot {
   id: string
   platform: Platform
   date: string
-  count: number
+  /** Absent: this snapshot could not read the follower count (UNKNOWN). */
+  count?: number
   source: string
   verified: boolean
   /** Other metrics observed with this snapshot. Absent: UNKNOWN. */
@@ -228,9 +230,9 @@ export interface FollowerSnapshot {
   approx?: boolean
   /** Which count this is when a platform shows more than one. */
   reading?: string
-  /** Other totals and period figures, exactly as the platform displayed them (often rounded). */
-  totals?: Record<string, string>
-  periods?: { label: string; from: string; to: string; values: Record<string, string> }[]
+  /** Totals and dated figures exactly as the platform displayed them (often rounded). Present when it came from a snapshot file. */
+  totals?: SnapshotTotals
+  periods?: SnapshotPeriod[]
   demo?: boolean
 }
 

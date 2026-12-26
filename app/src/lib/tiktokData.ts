@@ -1,9 +1,9 @@
-import { useEffect, useMemo } from 'react'
+import { useContext, useEffect, useMemo } from 'react'
 import { STALE_AFTER_DAYS } from './audience'
 import { addDays, shortDate, today } from './dates'
-import { privateSnapshots, privateTikTok } from './private'
+import { privateTikTok } from './private'
 import { buildSampleTikTok } from './sampleTikTok'
-import { update, useAppState, useToday } from './store'
+import { SnapshotFilesContext, update, useAppState, useToday } from './store'
 import { daysBetweenISO, emptySnapshot, mergeSnapshots, newestDataDate, normalizeCsv, exportedAtFromName, parseExport, type TikTokSnapshot } from './tiktok'
 import type { AppState, FollowerSnapshot } from './types'
 
@@ -33,11 +33,16 @@ export function dataAge(tk: TikTokSnapshot, on = today()) {
   return { newest, days, stale: days > STALE_AFTER_DAYS }
 }
 
-/** Manual snapshots plus the TikTok export's daily follower history (verified evidence). */
+const isDemoBaseline = (m: FollowerSnapshot) => !!m.demo && m.platform === 'tiktok' && !m.periods
+
+/** Snapshot files and entries by hand, plus the TikTok export's daily follower history (verified evidence). */
 export function combinedSnapshots(manual: FollowerSnapshot[], tk: TikTokSnapshot): FollowerSnapshot[] {
   if (!tk.followers.length) return manual
-  const exportDates = new Set(tk.followers.map((f) => f.date))
-  const fromExport: FollowerSnapshot[] = tk.followers.map((f) => {
+  // A snapshot file is that day's reading of record: the export's row for the same day would only repeat it.
+  const fileDates = new Set(manual.filter((m) => m.platform === 'tiktok' && m.periods).map((m) => m.date))
+  const rows = tk.followers.filter((f) => !fileDates.has(f.date))
+  const exportDates = new Set(rows.map((f) => f.date))
+  const fromExport: FollowerSnapshot[] = rows.map((f) => {
     const sample = f.file.startsWith('sample-data')
     return {
       id: `TT-${f.date}`,
@@ -49,24 +54,25 @@ export function combinedSnapshots(manual: FollowerSnapshot[], tk: TikTokSnapshot
     }
   })
   // Export history replaces demo TikTok snapshots and any manual entry for the same day.
-  const kept = manual.filter((m) => m.platform !== 'tiktok' || (!m.demo && !exportDates.has(m.date)))
+  const kept = manual.filter((m) => m.platform !== 'tiktok' || (!isDemoBaseline(m) && !exportDates.has(m.date)))
   return [...kept, ...fromExport]
 }
 
 export function useFollowerSnapshots() {
   const s = useAppState()
   const tk = useTikTok()
-  return useMemo(() => combinedSnapshots([...privateSnapshots(), ...s.snapshots], tk), [s.snapshots, tk])
+  const files = useContext(SnapshotFilesContext).snapshots
+  return useMemo(() => combinedSnapshots([...files, ...s.snapshots], tk), [files, s.snapshots, tk])
 }
 
 /** Once real follower history exists, the illustrative demo baseline is removed. */
 export function useDropDemoTikTokBaseline() {
   const s = useAppState()
   const tk = useTikTok()
-  const hasDemo = s.snapshots.some((x) => x.demo && x.platform === 'tiktok')
+  const hasDemo = s.snapshots.some(isDemoBaseline)
   useEffect(() => {
     if (hasDemo && tk.followers.length)
-      update((st: AppState) => ({ ...st, snapshots: st.snapshots.filter((x) => !(x.demo && x.platform === 'tiktok')) }))
+      update((st: AppState) => ({ ...st, snapshots: st.snapshots.filter((x) => !isDemoBaseline(x)) }))
   }, [hasDemo, tk.followers.length])
 }
 

@@ -54,15 +54,56 @@ For a permanent personal setup, create a `private/` folder at the repo root. It'
 private/
   workspace.json              # your profile and starting data (Settings → Export backup)
   vault/tiktok/inbox/         # drop TikTok Studio exports here
-  snapshots/*.json            # dated readings from a platform's own screen (format below)
+  snapshots/*.md              # one dated snapshot per platform (see Daily stats)
   brand/MASTER_AGENT_PROMPT.md  # optional: your own agent system prompt
 ```
 
-A snapshot file is a JSON list: `[{ "id": "S-1", "platform": "tiktok", "date": "2026-01-10", "count": 500, "source": "TikTok Studio", "verified": true }]`. Optional: `totals` and `periods` (`label`, `from`, `to`, `values`) repeat figures exactly as the platform showed them; `approx` shows "about"; `dateLabel` replaces a day you do not know; `reading` names each count when a platform shows two for one day, and both are displayed.
-
-Then run `cd app && pnpm tiktok:ingest`. New exports are copied into an immutable `raw/` folder with SHA-256 receipts, and the app's snapshot is regenerated. Re-running skips files it has already seen.
+For the TikTok exports, run `cd app && pnpm tiktok:ingest`. New exports are copied into an immutable `raw/` folder with SHA-256 receipts, and the app's snapshot is regenerated. Re-running skips files it has already seen.
 
 A test fails if any tracked file contains a name or handle from `private/workspace.json`. Private files are read by the Next.js server per request (local mode only) and are never bundled into a build. `GROWTH_OS_IGNORE_PRIVATE=1` shows the empty app and `GROWTH_OS_SAMPLE=1` the labelled sample, even when `private/` exists.
+
+### Daily stats
+
+One small Markdown file per platform and day. Overview and Audience show the latest one with its source and date. Drop the file in a folder, or send the same file in one API call. There is no import step and no database to edit.
+
+```
+threads-snapshot-2026-01-10.md      (tiktok-snapshot-…, threads-snapshot-… or x-snapshot-…)
+
+# Threads snapshot, Jan 10, 2026
+
+Source: Threads app, read-only
+
+- Followers: 512
+- Following: 31
+
+## Last 7 days, Jan 3 to Jan 9
+- Views: 9.9K
+- Likes: 140
+- Comments: UNKNOWN
+- Shares: 6
+- Net followers: +12
+```
+
+- **File drop (dashboard on this machine).** Files go in `private/snapshots/`, or in any folder listed in `GROWTH_OS_SNAPSHOT_DIRS` (in `app/.env.local`, separated by `:`). Only the top of each folder is read, and nothing in it is changed. A new file shows when you return to the tab, or within a minute.
+- **One API call (deployed dashboard).** The creative agent may send TikTok and Threads, the analyst any platform. Sending the same day again replaces it, unless the creator verified it.
+
+  ```
+  f=threads-snapshot-2026-01-10.md
+  jq -n --arg name "$f" --rawfile text "$f" '{name: $name, text: $text}' |
+    curl -fsS -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d @- "$URL/api/audience/snapshot-file"
+  ```
+
+- **Required:** the platform and date in the file name, a `Source:` line (the part before the first comma is shown) and a `Followers:` line. Everything else is optional.
+- **Totals**, above the first `##`: `Followers`, `Following`, `Posts`, `Total likes`.
+- **Dated figures**, under a heading with a date range: `Views`, `Profile views`, `Likes`, `Comments`, `Shares`, `Net followers`. X's own words work too: `Impressions`, `Profile visits`, `Replies`, `Reposts`. Add a second section for another range, such as the last 28 days.
+- **Missing** is `UNKNOWN`. Write `UNKNOWN` or leave the line out, never 0. If the newest file could not read the followers, the dashboard says UNKNOWN and gives the last known count with its date.
+- **As displayed:** `9.9K` stays `9.9K`. Notes in brackets, such as `(+15%)`, are ignored. Other lines and sections are ignored too.
+- **Two follower counts on one day:** two lines, `Followers: 200 (profile read)` and `Followers: 205 (accounts read)`. Both are shown and the gap never counts as growth.
+- **Only the month is known:** `x-snapshot-2026-01.md` with `Followers: about 800`.
+- **Stale:** older than 14 days gets a quiet Stale flag next to its date.
+- **A file that cannot be read** is named at the top of Audience with the reason. The API refuses it with the same reason.
+
+TikTok Studio CSVs are extra detail (day by day, per video): import them in Settings, or put them in `private/vault/tiktok/inbox/` and run `pnpm tiktok:ingest`.
 
 ### Scripts folder
 
@@ -86,7 +127,7 @@ Set `GROWTH_OS_SCRIPTS_DIR` to a folder of Markdown files (in `app/.env.local`, 
 - **Copy buttons:** a `## Caption` or `## First comment` section, or a `- First comment: "…"` line.
 - **Approve** writes that one status line back to the file, and refuses if the file changed since you opened it. It posts, schedules and sends nothing.
 
-On a server without the folder, Scripts lists the content items that have a script body instead. `pnpm endpoint:seed` (in `app/`) copies your scripts and exact snapshots there once: a copy, not a sync. It prints the plan until you add `--write`.
+On a server without the folder, Scripts lists the content items that have a script body instead. `pnpm endpoint:seed` (in `app/`) copies your scripts and snapshot files there once: a copy, not a sync. It prints the plan until you add `--write`.
 
 ## Central endpoint (one source of truth for you and your agents)
 

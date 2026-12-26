@@ -2,7 +2,7 @@
  * Mapping between the dashboard's state and the Growth OS API, plus the diff that turns a local edit
  * into REST calls. The API is the source of truth whenever it is configured.
  */
-import type { Handoff as ApiHandoff } from '@growth-os/contracts'
+import type { AudienceSnapshot, Handoff as ApiHandoff } from '@growth-os/contracts'
 import type { PrivateData } from './private'
 import type { TikTokSnapshot } from './tiktok'
 import type { AppState, BriefField, BriefKey, CollectionKey, FollowerSnapshot, Handoff, Profile } from './types'
@@ -17,7 +17,7 @@ export interface WriteMeta {
   updatedSource: string
 }
 
-export interface ServerSnapshot {
+export interface ServerSnapshot extends Pick<AudienceSnapshot, 'dateLabel' | 'approx' | 'reading' | 'totals' | 'periods'> {
   id: string
   platform: FollowerSnapshot['platform']
   date: string
@@ -43,11 +43,19 @@ export interface EndpointState extends Collections {
   tiktokVault: TikTokSnapshot | null
 }
 
-/** Dashboard follower snapshots are the subset with an observed follower count. Other metrics stay on the server. */
-export const toFollowerSnapshot = (s: ServerSnapshot): FollowerSnapshot | null =>
-  typeof s.metrics.followers === 'number'
-    ? { id: s.id, platform: s.platform, date: s.date, count: s.metrics.followers, source: s.source, verified: s.verified, ...(typeof s.metrics.views28d === 'number' ? { views28d: s.metrics.views28d } : {}), ...(typeof s.metrics.engagementRate === 'number' ? { engagementRate: s.metrics.engagementRate } : {}), ...(s.demo ? { demo: true } : {}) }
-    : null
+/** The API's snapshot as the dashboard's. An UNKNOWN follower count is absent, never 0. */
+export const toFollowerSnapshot = ({ id, platform, date, source, verified, demo, metrics: m, dateLabel, approx, reading, totals, periods }: ServerSnapshot): FollowerSnapshot => ({
+  id, platform, date, source, verified,
+  ...(typeof m.followers === 'number' ? { count: m.followers } : {}),
+  ...(typeof m.views28d === 'number' ? { views28d: m.views28d } : {}),
+  ...(typeof m.engagementRate === 'number' ? { engagementRate: m.engagementRate } : {}),
+  ...(dateLabel ? { dateLabel } : {}),
+  ...(approx ? { approx } : {}),
+  ...(reading ? { reading } : {}),
+  totals: totals ?? { ...(typeof m.following === 'number' ? { following: m.following.toLocaleString('en-US') } : {}), ...(typeof m.posts === 'number' ? { posts: m.posts.toLocaleString('en-US') } : {}) },
+  ...(periods ? { periods } : {}),
+  ...(demo ? { demo: true } : {}),
+})
 
 /** The API's handoff (contentItemId, body, acknowledgedAt) as the dashboard's log entry. */
 export const toDashboardHandoff = (h: ApiHandoff): Handoff => ({
@@ -76,7 +84,7 @@ export function fromEndpoint(s: EndpointState, base: AppState): { state: AppStat
       engagements: s.engagements,
       keywords: s.keywords,
       resources: s.resources ?? [],
-      snapshots: s.snapshots.map(toFollowerSnapshot).filter((x): x is FollowerSnapshot => !!x),
+      snapshots: s.snapshots.map(toFollowerSnapshot),
       experiments: s.experiments,
       reports: s.reports,
       leads: s.leads,
@@ -133,7 +141,7 @@ const createBody = (key: CollectionKey, item: object) => {
   }
   if (key !== 'snapshots') return fields(key, item)
   const s = item as FollowerSnapshot
-  return { id: s.id, platform: s.platform, date: s.date, source: s.source || 'Manual', sourceType: 'manual', metrics: { followers: s.count }, verified: s.verified, ...(s.demo ? { demo: true } : {}) }
+  return { id: s.id, platform: s.platform, date: s.date, source: s.source || 'Manual', sourceType: 'manual', metrics: { followers: s.count ?? 'UNKNOWN' }, verified: s.verified, ...(s.demo ? { demo: true } : {}) }
 }
 
 /** REST calls that turn `prev` into `next`. Only changed fields are sent. */

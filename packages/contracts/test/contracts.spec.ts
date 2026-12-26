@@ -31,6 +31,7 @@ const VALID: [new () => object, object][] = [
   [dto.CreateLeadDto, { summary: 'x' }],
   [dto.UpdateLeadDto, { status: 'parked' }],
   [dto.CreateSnapshotDto, { platform: 'x', date: '2026-01-01', source: 'audit', metrics: {} }],
+  [dto.SnapshotFileDto, { name: 'x-snapshot-2026-01-01.md', text: 'x' }],
   [dto.LatestQuery, { platform: 'tiktok' }],
   [dto.SnapshotQuery, { since: '2026-01-01' }],
   [dto.SeriesQuery, { platform: 'x', metric: 'followers' }],

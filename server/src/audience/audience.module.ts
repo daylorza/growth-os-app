@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Post, Put, Query } from '@nestjs/common'
-import { CREATIVE_PLATFORMS, CreateSnapshotDto, LatestQuery, METRICS, SnapshotQuery, TikTokVaultDto, toMetric, type AudienceMetrics, type AudienceSnapshot, type Platform, type Singleton } from '@growth-os/contracts'
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Post, Put, Query } from '@nestjs/common'
+import { CREATIVE_PLATFORMS, CreateSnapshotDto, LatestQuery, METRICS, parseSnapshotFile, SnapshotFileDto, SnapshotQuery, TikTokVaultDto, toMetric, type AudienceMetrics, type AudienceSnapshot, type Platform, type Singleton } from '@growth-os/contracts'
+import { isDeepStrictEqual } from 'node:util'
 import { isCreator, Writer, type WriteContext } from '../common/actor'
 import { CollectionService, stamp } from '../common/collection.service'
 import { checkVerified } from '../common/draft-only'
@@ -11,6 +12,10 @@ export { CreateSnapshotDto, TikTokVaultDto }
 
 export const normalizeMetrics = (m: Partial<Record<string, unknown>> = {}): AudienceMetrics =>
   Object.fromEntries(METRICS.map((k) => [k, toMetric(m[k])])) as unknown as AudienceMetrics
+
+const SOURCE_TYPE = { creator: 'manual', analyst: 'analyst_agent', creative: 'creative_agent', worker: 'manual' } as const
+/** A displayed total as a metric, only when it is an exact number. "9.9K" stays a displayed figure. */
+const exact = (v?: string) => (v && /^[\d,]+$/.test(v) ? Number(v.replace(/,/g, '')) : undefined)
 
 @Injectable()
 export class AudienceService extends CollectionService<AudienceSnapshot> {
@@ -37,6 +42,40 @@ export class AudienceService extends CollectionService<AudienceSnapshot> {
     const result = await super.remove(ctx, id)
     await this.analytics.appendRetraction(ctx, prev)
     return result
+  }
+
+  /**
+   * One snapshot file. Refused whole when a line cannot be read, so nothing is stored half understood.
+   * The same day sent again replaces the earlier version, except one the creator verified.
+   */
+  async recordFile(ctx: WriteContext, { name, text }: SnapshotFileDto) {
+    this.own(ctx)
+    const { records, problems } = parseSnapshotFile(name, text)
+    if (problems.length) throw new BadRequestException(problems.join(' '))
+    const { platform, date } = records[0]
+    // A day ahead is still possible: the sender's date can be past this host's UTC date.
+    if (date > new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)) throw new BadRequestException(`${date} is in the future.`)
+    const docs = records.map(({ count, ...r }) => ({ ...r, sourceType: SOURCE_TYPE[ctx.actor.role], verified: false, metrics: normalizeMetrics({ followers: count, following: exact(r.totals?.following), posts: exact(r.totals?.posts) }) }))
+    for (const d of docs) this.guard(() => this.checkWrite(ctx, null, d))
+
+    const first = records[0].id
+    const before = (await this.list({ platform })).filter((s) => s.id === first || (s.id.startsWith(`${first}-`) && s.date === date && s.id.length === first.length + 2))
+    const plain = before.map(({ _meta: _m, sourceType: _s, verified: _v, ...s }) => s).sort((a, b) => a.id.localeCompare(b.id))
+    if (isDeepStrictEqual(plain, docs.map(({ sourceType: _s, verified: _v, ...d }) => d))) return { status: 'unchanged' as const, snapshots: before }
+    if (before.some((s) => s.verified) && !isCreator(ctx.actor)) throw new ConflictException(`The creator verified the ${platform} snapshot for ${date}. Only she can replace it.`)
+    let after = ''
+    for (const s of before) {
+      await this.repo.remove(s.id)
+      await this.audit.record(ctx, 'delete', this.collectionName, s.id)
+      after = await this.analytics.appendRetraction(ctx, s)
+    }
+    const snapshots: AudienceSnapshot[] = []
+    for (const d of docs) {
+      const doc = await super.create(ctx, d)
+      await this.analytics.appendSnapshot(ctx, doc, after)
+      snapshots.push(doc)
+    }
+    return { status: before.length ? ('replaced' as const) : ('added' as const), snapshots }
   }
 
   async importOne(ctx: WriteContext, doc: AudienceSnapshot) {
@@ -108,6 +147,11 @@ export class AudienceController {
   @Post('snapshots')
   create(@Writer() w: WriteContext, @Body() body: CreateSnapshotDto) {
     return this.audience.createSnapshot(w, body)
+  }
+
+  @Post('snapshot-file')
+  file(@Writer() w: WriteContext, @Body() body: SnapshotFileDto) {
+    return this.audience.recordFile(w, body)
   }
 
   @Delete('snapshots/:id')

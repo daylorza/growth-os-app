@@ -45,6 +45,7 @@ export const ROUTES: RouteSpec[] = [
   { method: 'GET', path: '/api/audience/latest', tag: 'audience', summary: 'Latest snapshot for exactly one platform', query: dto.LatestQuery },
   { method: 'GET', path: '/api/audience/snapshots', tag: 'audience', summary: 'Snapshots, optionally for one platform and since a date', query: dto.SnapshotQuery },
   { method: 'POST', path: '/api/audience/snapshots', tag: 'audience', summary: 'Record a snapshot (analyst or creator)', body: dto.CreateSnapshotDto },
+  { method: 'POST', path: '/api/audience/snapshot-file', tag: 'audience', summary: 'Record one dated snapshot from a snapshot file. Sending the same day again replaces it', body: dto.SnapshotFileDto },
   { method: 'DELETE', path: '/api/audience/snapshots/{id}', tag: 'audience', summary: 'Delete a snapshot (creator only; analytics keeps a retraction)' },
   { method: 'GET', path: '/api/audience/tiktok-vault', tag: 'audience', summary: 'Normalised TikTok Studio export data' },
   { method: 'PUT', path: '/api/audience/tiktok-vault', tag: 'audience', summary: 'Upload export data (creator only)', body: dto.TikTokVaultDto },

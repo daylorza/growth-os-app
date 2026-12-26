@@ -2,8 +2,7 @@
 
 import { ArrowRight, FileText } from 'lucide-react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useState, useTransition } from 'react'
+import { useMemo, useState, useTransition } from 'react'
 import { Markdown } from '../components/Markdown'
 import { Badge, Button, Card, CardTitle, CopyButton, Drawer, Empty, Notice, PageHeader, Select } from '../components/ui'
 import { markScript } from '../lib/scriptActions'
@@ -12,21 +11,6 @@ import { patch, useAppState } from '../lib/store'
 
 const LABEL: Record<ScriptStatus, string> = { idea: 'Idea', 'outline ready': 'Outline ready', approved: 'Approved', filmed: 'Filmed', posted: 'Posted' }
 const TONE: Record<ScriptStatus, 'neutral' | 'accent' | 'ok' | 'warn'> = { idea: 'neutral', 'outline ready': 'warn', approved: 'accent', filmed: 'ok', posted: 'ok' }
-const REREAD_MS = 60_000
-
-/** Files change outside this page: read the folder again when the creator comes back to it, and once a minute. */
-function useFresh() {
-  const router = useRouter()
-  useEffect(() => {
-    const again = () => { if (document.visibilityState === 'visible') router.refresh() }
-    const t = setInterval(again, REREAD_MS)
-    window.addEventListener('focus', again)
-    return () => {
-      clearInterval(t)
-      window.removeEventListener('focus', again)
-    }
-  }, [router])
-}
 
 export default function Scripts({ view }: { view: ScriptsView }) {
   return (
@@ -41,7 +25,6 @@ export default function Scripts({ view }: { view: ScriptsView }) {
 export function ScriptList({ view, limit }: { view: ScriptsView; limit?: number }) {
   const { content } = useAppState()
   const [openId, setOpenId] = useState<string | null>(null)
-  useFresh()
   const all = useMemo(() => (view.source === 'content' ? sortScripts(fromContent(content)) : view.scripts), [view, content])
   const shown = limit ? all.filter((s) => s.status !== 'filmed' && s.status !== 'posted').slice(0, limit) : all
   const open = all.find((s) => s.id === openId)

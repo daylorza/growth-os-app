@@ -339,6 +339,13 @@ export class CreateSnapshotDto {
   @IsOptional() @IsBoolean() demo?: boolean
 }
 
+export class SnapshotFileDto {
+  /** The file's name, which carries the platform and date: threads-snapshot-2026-01-10.md */
+  @RequiredText(80) name: string
+  /** The file's text, unchanged. Format: README, "Daily stats". */
+  @RequiredText(20_000) text: string
+}
+
 export class LatestQuery {
   @IsIn(PLATFORMS, { message: 'platform must be tiktok, x or threads. Platforms are reported separately and never combined.' }) platform: Platform
 }

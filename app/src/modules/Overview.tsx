@@ -81,7 +81,7 @@ function AudiencePanel() {
           return (
             <li key={p} aria-label={PLATFORM[p]} className="flex items-center gap-4 py-3">
               <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2 text-sm font-medium">{PLATFORM[p]} {h.stale && <Badge tone="warn">Stale</Badge>}</span>
+                <span className="flex items-center gap-2 text-sm font-medium">{PLATFORM[p]} {h.stale && <Badge>Stale</Badge>}</span>
                 <span className="mt-0.5 block text-xs leading-relaxed text-muted">{h.note}</span>
               </span>
               <span className={cx('shrink-0', h.value == null ? 'unknown' : 'figure text-2xl')}>{h.value ?? UNKNOWN}</span>

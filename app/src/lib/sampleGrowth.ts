@@ -1,5 +1,5 @@
 import { addDays, parseDate, weekRange } from './dates'
-import type { AppState, Checkpoint, ContentItem, HookKind, Platform, PublishTarget, TargetStatus } from './types'
+import type { FollowerSnapshot, AppState, Checkpoint, ContentItem, HookKind, Platform, PublishTarget, TargetStatus } from './types'
 
 /** Fictional posts, replies, coupons and followers for the sample creator, so every panel has something to show. All of it is made up and marked demo. */
 const HOURS: Record<Checkpoint, number> = { h24: 25, h72: 74, d7: 170 }
@@ -49,6 +49,8 @@ const POSTS: Row[] = [
   ['Architecture in one picture', 'The whole planner fits in one picture.', 'curiosity', 'Thread', 'x', 14, 690, 0.031],
   ['The bug that ate Sunday', 'A single comma cost me Sunday.', 'curiosity', 'Thread', 'x', 8, 1240, 0.036],
 ]
+
+const sampleFigures = (date: string, totals: FollowerSnapshot['totals'], values: NonNullable<FollowerSnapshot['periods']>[number]['values']) => ({ totals, periods: [{ label: 'Last 7 days', from: addDays(date, -7), to: addDays(date, -1), values }] })
 
 type Seed = Pick<AppState, 'content' | 'engagements' | 'resources' | 'keywords' | 'snapshots' | 'coupons' | 'redemptions' | 'leads' | 'deliveries' | 'handoffs'>
 
@@ -112,9 +114,16 @@ export function sampleGrowth(today: string, blank: (id: string, date: string) =>
     ],
     resources: [{ id: 'RS-001', name: 'Weekly plan template', url: 'https://example.com/plan', description: 'A blank week with a shopping list', demo: true }],
     keywords: [{ id: 'K-010', keyword: 'PLAN', approvedResource: 'Weekly plan template: https://example.com/plan', resourceId: 'RS-001', postUrls: [planPost], deliveryMethod: 'DM', cta: 'Comment PLAN for the template.', replyTemplate: 'Hey {name}, here is the weekly template: {link}', active: true, demo: true }],
-    snapshots: (['threads', 'x'] as const).flatMap((platform, k) =>
-      Array.from({ length: 30 }, (_, i) => ({ id: `S-${platform}-${i}`, platform, date: addDays(today, i - 30), count: (k ? 118 : 204) + Math.round(i * (k ? 1.1 : 2.6) + Math.sin(i * 1.3) * 3), source: 'Sample data (fictional)', verified: false, demo: true })),
-    ),
+    // X stops three weeks ago, to show how an old number is flagged.
+    snapshots: [
+      ...(['threads', 'x'] as const).flatMap((platform, k) =>
+        Array.from({ length: 30 }, (_, i) => {
+          const date = addDays(today, i - (k ? 50 : 30))
+          return { id: `S-${platform}-${i}`, platform, date, count: (k ? 118 : 204) + Math.round(i * (k ? 1.1 : 2.6) + Math.sin(i * 1.3) * 3), source: 'Sample data (fictional)', verified: false, demo: true, ...(i === 29 ? sampleFigures(date, k ? { following: '96', posts: '310' } : { following: '142' }, k ? { views: '2,310', profileViews: '19', likes: '41', comments: '6', shares: '4', netFollowers: '+7' } : { views: '5.6K', likes: '212', comments: '38', netFollowers: '+18' }) : {}) }
+        }),
+      ),
+      { id: 'S-tiktok-file', platform: 'tiktok', date: addDays(today, -1), count: 412, source: 'Sample data (fictional)', verified: false, demo: true, ...sampleFigures(addDays(today, -1), { following: '58', likes: '6,120' }, { views: '3.4K', profileViews: '61', likes: '188', comments: '14', shares: '22', netFollowers: '+9' }) },
+    ],
     coupons: [
       { id: 'CO-001', code: 'PLAN-EP1', contentItemId: 'C-019', offer: 'Kitchen audit', percentOff: 50, active: true, demo: true },
       { id: 'CO-002', code: 'PLAN-EP2', contentItemId: 'C-018', offer: 'Kitchen audit', percentOff: 50, active: true, demo: true },

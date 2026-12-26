@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Shell from '../components/Shell'
 import { headline } from '../lib/audience'
@@ -9,7 +12,8 @@ import { nextId } from '../lib/rules'
 import { markScript } from '../lib/scriptActions'
 import { parseScripts } from '../lib/scripts'
 import { blankContent, createBlankSeed, createSampleSeed, createSeed, EMPTY_PROFILE, realOnly, SAMPLE_PROFILE } from '../lib/seed'
-import { getState, initStore, resetAll } from '../lib/store'
+import { readSnapshotFolders } from '../lib/snapshotFolders'
+import { getState, initStore, resetAll, SnapshotFilesContext } from '../lib/store'
 import type { FollowerSnapshot } from '../lib/types'
 import AudienceGrowth from './AudienceGrowth'
 import Overview from './Overview'
@@ -26,26 +30,63 @@ afterEach(() => { cleanup(); setPrivateData({}) })
 describe('one number per platform', () => {
   it('names the date and source, and says when it is stale', () => {
     expect(headline([snap({})], 'tiktok', '2026-01-12')).toEqual({ value: '500', note: 'Jan 10, 2026 · TikTok Studio', stale: false })
-    expect(headline([snap({})], 'tiktok', '2026-02-12').stale).toBe(true)
+    expect(headline([snap({})], 'tiktok', '2026-01-24').stale).toBe(false)
+    expect(headline([snap({})], 'tiktok', '2026-01-25').stale).toBe(true)
     expect(headline([], 'x', '2026-01-12')).toEqual({ value: null, note: 'No snapshot yet', stale: false })
   })
   it('shows both counts when two readings disagree, and keeps "about" and a vague date', () => {
     const two = [snap({ id: 'a', reading: 'on the profile' }), snap({ id: 'b', count: 505, reading: 'in insights' })]
-    expect(headline(two, 'tiktok', '2026-01-12')).toMatchObject({ value: '500 / 505', note: 'Jan 10, 2026 · 500 on the profile, 505 in insights' })
+    expect(headline(two, 'tiktok', '2026-01-12')).toMatchObject({ value: '500 / 505', note: 'Jan 10, 2026 · TikTok Studio, 500 on the profile, 505 in insights' })
     expect(periodChange(two, 'tiktok', '2026-01-01', '2026-01-31')).toBeNull()
     expect(periodChange([snap({ id: 'c', date: '2026-01-02', count: 490 }), ...two, snap({ id: 'd', date: '2026-01-20', count: 510 })], 'tiktok', '2026-01-01', '2026-01-31')?.net).toBe(20)
     expect(headline([snap({ platform: 'x', approx: true, dateLabel: 'January 2026' })], 'x', '2026-03-01')).toMatchObject({ value: 'about 500', note: 'January 2026 · TikTok Studio', stale: true })
   })
-  it('a newer private snapshot replaces an older one on Overview, and Audience repeats its figures as displayed', () => {
-    setPrivateData({ snapshots: [snap({ periods: [{ label: '28 days', from: '2025-12-13', to: '2026-01-09', values: { Views: '9.9K' } }] })] })
+  it('says UNKNOWN when the newest snapshot could not read the count, with the last known one as history', () => {
+    const h = headline([snap({}), snap({ id: 'S-2', date: '2026-01-11', count: undefined })], 'tiktok', '2026-01-12')
+    expect(h).toEqual({ value: null, note: 'Jan 11, 2026 · TikTok Studio. Last known 500, Jan 10, 2026', stale: false })
+  })
+})
+
+describe('snapshot files', () => {
+  const folder = (files: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), 'snapshots-'))
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
+    return dir
+  }
+  const show = (files: ReturnType<typeof readSnapshotFolders>, page: 'overview' | 'audience') =>
+    render(<SnapshotFilesContext.Provider value={files}>{page === 'overview' ? <Overview /> : <AudienceGrowth />}</SnapshotFilesContext.Provider>)
+
+  it('a dropped file reaches Overview and Audience, per platform, with missing figures UNKNOWN', () => {
+    const files = readSnapshotFolders([folder({
+      'tiktok-snapshot-2026-01-10.md': 'Source: TikTok Studio\n- Followers: 500\n- Following: 31\n## Last 7 days, Jan 3 to Jan 9\n- Views: 9.9K\n- Net followers: +4',
+      'threads-snapshot-2026-01-09.md': 'Source: Threads\n- Followers: 70',
+      'notes.md': 'Followers: 1',
+    })], '2026-01-12')
+    expect(files.problems).toEqual([])
     resetAll({ ...real(), snapshots: [snap({ id: 'old', date: '2025-11-01', count: 300 })] })
-    render(<Overview />)
+    show(files, 'overview')
     expect(within(screen.getByRole('listitem', { name: 'TikTok' })).getByText('500')).toBeTruthy()
+    expect(within(screen.getByRole('listitem', { name: 'TikTok' })).getByText('Jan 10, 2026 · TikTok Studio')).toBeTruthy()
+    expect(within(screen.getByRole('listitem', { name: 'Threads' })).getByText('70')).toBeTruthy()
     expect(within(screen.getByRole('listitem', { name: 'X' })).getByText('UNKNOWN')).toBeTruthy()
     expect(screen.queryByText('300')).toBeNull()
+    expect(screen.queryByText('570')).toBeNull()
     cleanup()
-    render(<AudienceGrowth />)
-    expect(screen.getByText('9.9K')).toBeTruthy()
+    show(files, 'audience')
+    const week = within(screen.getByRole('region', { name: 'Last 7 days: Jan 3 to Jan 9, 2026' }))
+    expect(week.getByText('9.9K')).toBeTruthy()
+    expect(week.getAllByText('UNKNOWN')).toHaveLength(4)
+    expect(week.queryByText('0')).toBeNull()
+  })
+
+  it('reports a file it cannot read, a future date and a missing folder, and counts a copy once', () => {
+    const good = { 'x-snapshot-2026-01-10.md': 'Source: X\n- Followers: 90' }
+    const files = readSnapshotFolders([folder(good), folder({ ...good, 'x-snapshot-10-01-2026.md': 'Followers: 1', 'x-snapshot-2026-02-01.md': 'Source: X\n- Followers: 99' }), '/nowhere'], '2026-01-12')
+    expect(files.snapshots.map((s) => s.count)).toEqual([90])
+    expect(files.problems).toHaveLength(3)
+    resetAll(real())
+    show(files, 'audience')
+    expect(screen.getByText(/x-snapshot-2026-02-01\.md: the date is in the future/)).toBeTruthy()
   })
 })
 
