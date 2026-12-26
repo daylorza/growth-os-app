@@ -24,6 +24,11 @@ export function StatusOrb({ state }: { state: OrbState }) {
   return <ThinkingOrb state={state} size={20} theme={useTheme()} aria-hidden className="shrink-0" />
 }
 
+/** The logo: the orb on its own, never next to a "working" label, because it does not mean anything is running. */
+export function LogoOrb({ size = 44 }: { size?: number }) {
+  return <ThinkingOrb state="working" size={64} theme={useTheme()} aria-hidden className="shrink-0" style={{ width: size, height: size }} />
+}
+
 /** The one thing that needs a yes. Use once per screen. */
 export function NeedsYou({ active = true, children }: { active?: boolean; children: ReactNode }) {
   const theme = useTheme()

@@ -15,6 +15,7 @@ import { useNow } from '../lib/useNow'
 import { KIND_LABEL, waitingOn, type Waiting } from '../lib/waiting'
 import { SetupDrawer } from '../modules/Setup'
 import { BriefingDrawer } from './Briefing'
+import { LogoOrb } from './fx'
 import { QuickMenu } from './QuickMenu'
 import { SyncBanner } from './SyncBanner'
 import { Button, Drawer, Input } from './ui'
@@ -40,15 +41,6 @@ const DAILY: Route[] = [
   { slug: 'goals', href: '/goals', label: 'Goals', description: 'Milestones and tasks', icon: Target },
 ]
 const ROUTES = [...COMMAND, ...DAILY]
-
-/** The spiral from the layout reference, as thin line work. */
-const Mark = () => (
-  <svg viewBox="0 0 40 40" className="size-9 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-    {[0, 60, 120, 180, 240, 300].map((r) => (
-      <path key={r} d="M20 14.5C25 10 31 11.500 35 17" transform={`rotate(${r} 20 20)`} />
-    ))}
-  </svg>
-)
 
 export default function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
@@ -126,7 +118,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         )}
       >
         <div className="flex items-center gap-2.5 px-2 pt-2 pb-5">
-          <Mark />
+          <LogoOrb />
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold tracking-tight">{brand}</div>
             <div className="text-xs text-muted">Growth Operating System</div>
