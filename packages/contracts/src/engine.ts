@@ -187,12 +187,12 @@ export function ungrounded(draft: string, g: Grounding, comment = ''): string[] 
 
 export const CHECKPOINT_HOURS: Record<Checkpoint, number> = { h24: 24, h72: 72, d7: 168 }
 export const CHECKPOINT_LABEL: Record<Checkpoint, string> = { h24: '24h', h72: '72h', d7: '7 days' }
-/** A read this much later than its checkpoint is no longer that checkpoint. */
-const CHECKPOINT_LIMIT: Record<Checkpoint, number> = { h24: 48, h72: 120, d7: 240 }
+/** Buffer refreshes once a day, so each window is one day. A later read is a different age and never stands in for a missed one. */
+const CHECKPOINT_WINDOW = 24
 
 /** The checkpoint a measurement of this age belongs to, or null (too early, between windows, or too late). */
 export const checkpointFor = (ageHours: number): Checkpoint | null =>
-  (Object.keys(CHECKPOINT_HOURS) as Checkpoint[]).find((c) => ageHours >= CHECKPOINT_HOURS[c] && ageHours < CHECKPOINT_LIMIT[c]) ?? null
+  (Object.keys(CHECKPOINT_HOURS) as Checkpoint[]).find((c) => ageHours >= CHECKPOINT_HOURS[c] && ageHours < CHECKPOINT_HOURS[c] + CHECKPOINT_WINDOW) ?? null
 
 interface Post {
   id: string
@@ -220,7 +220,7 @@ export interface HookRow {
   platform: Platform
   liveUrl: string
   measuredAt: string
-  /** Views, or impressions on a platform that reports those instead. */
+  /** Impressions on X, where views count video plays only; views everywhere else. Never one in place of the other. */
   reach: number | null
   impressions: number | null
   engagementRate: number | null
@@ -243,11 +243,12 @@ export const MIN_POSTS = 3
 export function hookRows(content: Post[], platform: Platform, checkpoint: Checkpoint): HookRow[] {
   const rows = content.flatMap((c) =>
     (c.targets ?? [])
-      .filter((t) => t.platform === platform && t.status === 'sent' && t.checkpoints?.[checkpoint])
+      .filter((t) => t.platform === platform && t.status === 'sent' && t.checkpoints?.[checkpoint] && checkpointFor(t.checkpoints[checkpoint].ageHours) === checkpoint)
       .map((t): HookRow => {
         const m = t.checkpoints![checkpoint]!
-        const v = (type: string) => m.values.find((x) => x.type === type)?.value ?? null
-        const reach = v('views') ?? v('impressions')
+        // Buffer sends 0 for a metric the platform left out, so a 0 is not a measurement.
+        const v = (type: string) => m.values.find((x) => x.type === type)?.value || null
+        const reach = v(platform === 'x' ? 'impressions' : 'views')
         const reactions = v('reactions')
         const comments = v('comments')
         const reported = v('engagementRate')

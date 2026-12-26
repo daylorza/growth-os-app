@@ -14,18 +14,23 @@ export class InsightsService {
     private readonly audience: AudienceService,
   ) {}
 
+  /** Example posts are not results. */
+  private async posts() {
+    return (await this.content.list()).filter((c) => !c.demo)
+  }
+
   async hooks(q: HookQuery) {
-    return hookWinner(await this.content.list(), q.platform, q.checkpoint ?? 'h72')
+    return hookWinner(await this.posts(), q.platform, q.checkpoint ?? 'h72')
   }
 
   async nextBrief(q: HookQuery) {
-    return { platform: q.platform, brief: nextBrief(await this.content.list(), q.platform) }
+    return { platform: q.platform, brief: nextBrief(await this.posts(), q.platform) }
   }
 
   async weekly(q: WeekQuery) {
     const to = q.to ?? day(Date.now())
     const from = q.from ?? day(Date.parse(to) - 6 * 86_400_000)
-    const [content, snapshots] = await Promise.all([this.content.list(), this.audience.list()])
+    const [content, snapshots] = await Promise.all([this.posts(), this.audience.list()])
     const counts = snapshots.flatMap((s) => (typeof s.metrics.followers === 'number' && isComparable(s) ? [{ platform: s.platform, date: s.date, count: s.metrics.followers }] : []))
     return { from, to, platforms: PLATFORMS.map((p) => weekSummary(content, counts, p, from, to)) }
   }

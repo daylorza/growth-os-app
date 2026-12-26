@@ -110,6 +110,8 @@ export interface PublishTarget {
   bufferPostId: string
   /** The live post, once Buffer reports it sent. */
   liveUrl: string
+  /** When Buffer actually sent it. Post ages count from here; absent when Buffer has not said. */
+  sentAt?: string
   /** Why Buffer could not schedule or publish it. */
   error: string
   /** Read from Buffer once the version is sent. Unset until then. */

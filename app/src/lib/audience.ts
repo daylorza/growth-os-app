@@ -40,3 +40,43 @@ export function figuresFor(snaps: FollowerSnapshot[], platform: Platform): Follo
   const all = snaps.filter((s) => s.platform === platform).sort((a, b) => a.date.localeCompare(b.date))
   return all.findLast((s) => s.periods) ?? all.at(-1)
 }
+
+export interface ChartPoint {
+  /** Whole days since 1970, so the space between two points is the time between them. */
+  day: number
+  date: string
+  count: number
+  approx: boolean
+  source: string
+}
+export interface FollowerLine {
+  /** Which count this is, when a platform shows two for one day. Each gets its own line. */
+  reading: string
+  /** Oldest first. A null is a gap: at least one day in between has no snapshot. */
+  points: (ChartPoint | null)[]
+}
+
+export const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / 86_400_000
+
+/**
+ * One platform's follower counts as chart lines. Only days with a snapshot become points, and only neighbouring days are
+ * joined. A count known only by its month has no day to stand on, so it is listed in `undated` instead of drawn.
+ */
+export function followerLines(snaps: FollowerSnapshot[], platform: Platform, from = ''): { lines: FollowerLine[]; days: number; undated: FollowerSnapshot[] } {
+  const all = sortedSnapshots(snaps, platform).filter((s) => s.date >= from)
+  const dated = all.filter((s) => !s.dateLabel)
+  const lines = [...new Set(dated.map((s) => s.reading ?? ''))].map((reading) => {
+    const own = dated.filter((s) => (s.reading ?? '') === reading).filter((s, i, xs) => xs.findIndex((o) => o.date === s.date && o.count === s.count) === i)
+    // Two sources disagree about one day: both are shown, and the line does not pick one.
+    const disputed = (date: string) => own.filter((s) => s.date === date).length > 1
+    return {
+      reading,
+      points: own.flatMap((s, i): (ChartPoint | null)[] => {
+        const point = { day: dayNumber(s.date), date: s.date, count: s.count, approx: !!s.approx, source: s.source }
+        const before = own[i - 1]
+        return before && (point.day - dayNumber(before.date) !== 1 || disputed(s.date) || disputed(before.date)) ? [null, point] : [point]
+      }),
+    }
+  })
+  return { lines, days: new Set(dated.map((s) => s.date)).size, undated: all.filter((s) => s.dateLabel) }
+}

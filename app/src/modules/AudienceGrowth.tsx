@@ -3,28 +3,27 @@
 import { Trash2 } from 'lucide-react'
 import { useContext, useState } from 'react'
 import { Badge, Button, Card, CardTitle, Checkbox, ConfirmButton, Field, Input, Mono, Notice, PageHeader, Select } from '../components/ui'
-import { LightLine } from '../components/Light'
+import FollowerTrend from './FollowerTrend'
 import { figuresFor, headline, isStale, snapshotDate } from '../lib/audience'
+import { Segmented } from '../components/fx'
 import { cx } from '../lib/cx'
-import { addDays, longDate, shortDate } from '../lib/dates'
+import { longDate, shortDate } from '../lib/dates'
+import { RANGES, rangeStart, type Range } from '../lib/followerChart'
 import { PLATFORM, PLATFORMS, UNKNOWN } from '../lib/labels'
-import { comparableSnapshots, fmt, per1k, periodChange, profileToFollow } from '../lib/metrics'
+import { fmt, per1k, periodChange, profileToFollow } from '../lib/metrics'
 import { nextId } from '../lib/rules'
 import { remove, SnapshotFilesContext, upsert, useAppState, useToday } from '../lib/store'
 import { dataAge, useFollowerSnapshots, useTikTok } from '../lib/tiktokData'
 import TikTokStudio from './TikTokStudio'
 import type { FollowerSnapshot, Platform } from '../lib/types'
 
-const PERIODS = { '7': 'Last 7 days', '30': 'Last 30 days', campaign: 'Since campaign start' } as const
-type Period = keyof typeof PERIODS
-
 export default function AudienceGrowth() {
   const s = useAppState()
   const tk = useTikTok()
   const snaps = useFollowerSnapshots()
-  const [period, setPeriod] = useState<Period>('7')
+  const [range, setRange] = useState<Range>('all')
   const to = useToday()
-  const from = period === 'campaign' ? s.settings.campaignStart : addDays(to, -Number(period))
+  const from = rangeStart(range, to)
   const age = dataAge(tk, to)
   const { problems } = useContext(SnapshotFilesContext)
   const published = s.content.filter((c) => c.status === 'published')
@@ -35,7 +34,7 @@ export default function AudienceGrowth() {
         eyebrow="Audience Growth"
         title="Audience performance"
         right={
-          <Select aria-label="Reporting period" options={PERIODS} value={period} onChange={setPeriod} className="w-auto!" />
+          <Segmented label="Time range" options={RANGES} value={range} onChange={setRange} />
         }
       >
         Every number shows its source and date. Platforms are never added together.
@@ -51,7 +50,9 @@ export default function AudienceGrowth() {
         </div>
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-3">
+      <FollowerTrend snaps={snaps} range={range} />
+
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
         {PLATFORMS.map((p) => (
           <PlatformPanel key={p} platform={p} snaps={snaps} from={from} to={to} />
         ))}
@@ -121,7 +122,6 @@ function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snap
   const h = headline(snaps, platform, today)
   const f = figuresFor(snaps, platform)
   const change = periodChange(snaps, platform, from, to)
-  const series = comparableSnapshots(snaps, platform).filter((s) => s.date >= from && s.date <= to)
   const periods = f?.periods?.length ? f.periods : [null]
   return (
     <Card className="min-w-0">
@@ -139,22 +139,6 @@ function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snap
         ))}
       </div>
       {change && <p className="mt-4 text-xs text-muted">{change.net >= 0 ? '+' : ''}{change.net} between the {shortDate(change.start.date)} and {shortDate(change.end.date)} snapshots{change.pct != null && ` (${fmt(change.pct)}%)`}</p>}
-      {series.length >= 2 && (
-        <div className="mt-4 border-t border-ink-600 pt-4">
-          <div className="flex flex-wrap justify-between gap-1 text-xs text-muted">
-            <span>Follower trend</span>
-            <span>{shortDate(series[0].date)} to {shortDate(series[series.length - 1].date)} · {series.length} snapshots</span>
-          </div>
-          <LightLine points={series.map((x) => x.count)} className="mt-3 h-12" />
-          <p className="mt-1 text-xs text-faint">Snapshots are equally spaced; the vertical scale fits the values shown.</p>
-          <details className="mt-2 text-xs text-muted">
-            <summary className="cursor-pointer hover:text-fg">View trend data</summary>
-            <ul className="mt-2 space-y-1 tabular-nums">
-              {series.map((point) => <li key={point.id}>{point.date}: {point.count.toLocaleString('en-US')} · {point.source}</li>)}
-            </ul>
-          </details>
-        </div>
-      )}
     </Card>
   )
 }

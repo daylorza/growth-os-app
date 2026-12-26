@@ -80,6 +80,11 @@ function applyEndpoint(s: EndpointState) {
   return state
 }
 
+/** Signing out takes the offline copy along, so the next person to sign in here never sees it. */
+export const forgetOfflineCopy = () => {
+  if (hasStorage()) localStorage.removeItem(CACHE_KEY)
+}
+
 /** The state the server rendered with. Pure (no localStorage), so server and client hydrate identically. */
 export function initialView(initial: InitialData): AppState {
   if (initial.mode === 'local') {

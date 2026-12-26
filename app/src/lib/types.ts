@@ -42,6 +42,8 @@ export interface PublishTarget {
   bufferPostId: string
   liveUrl: string
   error: string
+  /** When Buffer actually sent it. */
+  sentAt?: string
   /** Read from Buffer once sent. A metric Buffer did not report is absent, never 0. */
   metrics?: TargetMetrics
   /** Metrics frozen at 24h, 72h and 7 days. A missed one stays absent (UNKNOWN). */
