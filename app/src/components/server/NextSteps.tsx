@@ -20,12 +20,12 @@ export async function NextSteps() {
 
   return (
     <section aria-label="Next steps" className="mb-6">
-      <h2 className="mb-3 text-base font-medium">Next step per content item</h2>
+      <h2 className="mb-3 label text-xs">Next step per content item</h2>
       <div className="grid gap-3 md:grid-cols-2">
         {steps.map(
           (n) =>
             n && (
-              <article key={n.contentItem.id} className="flex flex-col gap-2 rounded-2xl border border-ink-600 bg-ink-800 p-4 text-sm">
+              <article key={n.contentItem.id} className="flex flex-col gap-2 glass edge rounded-[1.75rem] p-4 text-sm">
                 <header className="flex flex-wrap items-baseline gap-2">
                   <span className="font-mono text-xs text-faint">{n.contentItem.id}</span>
                   <span className="font-medium">{n.contentItem.title || 'Untitled'}</span>

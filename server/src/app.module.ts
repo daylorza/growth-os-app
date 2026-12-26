@@ -4,9 +4,11 @@ import { AnalyticsModule } from './analytics/analytics.module'
 import { AudienceModule } from './audience/audience.module'
 import { AuthModule } from './auth/auth.module'
 import { BriefModule } from './brief/brief.module'
+import { CampaignsModule } from './campaigns/campaigns.module'
 import { VALIDATION } from './common/validation'
 import { CONFIG, type AppConfig } from './config'
 import { ContentModule } from './content/content.module'
+import { CouponsModule } from './coupons/coupons.module'
 import { CreativeModule } from './creative/creative.module'
 import { EventsModule } from './events/events.module'
 import { McpModule } from './mcp/mcp.module'
@@ -17,6 +19,7 @@ import { EngagementModule } from './engagement/engagement.module'
 import { ExperimentsModule } from './experiments/experiments.module'
 import { HandoffsModule } from './handoffs/handoffs.module'
 import { HealthModule } from './health/health.module'
+import { InsightsModule } from './insights/insights.module'
 import { LeadsModule } from './leads/leads.module'
 import { ProfilesModule } from './profiles/profiles.module'
 import { StateModule } from './state/state.module'
@@ -43,6 +46,9 @@ export class AppModule {
         ExperimentsModule,
         EngagementModule,
         LeadsModule,
+        CampaignsModule,
+        CouponsModule,
+        InsightsModule,
         WorkspaceModule,
         StateModule,
         OpenApiModule,

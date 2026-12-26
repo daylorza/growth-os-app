@@ -8,6 +8,10 @@ export type { Role }
 export interface Actor {
   name: string
   role: Role
+  /** login: the creator's own sign-in. key: any bearer key, including the creator's scripts. */
+  via: 'login' | 'key'
+  /** The workspace this credential belongs to. */
+  tenant: string
   /** Set for keys limited to the MCP endpoint. */
   scope?: 'mcp'
 }

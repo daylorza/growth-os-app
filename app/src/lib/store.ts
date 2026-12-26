@@ -159,6 +159,21 @@ export async function refresh(force = false) {
   }
 }
 
+/** A call that is more than an edit (e.g. switching auto-send on): saves open edits first, then reloads. Returns the error, if any. */
+export async function act(path: string, body: object): Promise<string | null> {
+  if (status.mode !== 'endpoint') return 'This runs on your Growth OS server. This browser-only workspace cannot do it.'
+  clearTimeout(timer)
+  await flush()
+  if (state !== synced) return status.error ?? 'Your last edit is still saving. Try again in a moment.'
+  try {
+    await send({ method: 'POST', path, body })
+    await refresh(true)
+    return null
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e)
+  }
+}
+
 function commit(next: AppState) {
   if (status.mode === 'offline' || status.mode === 'empty') {
     setStatus({ error: status.mode === 'offline' ? 'Offline: changes are not saved until the endpoint is reachable.' : 'The endpoint has no workspace yet. Run the one-time migration first.' })

@@ -10,6 +10,9 @@ importers:
 
   app:
     dependencies:
+      '@fontsource-variable/archivo':
+        specifier: 5.3.1
+        version: 5.3.1
       lucide-react:
         specifier: 1.64.0
         version: 1.64.0(@types/react@19.3.0)(react@19.3.1)
@@ -307,6 +310,10 @@ packages:
       '@noble/hashes':
         optional: true
     dev: true
+
+  /@fontsource-variable/archivo@5.3.1:
+    resolution: {integrity: sha512-kslyKExv7f1/M2puYDcNKh7cqWIBkkjKguP4cX2luuXuAW4Ogzz9DFvm6g8p92sozdTBUaxum0KNyrLvZt+DYg==}
+    dev: false
 
   /@hono/node-server@2.1.6(hono@4.13.16):
     resolution: {integrity: sha512-p/KH9MnfNcsm3sR6x4lNgm5j+QN4Et8srKredl9DZfXiyZ1UQ3aQ2YVpFLbqktYN5JI+DB+VZFKM2PqE5hLKjQ==}

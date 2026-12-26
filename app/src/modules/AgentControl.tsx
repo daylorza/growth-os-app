@@ -77,7 +77,7 @@ export default function AgentControl() {
         <ol className="flex flex-col gap-2 text-sm sm:flex-row sm:flex-wrap sm:items-center">
           {PIPELINE.map(([who, what], i) => (
             <li key={what} className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <span className="rounded-lg border border-ink-600 bg-ink-900 px-3 py-2">
+              <span className="well rounded-xl border border-ink-600/50 px-3 py-2">
                 <span className="block text-xs text-accent">{p.owner(who)}</span>
                 {what}
               </span>

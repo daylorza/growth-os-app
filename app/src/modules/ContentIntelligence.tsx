@@ -6,6 +6,7 @@ import { addDays, weekRange } from '../lib/dates'
 import { EXPERIMENT_STATUS, PILLARS, PLATFORM, PLATFORMS, UNKNOWN } from '../lib/labels'
 import { fmt, per1k, periodChange, pillarMix } from '../lib/metrics'
 import { nextId } from '../lib/rules'
+import { HookLab } from './HookLab'
 import { patch, remove, upsert, useAppState, useToday } from '../lib/store'
 import { useFollowerSnapshots } from '../lib/tiktokData'
 import type { AppState, AudienceReport, Experiment, FollowerSnapshot } from '../lib/types'
@@ -78,9 +79,10 @@ export default function ContentIntelligence() {
   const total = mix.reduce((n, m) => n + m.count, 0)
   return (
     <>
-      <PageHeader eyebrow="Content Intelligence" title="Experiments, trends and insights">
-        Change one main variable at a time. Small samples and delayed distribution are limitations, not conclusions.
+      <PageHeader eyebrow="Viral Hooks" title="What wins, and what to make next">
+        Every number is one platform at one post age. Small samples are clues, not conclusions.
       </PageHeader>
+      <HookLab />
 
       <Card>
         <CardTitle right={<span className="text-xs text-muted">{total} items counted</span>}>Content mix vs starting hypothesis</CardTitle>
@@ -88,7 +90,7 @@ export default function ContentIntelligence() {
           {mix.map((m) => (
             <div key={m.pillar} className="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-x-3 gap-y-1.5 text-sm sm:grid-cols-[minmax(0,12rem)_1fr_5rem]">
               <span className="truncate" title={PILLARS[m.pillar].note}>{PILLARS[m.pillar].label}</span>
-              <div className="relative order-last col-span-2 h-2 rounded-full bg-ink-600 sm:order-none sm:col-span-1" aria-hidden>
+              <div className="relative order-last col-span-2 h-2 rounded-full bg-ink-950/40 sm:order-none sm:col-span-1" aria-hidden>
                 <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${m.actual}%` }} />
                 <div className="absolute -inset-y-1 w-0.5 bg-fg/70" style={{ left: `${m.target}%` }} title={`Target ${m.target}%`} />
               </div>
@@ -114,7 +116,7 @@ export default function ContentIntelligence() {
         ) : (
           <div className="flex flex-col gap-3">
             {s.experiments.map((x) => (
-              <details key={x.id} className="rounded-xl border border-ink-600 bg-ink-900">
+              <details key={x.id} className="well rounded-2xl border border-ink-600/50">
                 <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm">
                   <Mono>{x.id}</Mono>
                   <span className="min-w-0 flex-1 truncate">{x.hypothesis || 'Untitled hypothesis'}</span>
@@ -152,7 +154,7 @@ export default function ContentIntelligence() {
         ) : (
           <div className="flex flex-col gap-3">
             {[...s.reports].sort((a, b) => b.weekOf.localeCompare(a.weekOf)).map((r) => (
-              <details key={r.id} className="rounded-xl border border-ink-600 bg-ink-900" open={r === s.reports.at(-1)}>
+              <details key={r.id} className="well rounded-2xl border border-ink-600/50" open={r === s.reports.at(-1)}>
                 <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm">
                   <Mono>{r.id}</Mono> Week of {r.weekOf}
                 </summary>

@@ -3,7 +3,7 @@
 A draft-only growth dashboard for creators: content planning, engagement drafts, analytics from platform exports, and two AI agent roles (analyst and creative). If `private/AGENTS.md` exists, read it too: it holds the workspace owner's personal rules.
 
 ## Hard rules
-- Creator-approved publishing only. Nothing reaches a platform without the creator approving that exact platform version. The one publish path is Buffer (`server/src/worker/buffer-connector.ts`): it schedules a content item's platform version at the time the creator approved, and nothing else. Agents can never approve, schedule or publish. No other code posts, publishes, replies, likes, follows or messages; the app never auto-acts.
+- Creator-approved publishing only. Nothing reaches a platform without the creator approving that exact platform version. The one publish path is Buffer (`server/src/worker/buffer-connector.ts`): it schedules a content item's platform version at the time the creator approved, and nothing else. Agents can never approve, schedule or publish. No other code posts, publishes, replies, likes, follows or messages; the app never auto-acts. Campaign auto-send is a permit, not a send: the API issues the creative agent a single-use permit for one campaign's exact DM, only after the creator (signed in, never a key) switched that campaign on (`server/src/campaigns/`).
 - Never invent numbers. Unknown values stay `UNKNOWN`; example records carry `demo: true`.
 - No passwords or two-factor codes anywhere.
 - **Privacy:** personal data lives only in `private/` (gitignored): profile, handles, brief, analytics exports, brand docs. Never commit it, never copy names, handles or numbers from it into tracked files. `pnpm test` fails if a tracked file contains an identifier from `private/workspace.json`.
@@ -31,7 +31,12 @@ NestJS 12 + MongoDB driver. One module per domain, logic in services, DTOs from 
 pnpm workspace: run `pnpm install` once at the repo root (`app`, `server`, `packages/contracts`). From the root: `pnpm test`, `pnpm lint` (includes `ci/no-platform-writes.sh`), `pnpm build`; `ci/check.sh` is the CI pipeline (GitHub and GitLab).
 
 ## Contracts (`packages/contracts`)
+`src/engine.ts` holds the growth rules both sides use (person matching, campaigns, stagger slots, grounding, checkpoints, hooks, next brief) as pure functions. The app imports it as `@growth-os/contracts/dist/src/engine`; keep it free of runtime imports so it stays out of the server-only bundle.
+
 DTOs, domain types, the collection ownership table and the route table. Change a DTO or route here, then `pnpm openapi` and commit `openapi.json` (tests and the build fail if it is stale). The server's routes must equal the route table.
+
+## Look
+Rose glass: one warm hue, tokens in `app/src/app/globals.css` (`glass`, `edge`, `well`, `orb`, `label`, `figure`), charts as light in `components/Light.tsx`. Text on every surface keeps WCAG AA; stay with the tokens, and re-check contrast when you lighten a surface.
 
 ## Workspaces
 - No `private/` folder: the app shows a fictional sample creator with generated data, plus a "Make it yours" setup.
@@ -54,3 +59,4 @@ DTOs, domain types, the collection ownership table and the route table. Change a
 
 - Private files are read by the Next.js server at request time in local mode only; they are never bundled. Deployed dashboards run in endpoint mode with `GROWTH_OS_IGNORE_PRIVATE=1`.
 - Agent names, handles and model names never go in tracked files: they come from the profile or the host environment.
+- Client workspaces (`server/src/common/tenant.ts`): the credential picks the store. Services read `this.store.collection()` inside the request, never keep a repository in a field.

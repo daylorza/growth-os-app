@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, ForbiddenException, Get, Injecta
 import {
   BRIEF_KEYS,
   CreateCheckInDto,
+  CreateCouponDto,
   CreateContentDto,
   CreateEngagementDto,
   CreateExperimentDto,
@@ -26,6 +27,9 @@ import { AudienceModule, AudienceService, normalizeMetrics } from '../audience/a
 import { BriefModule, BriefService } from '../brief/brief.module'
 import { isCreator, Writer, type AuthedRequest, type WriteContext } from '../common/actor'
 import type { CollectionService } from '../common/collection.service'
+import { CampaignsModule, CampaignsService } from '../campaigns/campaigns.module'
+import { CouponsModule, CouponsService, RedemptionsService } from '../coupons/coupons.module'
+import { BriefsService, CaptionsService, CreativeModule, HooksService, ScriptsService } from '../creative/creative.module'
 import { ContentModule, ContentService } from '../content/content.module'
 import { AuditService } from '../db/audit.service'
 import { Store } from '../db/store'
@@ -86,11 +90,18 @@ export class StateService {
     private readonly tasks: TasksService,
     private readonly checkins: CheckInsService,
     private readonly reports: ReportsService,
+    private readonly coupons: CouponsService,
+    private readonly redemptions: RedemptionsService,
+    private readonly campaigns: CampaignsService,
+    private readonly briefs: BriefsService,
+    private readonly hooks: HooksService,
+    private readonly scripts: ScriptsService,
+    private readonly captions: CaptionsService,
   ) {}
 
   /** Everything the dashboard needs in one read. */
   async state() {
-    const [profile, brief, settings, content, engagements, keywords, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, tiktokVault] = await Promise.all([
+    const [profile, brief, settings, content, engagements, keywords, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, coupons, redemptions, deliveries, briefs, hooks, scripts, captions, tiktokVault] = await Promise.all([
       this.profiles.find(),
       this.brief.get(),
       this.settings.get(),
@@ -105,9 +116,16 @@ export class StateService {
       this.tasks.list(),
       this.checkins.list(),
       this.handoffs.list(),
+      this.coupons.list(),
+      this.redemptions.list(),
+      this.campaigns.list(),
+      this.briefs.list(),
+      this.hooks.list(),
+      this.scripts.list(),
+      this.captions.list(),
       this.audience.getVault(),
     ])
-    return { initialized: !!profile, profile, brief, settings, content, engagements, keywords, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, tiktokVault }
+    return { initialized: !!profile, profile, brief, settings, content, engagements, keywords, resources, snapshots, experiments, reports, leads, tasks, checkins, handoffs, coupons, redemptions, deliveries, drafts: { briefs, hooks, scripts, captions }, tiktokVault }
   }
 
   /** One-time import. Existing ids are never overwritten; the receipt lists what was inserted and skipped. */
@@ -126,7 +144,8 @@ export class StateService {
     const lists: [keyof ImportDto, CollectionService<never>, new () => object, (raw: Record<string, unknown>) => object][] = [
       ['content', this.content as never, CreateContentDto, (r) => r],
       ['engagements', this.engagement as never, CreateEngagementDto, (r) => r],
-      ['keywords', this.keywords as never, CreateKeywordDto, (r) => r],
+      // Auto-send never arrives through a backup: the creator switches it on in the dashboard.
+      ['keywords', this.keywords as never, CreateKeywordDto, ({ autoSend: _s, autoSendText: _t, autoSendAt: _a, ...r }) => r],
       ['resources', this.resources as never, CreateResourceDto, (r) => r],
       ['snapshots', this.audience as never, CreateSnapshotDto, toSnapshot],
       ['experiments', this.experiments as never, CreateExperimentDto, (r) => r],
@@ -135,6 +154,7 @@ export class StateService {
       ['tasks', this.tasks as never, CreateTaskDto, (r) => r],
       ['checkins', this.checkins as never, CreateCheckInDto, (r) => r],
       ['handoffs', this.handoffs as never, CreateHandoffDto, toHandoff],
+      ['coupons', this.coupons as never, CreateCouponDto, (r) => r],
     ]
     const planned = lists.flatMap(([key, service, dto, map]) =>
       ((body[key] as Record<string, unknown>[] | undefined) ?? []).map((raw, i) => {
@@ -218,7 +238,7 @@ export class StateController {
 }
 
 @Module({
-  imports: [ProfilesModule, BriefModule, AudienceModule, ContentModule, HandoffsModule, ExperimentsModule, EngagementModule, LeadsModule, WorkspaceModule],
+  imports: [ProfilesModule, BriefModule, AudienceModule, ContentModule, HandoffsModule, ExperimentsModule, EngagementModule, LeadsModule, WorkspaceModule, CouponsModule, CampaignsModule, CreativeModule],
   controllers: [StateController],
   providers: [StateService],
 })

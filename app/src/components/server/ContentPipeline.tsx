@@ -11,7 +11,7 @@ export async function ContentPipeline() {
   return (
     <section aria-label="Content pipeline" className="mb-6 flex flex-wrap gap-2 text-xs">
       {(Object.keys(CONTENT_STATUS) as ContentStatus[]).map((s) => (
-        <span key={s} className="rounded-full border border-ink-600 bg-ink-900 px-3 py-1 text-muted">
+        <span key={s} className="well rounded-full border border-ink-600/50 px-3 py-1 text-muted">
           {CONTENT_STATUS[s]} <span className="font-mono text-fg">{counts[s] ?? 0}</span>
         </span>
       ))}

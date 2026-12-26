@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, UnauthorizedException, type CanActivate
 import { ROUTES, rolesFor, type RouteSpec } from '@growth-os/contracts'
 import type { Response } from 'express'
 import type { AuthedRequest } from '../common/actor'
+import { enterTenant } from '../common/tenant'
 import { CredentialsService } from './credentials.service'
 
 export const CHALLENGE = 'Basic realm="Growth OS", charset="UTF-8"'
@@ -31,6 +32,7 @@ export class AuthGuard implements CanActivate {
     if (!spec) throw new ForbiddenException('This route is not in the API contract.')
     if (actor.scope === 'mcp' && spec.path !== '/mcp') throw new ForbiddenException('This key only works on /mcp.')
     if (!rolesFor(spec).includes(actor.role)) throw new ForbiddenException(`The ${actor.role} role cannot call ${spec.method} ${spec.path}.`)
+    enterTenant(actor.tenant)
     // The dashboard identifies itself so writes are attributed to it rather than to a manual API call.
     req.actor = actor.role === 'creator' && req.header('x-growth-client') === 'dashboard' ? { ...actor, name: 'dashboard' } : actor
     return true

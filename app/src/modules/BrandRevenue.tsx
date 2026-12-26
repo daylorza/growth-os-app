@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { Badge, Button, Card, CardTitle, ConfirmButton, Drawer, Empty, Field, Input, Mono, Notice, PageHeader, Select, Stat, Textarea } from '../components/ui'
 import { today } from '../lib/dates'
 import { ENGAGEMENT_PLATFORM, LEAD_STATUS, LEAD_TYPE, UNKNOWN } from '../lib/labels'
+import { Coupons } from './Coupons'
 import { nextId } from '../lib/rules'
 import { patch, remove, upsert, useAppState } from '../lib/store'
 import type { Lead, LeadStatus } from '../lib/types'
@@ -29,9 +30,11 @@ export default function BrandRevenue() {
 
   return (
     <>
-      <PageHeader eyebrow="Brand & Revenue" title={`${s.profile.company || 'Brand'} leads and partnerships`} right={<Button variant="primary" onClick={create}><Plus size={16} /> New lead</Button>}>
+      <PageHeader eyebrow="Leads & Coupons" title={`${s.profile.company || 'Brand'} leads and partnerships`} right={<Button variant="primary" onClick={create}><Plus size={16} /> New lead</Button>}>
         Relationships first. {s.profile.creatorName} handles every reply to a lead. No prices, contracts or delivery promises without {s.profile.creatorName}.
       </PageHeader>
+
+      <Coupons />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Qualified inquiries" value={qualified} />
@@ -51,9 +54,9 @@ export default function BrandRevenue() {
               </div>
               <div className="flex flex-col gap-2">
                 {items.map((l) => (
-                  <button key={l.id} onClick={() => setOpenId(l.id)} className="rounded-xl border border-ink-600 bg-ink-800 p-3 text-left text-sm hover:border-accent/40">
+                  <button key={l.id} onClick={() => setOpenId(l.id)} className="glass edge rounded-2xl p-3 text-left text-sm hover:brightness-110">
                     <div className="flex items-center gap-2"><Mono>{l.id}</Mono><Badge tone="accent">{LEAD_TYPE[l.type]}</Badge></div>
-                    <div className="mt-1.5 truncate">{l.handle ? `@${l.handle.replace(/^@/, '')}` : 'Unnamed'}</div>
+                    <div className="mt-1.5 truncate">{l.handle ? l.handle.includes('@') ? l.handle : `@${l.handle}` : 'Unnamed'}</div>
                     <div className="mt-1 line-clamp-2 text-xs text-muted">{l.summary || '—'}</div>
                   </button>
                 ))}

@@ -59,6 +59,21 @@
           "creative"
         ]
       },
+      "AutoDeliveryDto": {
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "type": "object",
+        "required": [
+          "on"
+        ]
+      },
       "BriefFieldDto": {
         "properties": {
           "key": {
@@ -316,11 +331,68 @@
             "type": "array",
             "maxItems": 3
           },
+          "leadHook": {
+            "type": "string",
+            "enum": [
+              "curiosity",
+              "opinion",
+              "outcome"
+            ]
+          },
+          "learnedFrom": {
+            "type": "string",
+            "maxLength": 200
+          },
           "demo": {
             "type": "boolean"
           }
         },
         "type": "object"
+      },
+      "CreateCouponDto": {
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+            "type": "string"
+          },
+          "code": {
+            "pattern": "^[A-Za-z0-9_-]{3,40}$",
+            "type": "string"
+          },
+          "contentItemId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+            "type": "string"
+          },
+          "offer": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "percentOff": {
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "UNKNOWN"
+                ]
+              }
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "demo": {
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "contentItemId"
+        ]
       },
       "CreateCreativeBriefDto": {
         "properties": {
@@ -466,6 +538,25 @@
           "updatedAt": {
             "type": "string",
             "maxLength": 5000
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "inbound",
+              "outreach"
+            ]
+          },
+          "postUrl": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "searchTerm": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "sendAfter": {
+            "type": "string",
+            "maxLength": 40
           },
           "demo": {
             "type": "boolean"
@@ -766,6 +857,61 @@
         },
         "type": "object"
       },
+      "CreateRedemptionDto": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "customer": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "amount": {
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "UNKNOWN"
+                ]
+              }
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 10
+          },
+          "at": {
+            "oneOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "format": "date-time",
+                "type": "string"
+              }
+            ]
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "externalId": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "source"
+        ]
+      },
       "CreateReportDto": {
         "properties": {
           "id": {
@@ -975,6 +1121,42 @@
           "decision"
         ]
       },
+      "DeliveryPermitDto": {
+        "properties": {
+          "engagementId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "engagementId"
+        ]
+      },
+      "DeliveryResultDto": {
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "delivered",
+              "not_delivered"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "type": "object",
+        "required": [
+          "result",
+          "text"
+        ]
+      },
       "HandoffQuery": {
         "properties": {
           "acknowledged": {
@@ -998,6 +1180,30 @@
           }
         },
         "type": "object"
+      },
+      "HookQuery": {
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "tiktok",
+              "x",
+              "threads"
+            ]
+          },
+          "checkpoint": {
+            "type": "string",
+            "enum": [
+              "h24",
+              "h72",
+              "d7"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "platform"
+        ]
       },
       "ImportDto": {
         "properties": {
@@ -1051,6 +1257,10 @@
             "type": "array"
           },
           "handoffs": {
+            "items": {},
+            "type": "array"
+          },
+          "coupons": {
             "items": {},
             "type": "array"
           },
@@ -1397,6 +1607,48 @@
             "type": "array",
             "maxItems": 3
           },
+          "leadHook": {
+            "type": "string",
+            "enum": [
+              "curiosity",
+              "opinion",
+              "outcome"
+            ]
+          },
+          "learnedFrom": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "demo": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "PartialCreateCouponDto": {
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+            "type": "string"
+          },
+          "code": {
+            "pattern": "^[A-Za-z0-9_-]{3,40}$",
+            "type": "string"
+          },
+          "contentItemId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$",
+            "type": "string"
+          },
+          "offer": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "percentOff": {
+            "$ref": "#/components/schemas/Object"
+          },
+          "active": {
+            "type": "boolean"
+          },
           "demo": {
             "type": "boolean"
           }
@@ -1543,6 +1795,25 @@
           "updatedAt": {
             "type": "string",
             "maxLength": 5000
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "inbound",
+              "outreach"
+            ]
+          },
+          "postUrl": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "searchTerm": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "sendAfter": {
+            "type": "string",
+            "maxLength": 40
           },
           "demo": {
             "type": "boolean"
@@ -2042,6 +2313,10 @@
             "$ref": "#/components/schemas/TargetMetricsDto",
             "type": "object"
           },
+          "checkpoints": {
+            "$ref": "#/components/schemas/TargetCheckpointsDto",
+            "type": "object"
+          },
           "retry": {
             "type": "boolean"
           }
@@ -2111,6 +2386,24 @@
           },
           "planChecks": {
             "type": "object"
+          },
+          "searchTerms": {
+            "items": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20
+          },
+          "replyGapMinutes": {
+            "maximum": 1440,
+            "type": "number",
+            "minimum": 5
+          },
+          "replyDailyCap": {
+            "maximum": 50,
+            "type": "number",
+            "minimum": 1
           }
         },
         "type": "object",
@@ -2161,6 +2454,56 @@
         "required": [
           "platform"
         ]
+      },
+      "TargetCheckpointDto": {
+        "properties": {
+          "measuredAt": {
+            "oneOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "format": "date-time",
+                "type": "string"
+              }
+            ]
+          },
+          "ageHours": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/TargetMetricDto"
+            },
+            "type": "array",
+            "maxItems": 50
+          }
+        },
+        "type": "object",
+        "required": [
+          "measuredAt",
+          "ageHours",
+          "values"
+        ]
+      },
+      "TargetCheckpointsDto": {
+        "properties": {
+          "h24": {
+            "$ref": "#/components/schemas/TargetCheckpointDto",
+            "type": "object"
+          },
+          "h72": {
+            "$ref": "#/components/schemas/TargetCheckpointDto",
+            "type": "object"
+          },
+          "d7": {
+            "$ref": "#/components/schemas/TargetCheckpointDto",
+            "type": "object"
+          }
+        },
+        "type": "object"
       },
       "TargetMetricDto": {
         "properties": {
@@ -2280,6 +2623,19 @@
           "videos",
           "audience"
         ]
+      },
+      "WeekQuery": {
+        "properties": {
+          "from": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "to": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          }
+        },
+        "type": "object"
       }
     }
   },
@@ -5050,6 +5406,546 @@
         }
       }
     },
+    "/api/engagement-queue/{id}/grounding": {
+      "get": {
+        "tags": [
+          "engagement-queue"
+        ],
+        "summary": "What a draft for this person may stand on: history, campaign, resource, verified facts and approved replies as voice",
+        "operationId": "getApiEngagementQueueIdGrounding",
+        "x-roles": [
+          "creator",
+          "analyst",
+          "creative"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/keywords/{id}/auto-delivery": {
+      "post": {
+        "tags": [
+          "keywords"
+        ],
+        "summary": "Switch a campaign's automatic DM on or off (the creator, signed in, never a key)",
+        "operationId": "postApiKeywordsIdAutoDelivery",
+        "x-roles": [
+          "creator"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutoDeliveryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "400": {
+            "description": "Validation failed or a draft-only rule was broken"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/campaign-deliveries": {
+      "get": {
+        "tags": [
+          "campaign-deliveries"
+        ],
+        "summary": "Every automatic campaign DM: who, when, which post, and the exact text",
+        "operationId": "getApiCampaignDeliveries",
+        "x-roles": [
+          "creator",
+          "analyst",
+          "creative"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/campaign-deliveries/permits": {
+      "post": {
+        "tags": [
+          "campaign-deliveries"
+        ],
+        "summary": "Ask for a single-use permit for one campaign's exact DM (creative agent). Refused unless auto-send is on and every check passes",
+        "operationId": "postApiCampaignDeliveriesPermits",
+        "x-roles": [
+          "creative"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryPermitDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "400": {
+            "description": "Validation failed or a draft-only rule was broken"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/campaign-deliveries/{id}/result": {
+      "post": {
+        "tags": [
+          "campaign-deliveries"
+        ],
+        "summary": "Record what happened to a permitted DM (creative agent)",
+        "operationId": "postApiCampaignDeliveriesIdResult",
+        "x-roles": [
+          "creative"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryResultDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "400": {
+            "description": "Validation failed or a draft-only rule was broken"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/coupons": {
+      "get": {
+        "tags": [
+          "coupons"
+        ],
+        "summary": "List coupons",
+        "operationId": "getApiCoupons",
+        "x-roles": [
+          "creator",
+          "analyst",
+          "creative"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "coupons"
+        ],
+        "summary": "Create a coupons item",
+        "operationId": "postApiCoupons",
+        "x-roles": [
+          "creator",
+          "analyst",
+          "creative"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCouponDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "400": {
+            "description": "Validation failed or a draft-only rule was broken"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/coupons/{id}": {
+      "patch": {
+        "tags": [
+          "coupons"
+        ],
+        "summary": "Update a coupons item",
+        "operationId": "patchApiCouponsId",
+        "x-roles": [
+          "creator",
+          "analyst",
+          "creative"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartialCreateCouponDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "400": {
+            "description": "Validation failed or a draft-only rule was broken"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "coupons"
+        ],
+        "summary": "Delete a coupons item (creator only)",
+        "operationId": "deleteApiCouponsId",
+        "x-roles": [
+          "creator",
+          "analyst",
+          "creative"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/redemptions": {
+      "get": {
+        "tags": [
+          "redemptions"
+        ],
+        "summary": "Coupon redemptions, each with the video and lead it belongs to",
+        "operationId": "getApiRedemptions",
+        "x-roles": [
+          "creator",
+          "analyst",
+          "creative"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "redemptions"
+        ],
+        "summary": "Record a redemption and open its lead (creator or the Stripe connector). Idempotent by externalId",
+        "operationId": "postApiRedemptions",
+        "x-roles": [
+          "creator"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRedemptionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "400": {
+            "description": "Validation failed or a draft-only rule was broken"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/insights/hooks": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "Which hook format wins on one platform at 24h, 72h or 7 days",
+        "operationId": "getApiInsightsHooks",
+        "x-roles": [
+          "creator",
+          "analyst",
+          "creative"
+        ],
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tiktok",
+                "x",
+                "threads"
+              ]
+            }
+          },
+          {
+            "name": "checkpoint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "h24",
+                "h72",
+                "d7"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/insights/weekly": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "What grew, what flopped and what to make next, per platform",
+        "operationId": "getApiInsightsWeekly",
+        "x-roles": [
+          "creator",
+          "analyst",
+          "creative"
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/insights/next-brief": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "The next brief from this platform's best measured post, or null",
+        "operationId": "getApiInsightsNextBrief",
+        "x-roles": [
+          "creator",
+          "analyst",
+          "creative"
+        ],
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tiktok",
+                "x",
+                "threads"
+              ]
+            }
+          },
+          {
+            "name": "checkpoint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "h24",
+                "h72",
+                "d7"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
     "/api/settings": {
       "get": {
         "tags": [
@@ -5165,7 +6061,7 @@
         "tags": [
           "events"
         ],
-        "summary": "Send measure_request for posts published 24h or 72h ago (scheduler)",
+        "summary": "Send measure_request for posts published 24h, 72h or 7 days ago (scheduler)",
         "operationId": "postApiDispatchMeasureRequests",
         "x-roles": [
           "creator",
@@ -5215,6 +6111,30 @@
         ],
         "summary": "Send engagement_sweep to the creative agent: new TikTok, Threads and Instagram engagement into the queue, one per 4-hour UTC window (scheduler)",
         "operationId": "postApiDispatchEngagementSweep",
+        "x-roles": [
+          "creator",
+          "worker"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK. Stored documents include `id` and `_meta` (who wrote it, when, from where)."
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Role or collection ownership does not allow this"
+          }
+        }
+      }
+    },
+    "/api/dispatch/target-discovery": {
+      "post": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Ask the creative agent for fresh Threads targets with grounded drafts, once a day (scheduler)",
+        "operationId": "postApiDispatchTargetDiscovery",
         "x-roles": [
           "creator",
           "worker"

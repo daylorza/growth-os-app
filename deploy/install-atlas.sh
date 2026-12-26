@@ -9,7 +9,7 @@
 #   growth-os-api.service            NestJS API, 127.0.0.1:8767 only
 #   growth-os-web.service            Next.js dashboard + /api pass-through, BIND_HOST:8766 (tailnet only)
 #   growth-os-dispatch-daily.timer   daily_audit to the analyst       (installed, NOT enabled)
-#   growth-os-dispatch-measure.timer measure_request at 24h / 72h     (installed, NOT enabled)
+#   growth-os-dispatch-measure.timer measure_request at 24h / 72h / 7d(installed, NOT enabled)
 #   growth-os-dispatch-x.timer       x_refresh every 4 to 6 hours     (installed, NOT enabled)
 #   growth-os-dispatch-weekly.timer  weekly_refresh Sun 8 PM ET       (installed, NOT enabled)
 #   growth-os-dispatch-sweep.timer   engagement_sweep every 4 to 6 hours (installed, NOT enabled)
@@ -19,6 +19,10 @@
 #   growth-os-threads-pull.timer     read-only Threads replies into the queue, every 4 hours (installed, NOT enabled)
 #   growth-os-buffer-channels.service lists the Buffer organization and channels into the journal (run by hand)
 #   growth-os-buffer-sync.timer      schedules creator-approved platform versions in Buffer, every 5 min (installed, NOT enabled)
+#   growth-os-buffer-inbox.timer     Buffer Community inbox into the queue, every 30 min (installed, NOT enabled)
+#   growth-os-threads-discover.timer Threads keyword search for reply targets, daily (installed, NOT enabled)
+#   growth-os-dispatch-discover.timer target_discovery to the creative agent, daily (installed, NOT enabled)
+#   growth-os-stripe-pull.timer      read-only coupon redemptions from Stripe, every 15 min (installed, NOT enabled)
 #   growth-os-deploy.timer           deploy/update-atlas.sh every 5 min: CI-green origin/main only (installed, NOT enabled)
 # Secrets (passwords, per-role keys) are generated on first run, written only into the root-owned unit
 # files (chmod 600) and never printed. Re-running keeps existing secrets and any webhook values
@@ -126,6 +130,8 @@ Environment=GROWTH_OS_WORKER_KEY=$WORKER_KEY
 Environment=GROWTH_OS_WORKER_NAME=$WORKER_NAME
 Environment=GROWTH_OS_CONNECTOR_KEY=$CONNECTOR_KEY
 Environment=GROWTH_OS_CONNECTOR_NAME=$CONNECTOR_NAME
+# Optional client workspaces, written on the host only (readable by $APP_USER). No file: one workspace.
+Environment=GROWTH_OS_TENANTS_FILE=/var/lib/growth-os/tenants.json
 # The analyst's listener (URL and sender key from its routine panel), added on the host only.
 Environment=ANALYST_WEBHOOK_URL=$ANALYST_WEBHOOK_URL
 Environment=ANALYST_WEBHOOK_KEY=$ANALYST_WEBHOOK_KEY
@@ -373,7 +379,7 @@ EOF
 
 # Buffer: the one publish path. BUFFER_API_KEY (and any BUFFER_ORGANIZATION_ID / BUFFER_CHANNEL_* overrides) live in
 # /etc/growth-os/buffer.env (root only, written on the host by the creator); this script never reads or prints them.
-for mode in channels sync; do
+for mode in channels sync inbox; do
 cat > "$UNITS/growth-os-buffer-$mode.service" <<EOF
 [Unit]
 Description=Growth OS Buffer connector: $mode (schedules only creator-approved platform versions)
@@ -402,6 +408,87 @@ OnCalendar=*:0/5
 WantedBy=timers.target
 EOF
 
+cat > "$UNITS/growth-os-buffer-inbox.timer" <<EOF
+[Unit]
+Description=Growth OS Buffer Community inbox into the engagement queue, every 30 minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=30min
+
+[Install]
+WantedBy=timers.target
+EOF
+
+# Threads keyword search for reply targets. Needs THREADS_KEYWORD_SEARCH=1 in /etc/growth-os/threads.env, after Meta approved the app.
+sed -e 's/pull of replies to recent posts into the engagement queue/search for new reply targets/' -e 's/threads-connector.js pull/threads-connector.js discover/' "$UNITS/growth-os-threads-pull.service" > "$UNITS/growth-os-threads-discover.service"
+cat > "$UNITS/growth-os-threads-discover.timer" <<EOF
+[Unit]
+Description=Growth OS Threads reply targets, daily before the drafting request
+
+[Timer]
+OnCalendar=*-*-* 09:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+cat > "$UNITS/growth-os-dispatch-discover.service" <<EOF
+[Unit]
+Description=Growth OS target_discovery to the creative agent
+After=growth-os-api.service
+
+[Service]
+Type=oneshot
+User=$APP_USER
+WorkingDirectory=$APP_DIR/server
+Environment=GROWTH_OS_API=http://127.0.0.1:$API_PORT
+Environment=GROWTH_OS_WORKER_KEY=$WORKER_KEY
+ExecStart=$NODE dist/worker/dispatch-worker.js discover
+EOF
+
+cat > "$UNITS/growth-os-dispatch-discover.timer" <<EOF
+[Unit]
+Description=Growth OS target_discovery, daily 10:00 UTC
+
+[Timer]
+OnCalendar=*-*-* 10:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+# Stripe: read-only. STRIPE_RESTRICTED_KEY lives in /etc/growth-os/stripe.env (root only, written on the host by the
+# creator); this script never reads or prints it.
+cat > "$UNITS/growth-os-stripe-pull.service" <<EOF
+[Unit]
+Description=Growth OS Stripe connector: read-only pull of coupon redemptions
+After=network-online.target growth-os-api.service
+
+[Service]
+Type=oneshot
+User=$APP_USER
+WorkingDirectory=$APP_DIR/server
+EnvironmentFile=-/etc/growth-os/stripe.env
+Environment=GROWTH_OS_API=http://127.0.0.1:$API_PORT
+Environment=GROWTH_OS_CREATOR_KEY=$CREATOR_KEY
+ExecStart=$NODE dist/worker/stripe-connector.js pull
+EOF
+
+cat > "$UNITS/growth-os-stripe-pull.timer" <<EOF
+[Unit]
+Description=Growth OS Stripe redemptions, every 15 minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
+EOF
+
 # The xAI fallback was removed: the analyst agent is the only path that reads X.
 rm -f "$UNITS/growth-os-xai-fallback.service"
 
@@ -411,5 +498,5 @@ systemctl daemon-reload
 systemctl enable --now growth-os-mongo.service growth-os-api.service growth-os-web.service
 systemctl restart growth-os-api.service growth-os-web.service
 echo "Installed. Web: http://$BIND_HOST:$WEB_PORT  API (local): 127.0.0.1:$API_PORT"
-echo "Timers installed, not enabled: growth-os-dispatch-daily.timer, growth-os-dispatch-measure.timer, growth-os-dispatch-x.timer, growth-os-dispatch-weekly.timer, growth-os-dispatch-sweep.timer, growth-os-tiktok-pull.timer, growth-os-threads-pull.timer, growth-os-buffer-sync.timer, growth-os-deploy.timer"
+echo "Timers installed, not enabled: growth-os-dispatch-daily.timer, growth-os-dispatch-measure.timer, growth-os-dispatch-x.timer, growth-os-dispatch-weekly.timer, growth-os-dispatch-sweep.timer, growth-os-tiktok-pull.timer, growth-os-threads-pull.timer, growth-os-buffer-sync.timer, growth-os-buffer-inbox.timer, growth-os-threads-discover.timer, growth-os-dispatch-discover.timer, growth-os-stripe-pull.timer, growth-os-deploy.timer"
 echo "Creator login: user $CREATOR_USER. Password and per-role keys are in $UNITS/growth-os-api.service (root only)."

@@ -37,13 +37,16 @@ export interface EndpointState extends Collections {
   settings: AppState['settings'] | null
   snapshots: ServerSnapshot[]
   handoffs: ApiHandoff[]
+  redemptions?: AppState['redemptions']
+  deliveries?: AppState['deliveries']
+  drafts?: AppState['drafts']
   tiktokVault: TikTokSnapshot | null
 }
 
 /** Dashboard follower snapshots are the subset with an observed follower count. Other metrics stay on the server. */
 export const toFollowerSnapshot = (s: ServerSnapshot): FollowerSnapshot | null =>
   typeof s.metrics.followers === 'number'
-    ? { id: s.id, platform: s.platform, date: s.date, count: s.metrics.followers, source: s.source, verified: s.verified, ...(s.demo ? { demo: true } : {}) }
+    ? { id: s.id, platform: s.platform, date: s.date, count: s.metrics.followers, source: s.source, verified: s.verified, ...(typeof s.metrics.views28d === 'number' ? { views28d: s.metrics.views28d } : {}), ...(typeof s.metrics.engagementRate === 'number' ? { engagementRate: s.metrics.engagementRate } : {}), ...(s.demo ? { demo: true } : {}) }
     : null
 
 /** The API's handoff (contentItemId, body, acknowledgedAt) as the dashboard's log entry. */
@@ -80,6 +83,10 @@ export function fromEndpoint(s: EndpointState, base: AppState): { state: AppStat
       tasks: s.tasks,
       checkins: s.checkins,
       handoffs: s.handoffs.map(toDashboardHandoff),
+      coupons: s.coupons ?? [],
+      redemptions: s.redemptions ?? [],
+      deliveries: s.deliveries ?? [],
+      drafts: s.drafts ?? base.drafts,
     },
     private: { tiktok: s.tiktokVault ?? undefined, masterPrompt },
   }
@@ -97,6 +104,7 @@ export const ENDPOINTS: Record<CollectionKey, string> = {
   tasks: '/api/tasks',
   checkins: '/api/checkins',
   handoffs: '/api/handoffs',
+  coupons: '/api/coupons',
 }
 
 export interface Op {
@@ -111,12 +119,19 @@ const strip = (item: object) => {
   return rest
 }
 
+/** Auto-send is switched through its own call, by the creator signed in; an edit never carries it. */
+const fields = (key: CollectionKey, item: object) => {
+  const rest = strip(item)
+  if (key === 'keywords') for (const k of ['autoSend', 'autoSendText', 'autoSendAt']) delete rest[k]
+  return rest
+}
+
 const createBody = (key: CollectionKey, item: object) => {
   if (key === 'handoffs') {
     const h = item as Handoff
     return { id: h.id, contentItemId: h.itemId, from: h.from, to: h.to, type: h.type ?? 'question', body: h.message, refs: h.refs ?? [], createdAt: h.createdAt, ...(h.demo ? { demo: true } : {}) }
   }
-  if (key !== 'snapshots') return strip(item)
+  if (key !== 'snapshots') return fields(key, item)
   const s = item as FollowerSnapshot
   return { id: s.id, platform: s.platform, date: s.date, source: s.source || 'Manual', sourceType: 'manual', metrics: { followers: s.count }, verified: s.verified, ...(s.demo ? { demo: true } : {}) }
 }
@@ -125,8 +140,8 @@ const createBody = (key: CollectionKey, item: object) => {
 export function diff(prev: AppState, next: AppState): Op[] {
   const ops: Op[] = []
   if (!same(prev.profile, next.profile)) ops.push({ method: 'PUT', path: '/api/profile', body: next.profile })
-  const fields = (Object.keys(next.brief) as BriefKey[]).filter((k) => !same(prev.brief[k], next.brief[k])).map((key) => ({ key, value: next.brief[key].value, verified: next.brief[key].verified }))
-  if (fields.length) ops.push({ method: 'PATCH', path: '/api/brief', body: { fields } })
+  const brief = (Object.keys(next.brief) as BriefKey[]).filter((k) => !same(prev.brief[k], next.brief[k])).map((key) => ({ key, value: next.brief[key].value, verified: next.brief[key].verified }))
+  if (brief.length) ops.push({ method: 'PATCH', path: '/api/brief', body: { fields: brief } })
   if (!same(prev.settings, next.settings)) ops.push({ method: 'PUT', path: '/api/settings', body: next.settings })
 
   for (const key of Object.keys(ENDPOINTS) as CollectionKey[]) {
@@ -144,7 +159,7 @@ export function diff(prev: AppState, next: AppState): Op[] {
           if (item.acknowledged && !old.acknowledged) ops.push({ method: 'POST', path: `${path}/${encodeURIComponent(id)}/ack` })
           continue
         }
-        const changes = Object.fromEntries(Object.entries(strip(item)).filter(([k, v]) => k !== 'id' && !same(old[k], v)))
+        const changes = Object.fromEntries(Object.entries(fields(key, item)).filter(([k, v]) => k !== 'id' && !same(old[k], v)))
         if (Object.keys(changes).length) ops.push({ method: 'PATCH', path: `${path}/${encodeURIComponent(id)}`, body: changes })
       }
     }
