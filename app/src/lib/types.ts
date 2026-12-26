@@ -222,6 +222,15 @@ export interface FollowerSnapshot {
   /** Other metrics observed with this snapshot. Absent: UNKNOWN. */
   views28d?: number
   engagementRate?: number
+  /** The date as known when it is not one exact day, e.g. "November 2026". `date` then only sorts it. */
+  dateLabel?: string
+  /** The count was read as "about". */
+  approx?: boolean
+  /** Which count this is when a platform shows more than one. */
+  reading?: string
+  /** Other totals and period figures, exactly as the platform displayed them (often rounded). */
+  totals?: Record<string, string>
+  periods?: { label: string; from: string; to: string; values: Record<string, string> }[]
   demo?: boolean
 }
 

@@ -1,11 +1,13 @@
 import { createContext, useContext, useSyncExternalStore } from 'react'
 import { today } from './dates'
-import { privateWorkspace, setPrivateData, type PrivateData } from './private'
+import { privateWorkspace, sampleMode, setPrivateData, type PrivateData } from './private'
 import { diff, fetchState, fromEndpoint, send, type EndpointState } from './remote'
-import { createBlankSeed, createSeed, migrateState, type Migrations } from './seed'
+import { createBlankSeed, createSeed, migrateState, realOnly, type Migrations } from './seed'
 import type { AppState, CollectionKey } from './types'
 
-const KEY = 'growth-os:v1'
+const REAL_KEY = 'growth-os:v1'
+/** The sample keeps its own copy, so trying it never touches real data. */
+const KEY = () => (sampleMode() ? `${REAL_KEY}:sample` : REAL_KEY)
 /** Offline copy of the endpoint's data. Never the source of truth: read-only when the endpoint is unreachable. */
 const CACHE_KEY = 'growth-os:v1:endpoint-cache'
 /** Storage keys used by older builds, listed in the private workspace's migrations. */
@@ -15,7 +17,7 @@ const legacyKeys = () => (privateWorkspace() as { migrations?: Migrations } | un
  * Where data lives:
  * - local: this browser's localStorage (no endpoint configured, e.g. the public demo or dev).
  * - endpoint: the Growth OS API is the source of truth; edits are sent as REST calls.
- * - empty: the endpoint has no workspace yet (run the migration). Shows the sample, saves nothing.
+ * - empty: the endpoint has no workspace yet (run the migration). Shows an empty dashboard, saves nothing.
  * - offline: the endpoint is unreachable; the last cached copy is shown read-only.
  */
 export type SyncMode = 'local' | 'endpoint' | 'empty' | 'offline'
@@ -36,10 +38,11 @@ export interface SyncStatus {
 
 function loadLocal(): AppState | null {
   try {
-    const raw = localStorage.getItem(KEY) ?? legacyKeys().map((k) => localStorage.getItem(k)).find(Boolean)
+    const raw = localStorage.getItem(KEY()) ?? legacyKeys().map((k) => localStorage.getItem(k)).find(Boolean)
     if (raw) {
       const parsed = JSON.parse(raw) as AppState
-      if (parsed.version === 1) return migrateState(parsed as AppState & Record<string, unknown>, createSeed())
+      // Older builds saved the sample under the same key. It is not this person's data.
+      if (parsed.version === 1 && !!parsed.profile?.sample === sampleMode()) return realOnly(migrateState(parsed as AppState & Record<string, unknown>, createSeed()))
     }
   } catch {
     /* fall through to a fresh seed */
@@ -67,14 +70,14 @@ function applyEndpoint(s: EndpointState) {
   const base = s.profile ? createBlankSeed(s.profile, state?.settings.campaignStart) : createSeed()
   const mapped = fromEndpoint(s, { ...base, tiktokImport: state?.tiktokImport ?? null })
   setPrivateData(mapped.private)
-  state = synced = mapped.state
+  state = synced = realOnly(mapped.state)
   if (hasStorage())
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify(s))
     } catch {
       /* cache is best-effort */
     }
-  return mapped.state
+  return state
 }
 
 /** The state the server rendered with. Pure (no localStorage), so server and client hydrate identically. */
@@ -87,7 +90,7 @@ export function initialView(initial: InitialData): AppState {
     const base = createBlankSeed(initial.state.profile!, initial.today)
     const mapped = fromEndpoint(initial.state, base)
     setPrivateData(mapped.private)
-    return mapped.state
+    return realOnly(mapped.state)
   }
   setPrivateData({})
   return createSeed(initial.today)
@@ -186,7 +189,7 @@ function commit(next: AppState) {
     return
   }
   try {
-    localStorage.setItem(KEY, JSON.stringify(state))
+    localStorage.setItem(KEY(), JSON.stringify(state))
   } catch {
     /* storage full or unavailable: keep in memory */
   }

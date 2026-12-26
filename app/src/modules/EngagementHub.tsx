@@ -10,7 +10,7 @@ import { cx } from '../lib/cx'
 import { nowStamp, shortDateTime, today } from '../lib/dates'
 import { CATEGORY, ENGAGEMENT_PLATFORM, NEEDS_ACTION, REPLY_CHANNEL, REPLY_STATUS } from '../lib/labels'
 import { alreadyHandled, campaignFor, channelFor, earlierContact, fillTemplate, isPostLink, isRepeatReply, keywordActivationError, matchKeywords, nextId, replyApproveError, replyRiskWarnings, sameRecipient } from '../lib/rules'
-import { getState, patch, remove, upsert, useAppState } from '../lib/store'
+import { getState, patch, remove, upsert, useAppState, useSyncStatus } from '../lib/store'
 import type { CommentCategory, Engagement, EngagementPlatform, KeywordRule, LeadType, ReplyChannel, ReplyStatus, Resource } from '../lib/types'
 
 import { AutoSend, DeliveryLog, ReplySettings } from './Campaigns'
@@ -28,10 +28,12 @@ export default function EngagementHub() {
   const [channel, setChannel] = useState<EngagementPlatform | 'all'>('all')
   const inTab = (e: Engagement, t: (typeof TABS)[string]) => t.statuses.includes(e.status) && (!t.kind || (e.kind ?? 'inbound') === t.kind)
 
+  const [more, setMore] = useState(false)
   // A link to one item (search, the waiting list) opens the tab that holds it.
   useEffect(() => {
     const open = () => {
       const id = decodeURIComponent(window.location.hash.slice(1))
+      if (id === 'campaigns') setMore(true)
       const e = getState().engagements.find((x) => x.id === id)
       if (e) {
         setChannel('all')
@@ -51,7 +53,7 @@ export default function EngagementHub() {
   return (
     <>
       <PageHeader eyebrow="Inbox" title="Everyone who needs an answer">
-        One queue for TikTok, Threads, X and Instagram, including Buffer's inbox. Approve a reply, then post it yourself or send it via {s.profile.agents.creative.name}. Approved replies go out a few at a time.
+        One queue for TikTok, Threads, X and Instagram, including Buffer's inbox. Approve a reply, then post it yourself.
       </PageHeader>
 
       <Card>
@@ -63,7 +65,7 @@ export default function EngagementHub() {
         </div>
         {list.length === 0 ? (
           <Empty title={tab === 'todo' ? 'Inbox clear' : 'Nothing here yet'}>
-            {tab === 'todo' && 'New comments land here on their own. You can also add one below.'}
+            {tab === 'todo' && 'New comments arrive here when the Growth OS server is connected. You can also add one below.'}
             {tab === 'targets' && 'Add a search term under Reply targets to get fresh ones each day.'}
           </Empty>
         ) : (
@@ -76,10 +78,13 @@ export default function EngagementHub() {
       </Card>
 
       <div className="mt-5"><CommentForm /></div>
+      <details className="mt-5" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+        <summary className="glass edge flex min-h-12 cursor-pointer items-center rounded-3xl px-5 text-sm sm:px-6">Campaigns, resources and reply settings</summary>
       <ReplySettings />
       <div id="campaigns" className="scroll-mt-20"><KeywordRules rules={s.keywords} resources={s.resources} /></div>
       <DeliveryLog />
       <Resources resources={s.resources} keywords={s.keywords} />
+      </details>
     </>
   )
 }
@@ -158,7 +163,9 @@ function EngagementCard({ e }: { e: Engagement }) {
   const answered = !locked && alreadyHandled(e)
   const link = /^https?:\/\/\S+$/.test(e.sourcePost.trim()) ? e.sourcePost.trim() : null
   const creative = s.profile.agents.creative.name
-  const creativeLane = (['tiktok', 'threads', 'instagram'] as const).includes(e.platform as 'tiktok')
+  const live = useSyncStatus().mode === 'endpoint'
+  // Handing a reply to the creative agent needs the server. In a browser-only workspace nobody is listening.
+  const creativeLane = live && (['tiktok', 'threads', 'instagram'] as const).includes(e.platform as 'tiktok')
   // A send request counts only for the text it carried: after the reply is edited and re-approved, it can be sent again.
   const sendRequested = !!e.draftReply.trim() && s.handoffs.some((h) => h.to === 'creative' && h.refs?.some((r) => r.collection === 'engagement_queue' && r.id === e.id) && h.message.includes(e.draftReply))
   const channel = channelFor(e, s.keywords)

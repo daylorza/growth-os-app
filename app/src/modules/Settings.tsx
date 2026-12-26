@@ -51,7 +51,7 @@ export default function Settings() {
   return (
     <>
       <PageHeader eyebrow="Settings & Integrations" title="Accounts, permissions and automation">
-        The approved brief is the source of truth for both agents. Blank is never permission to invent: unknown stays UNKNOWN.
+        Blank is never permission to invent: unknown stays UNKNOWN.
       </PageHeader>
 
       <Notice tone="danger">Never enter passwords, two-factor codes or authentication codes anywhere in this dashboard.</Notice>
@@ -66,8 +66,9 @@ export default function Settings() {
       <ConnectorsCard />
 
       <Card className="mt-4">
-        <CardTitle right={<Badge tone={unknown ? 'warn' : 'ok'}>{unknown} UNKNOWN</Badge>}>Approved brief</CardTitle>
-        <div className="flex flex-col gap-6">
+        <details>
+        <summary className="flex min-h-9 cursor-pointer items-center gap-3 text-[0.9375rem]">Approved brief <span className="ml-auto"><Badge tone={unknown ? 'warn' : 'ok'}>{unknown} UNKNOWN</Badge></span></summary>
+        <div className="mt-5 flex flex-col gap-6">
           {groups.map((g) => (
             <fieldset key={g} className="grid gap-4 sm:grid-cols-2">
               <legend className="mb-3 text-xs text-fg font-medium">{withProject(g, s.profile.projectName)}</legend>
@@ -101,6 +102,7 @@ export default function Settings() {
             </fieldset>
           ))}
         </div>
+        </details>
       </Card>
 
       <Card className="mt-4">
@@ -175,7 +177,7 @@ export default function Settings() {
             <Button onClick={() => setPendingImport(null)}>Cancel</Button>
           </div>
         )}
-        {live && <p className="mt-3 text-xs text-faint">Import and reset are off on the live endpoint: they would overwrite the workspace your agents use. Export still works.</p>}
+        {live && <p className="mt-3 text-xs text-faint">Import and reset are off on the live endpoint: they would overwrite the live workspace. Export still works.</p>}
         {importMsg && <p className="mt-3 text-xs text-muted">{importMsg}</p>}
       </Card>
     </>

@@ -1,6 +1,6 @@
 'use client'
 
-import { AudioLines, MessageCircle, PenLine, Plus } from 'lucide-react'
+import { AudioLines, FileText, PenLine, Plus } from 'lucide-react'
 import { Liquid } from 'liquid-gooey'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
@@ -17,7 +17,7 @@ export function QuickMenu({ onBriefing }: { onBriefing: () => void }) {
   const actions = [
     { label: 'New brief', icon: PenLine, run: () => router.push('/studio?new=1') },
     { label: 'Daily briefing', icon: AudioLines, run: onBriefing },
-    { label: 'Open the inbox', icon: MessageCircle, run: () => router.push('/engagement') },
+    { label: 'Scripts to film', icon: FileText, run: () => router.push('/scripts') },
   ]
   useEffect(() => {
     if (!open) return

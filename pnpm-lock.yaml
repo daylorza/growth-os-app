@@ -16,9 +16,6 @@ importers:
       border-beam:
         specifier: 1.4.1
         version: 1.4.1(react-dom@19.3.1)(react@19.3.1)
-      bot-avatars:
-        specifier: 0.2.2
-        version: 0.2.2(react@19.3.1)
       distortion-waves:
         specifier: 0.1.0
         version: 0.1.0(react-dom@19.3.1)(react@19.3.1)
@@ -2182,14 +2179,6 @@ packages:
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-    dev: false
-
-  /bot-avatars@0.2.2(react@19.3.1):
-    resolution: {integrity: sha512-EszpDsXfbO7SD3Jv/g8/7mt3I4EpN4WuDy6Uk3reuzIgU+dl4iKtk+fuIzGgfXjOraF1jQqUjaDOdcql1khXHQ==}
-    peerDependencies:
-      react: '>=18.0.0'
-    dependencies:
-      react: 19.3.1
     dev: false
 
   /bson@7.3.4:

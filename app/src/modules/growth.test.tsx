@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Shell from '../components/Shell'
-import { velocity } from '../lib/audience'
 import { done, firstOpen, startItem } from '../lib/pipeline'
 import { diff } from '../lib/remote'
 import { blankContent, createBlankSeed, createSampleSeed, SAMPLE_PROFILE } from '../lib/seed'
@@ -11,7 +10,6 @@ import { getState, patch, resetAll } from '../lib/store'
 import { emptySnapshot } from '../lib/tiktok'
 import type { AppState, ContentItem, PublishTarget } from '../lib/types'
 import { waitingOn } from '../lib/waiting'
-import { weekSlots } from '../lib/week'
 import ContentStudio from './ContentStudio'
 import EngagementHub from './EngagementHub'
 import Overview from './Overview'
@@ -58,7 +56,7 @@ describe('the pipeline', () => {
   it('goes from an idea to an approved platform version on one screen', () => {
     resetAll(real({ content: [] }))
     query = 'run=C-001'
-    const id = startItem('threads', null)
+    const id = startItem('threads')
     expect(id).toBe('C-001')
     render(<ContentStudio />)
     const p = within(screen.getByRole('region', { name: /^Pipeline for/ }))
@@ -87,14 +85,24 @@ describe('the pipeline', () => {
     expect(screen.queryByRole('button', { name: 'Approve TikTok' })).toBeNull()
     expect(screen.getByText(/TikTok needs a video/)).toBeTruthy()
   })
+})
 
-  it('starts the next brief from the best measured post', () => {
-    resetAll(createSampleSeed())
+describe('the queue', () => {
+  it('approves one platform version from the list, after a confirm', () => {
+    resetAll(real({ content: [item({ status: 'needs_review', targets: [target(), target({ platform: 'x', caption: '' })] })] }))
     render(<ContentStudio />)
-    fireEvent.click(screen.getAllByRole('button', { name: 'Start this brief' })[2])
-    const made = getState().content.at(-1)!
-    expect(made).toMatchObject({ leadHook: 'outcome', learnedFrom: 'C-011 · threads · 7 days', status: 'idea', approval: 'pending' })
-    expect(made.title).toMatch(/^Follow-up: /)
+    const rows = within(screen.getByRole('list', { name: 'Content queue' })).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(within(rows[1]).queryByRole('button', { name: /^Approve/ })).toBeNull()
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Approve Post for Threads' }))
+    expect(getState().content[0].targets![0].status).toBe('draft')
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Confirm' }))
+    expect(getState().content[0]).toMatchObject({ approval: 'approved', targets: [{ status: 'approved' }, { platform: 'x', status: 'draft' }] })
+  })
+  it('offers to finish a version Buffer could not take yet', () => {
+    resetAll(real({ content: [item({ status: 'needs_review', targets: [target({ platform: 'tiktok' })] })] }))
+    render(<ContentStudio />)
+    expect(screen.getByRole('button', { name: 'Finish it' }).title).toMatch(/TikTok needs a video/)
   })
 })
 
@@ -134,35 +142,14 @@ describe('the inbox', () => {
 describe('Overview', () => {
   it('says UNKNOWN for a workspace without data, and never zero', () => {
     resetAll(real())
-    expect(velocity('x', [], emptySnapshot(), '2026-01-01', 1000)).toMatchObject({ followers: null, views28d: null, engagementRate: null, net: null, progress: null })
     render(<Overview />)
-    const instrument = within(screen.getByRole('region', { name: 'Audience velocity, TikTok' }))
-    expect(instrument.getAllByText('UNKNOWN').length).toBe(5)
-    expect(instrument.getByRole('img', { name: 'Progress to 1,000 TikTok followers: unknown' })).toBeTruthy()
+    expect(screen.getAllByText('UNKNOWN')).toHaveLength(3)
     expect(screen.getByText("Nothing is waiting. You're clear.")).toBeTruthy()
   })
 
-  it('shows one platform at a time and switches between them', () => {
-    resetAll(createSampleSeed())
-    render(<Overview />)
-    fireEvent.click(within(screen.getByRole('group', { name: 'Platform' })).getByRole('button', { name: 'X' }))
-    expect(screen.getByRole('region', { name: 'Audience velocity, X' })).toBeTruthy()
-    fireEvent.click(within(screen.getByRole('group', { name: 'Platform' })).getByRole('button', { name: 'Threads' }))
-    expect(screen.getByRole('region', { name: 'Audience velocity, Threads' })).toBeTruthy()
-  })
-
-  it('puts a multi-platform item in the week once per version', () => {
-    const at = new Date(2026, 0, 6, 9).toISOString()
-    const s = real({ content: [item({ status: 'scheduled', approval: 'approved', targets: [target({ scheduledAt: at, status: 'scheduled' }), target({ platform: 'x', scheduledAt: at })] })] })
-    expect(weekSlots(s, '2026-01-05', 'all').map((x) => [x.platform, x.date, x.state])).toEqual([['threads', '2026-01-06', 'Buffer queued'], ['x', '2026-01-06', 'Ready for Sam']])
-    expect(weekSlots(s, '2026-01-05', 'x')).toHaveLength(1)
-  })
-
-  it('dates old numbers and never reports an old day as news', () => {
+  it('never reports an old day as news', () => {
     const daily = Array.from({ length: 28 }, (_, i) => ({ date: `2026-01-${String(i + 1).padStart(2, '0')}`, views: 10, profileViews: 1, likes: 1, comments: 0, shares: 0, at: '', file: '' }))
     const tk = { ...emptySnapshot(), daily }
-    const snaps = ['2026-01-02', '2026-01-28'].map((date, i) => ({ id: `S-${i}`, platform: 'tiktok' as const, date, count: 100 + i * 20, source: 'export', verified: true }))
-    expect(velocity('tiktok', snaps, tk, '2026-03-20', 1000)).toMatchObject({ views28d: 280, viewsTo: 'Jan 28', net: 20, netTo: 'Jan 28' })
     const old = sinceYesterday(real(), tk, Date.parse('2026-03-20T12:00:00'), 'all')
     expect(old.map((x) => x.key)).toEqual(['tiktok-stale'])
     expect(sinceYesterday(real(), tk, Date.parse('2026-01-29T12:00:00'), 'all').map((x) => x.key)).toEqual(['tiktok-views'])
@@ -176,10 +163,9 @@ describe('Overview', () => {
 })
 
 describe('Shell', () => {
-  it('pins the Buffer gate, opens the waiting list, and never claims an agent is online', () => {
+  it('opens the waiting list, and never claims an agent is online', () => {
     resetAll(createSampleSeed())
     render(<Shell>x</Shell>)
-    expect(screen.getByText(/need your approval/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /^Waiting on you: \d+/ }))
     expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Reply targets' })).toBeTruthy()
     fireEvent.keyDown(window, { key: 'Escape' })

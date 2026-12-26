@@ -35,7 +35,9 @@ export function weekRange(on: string = today()) {
 export const weekdayName = (s: string) => parseDate(s).toLocaleDateString('en-US', { weekday: 'long' })
 
 export const shortDate = (s: string) =>
-  s ? parseDate(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—'
+  s ? parseDate(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'No date'
+
+export const longDate = (s: string) => parseDate(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 
 export const nowStamp = () => new Date().toISOString()
 
@@ -52,4 +54,4 @@ export const fromLocalInput = (v: string) => {
 }
 
 export const shortDateTime = (iso: string) =>
-  iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'
+  iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'No date'

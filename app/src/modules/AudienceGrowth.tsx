@@ -1,16 +1,17 @@
 'use client'
 
-import Link from 'next/link'
 import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Badge, Button, Card, CardTitle, Checkbox, ConfirmButton, Empty, Field, Input, Mono, PageHeader, Select } from '../components/ui'
+import { Badge, Button, Card, CardTitle, Checkbox, ConfirmButton, Field, Input, Mono, PageHeader, Select } from '../components/ui'
 import { LightLine } from '../components/Light'
-import { addDays, shortDate } from '../lib/dates'
+import { headline, snapshotDate } from '../lib/audience'
+import { cx } from '../lib/cx'
+import { addDays, longDate, shortDate } from '../lib/dates'
 import { PLATFORM, PLATFORMS } from '../lib/labels'
-import { fmt, latestSnapshot, per1k, periodChange, profileToFollow, sortedSnapshots } from '../lib/metrics'
+import { comparableSnapshots, fmt, latestSnapshot, per1k, periodChange, profileToFollow, sortedSnapshots } from '../lib/metrics'
 import { nextId } from '../lib/rules'
 import { remove, upsert, useAppState, useToday } from '../lib/store'
-import { useFollowerSnapshots, useTikTok } from '../lib/tiktokData'
+import { dataAge, useFollowerSnapshots, useTikTok } from '../lib/tiktokData'
 import TikTokStudio from './TikTokStudio'
 import type { FollowerSnapshot, Platform } from '../lib/types'
 
@@ -24,6 +25,7 @@ export default function AudienceGrowth() {
   const [period, setPeriod] = useState<Period>('7')
   const to = useToday()
   const from = period === 'campaign' ? s.settings.campaignStart : addDays(to, -Number(period))
+  const age = dataAge(tk, to)
   const published = s.content.filter((c) => c.status === 'published')
 
   return (
@@ -35,7 +37,7 @@ export default function AudienceGrowth() {
           <Select aria-label="Reporting period" options={PERIODS} value={period} onChange={setPeriod} className="w-auto!" />
         }
       >
-        Numbers come only from TikTok Studio exports and snapshots you record. TikTok, X and Threads are tracked separately and never added together.
+        Every number shows its source and date. Platforms are never added together.
       </PageHeader>
 
       <div className="grid gap-4 md:grid-cols-3">
@@ -44,17 +46,20 @@ export default function AudienceGrowth() {
         ))}
       </div>
 
-      <TikTokStudio tk={tk} />
+      <Reported snaps={snaps} />
+
+      {tk.exports?.length > 0 && (
+        <details className="mt-4">
+          <summary className="glass edge flex min-h-12 cursor-pointer items-center gap-3 rounded-3xl px-5 text-sm sm:px-6">TikTok export, day by day and per video <span className="ml-auto text-xs text-muted">{age ? `Ends ${longDate(age.newest)}` : 'UNKNOWN'}</span></summary>
+          <TikTokStudio tk={tk} />
+        </details>
+      )}
 
       <SnapshotForm snaps={s.snapshots} />
 
-      <Card className="mt-4">
-        <CardTitle>Post performance</CardTitle>
-        {published.length === 0 ? (
-          <Empty title="No published posts logged yet">
-            Log a post as published in <Link className="text-accent underline underline-offset-2" href="/studio">Content Studio</Link>, then add its metrics there.
-          </Empty>
-        ) : (
+      {published.length > 0 && (
+        <Card className="mt-4">
+          <CardTitle>Post performance</CardTitle>
           <div className="-mx-5 overflow-x-auto" role="region" aria-label="Post performance table, scroll horizontally for more columns" tabIndex={0}>
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="text-xs text-muted">
@@ -79,44 +84,43 @@ export default function AudienceGrowth() {
                       <td className="px-5 py-2 tabular-nums">{fmt(per1k(m.shares, m.views))}</td>
                       <td className="px-5 py-2 tabular-nums">{fmt(per1k(m.follows, m.views))}</td>
                       <td className="px-5 py-2 tabular-nums">
-                        {m.sameCohort ? `${fmt(profileToFollow(m.follows, m.profileVisits, true))}%` : 'Unavailable'}
+                        {m.sameCohort ? `${fmt(profileToFollow(m.follows, m.profileVisits, true))}%` : 'UNKNOWN'}
                       </td>
-                      <td className="px-5 py-2 text-xs text-muted">{m.source || '—'}</td>
+                      <td className="px-5 py-2 text-xs text-muted">{m.source || 'UNKNOWN'}</td>
                     </tr>
                   )
                 })}
               </tbody>
             </table>
           </div>
-        )}
-        <p className="mt-4 text-xs text-faint">
-          Compare similar formats at similar ages against your own baseline. One viral post is a clue, not proof.
-        </p>
-      </Card>
+          <p className="mt-4 text-xs text-faint">Compare similar formats at similar ages against your own baseline. One viral post is a clue, not proof.</p>
+        </Card>
+      )}
     </>
   )
 }
 
 function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snaps: FollowerSnapshot[]; from: string; to: string }) {
   const latest = latestSnapshot(snaps, platform)
+  const h = headline(snaps, platform, useToday())
   const change = periodChange(snaps, platform, from, to)
-  const series = sortedSnapshots(snaps, platform).filter((s) => s.date >= from && s.date <= to)
+  const series = comparableSnapshots(snaps, platform).filter((s) => s.date >= from && s.date <= to)
   return (
     <Card>
       <div className="flex items-start justify-between">
         <h2 className="text-sm text-muted">{PLATFORM[platform]} followers</h2>
-        {latest && <Badge tone={latest.verified ? 'ok' : 'warn'}>{latest.verified ? 'Verified' : 'Unverified'}</Badge>}
+        {h.stale ? <Badge tone="warn">Stale</Badge> : latest && <Badge tone={latest.verified ? 'ok' : 'warn'}>{latest.verified ? 'Verified' : 'Unverified'}</Badge>}
       </div>
-      <div className="mt-3 text-3xl figure xl:text-4xl">{latest ? latest.count.toLocaleString('en-US') : 'UNKNOWN'}</div>
-      <p className="mt-1 text-xs text-faint">{latest ? `As of ${shortDate(latest.date)} · ${latest.source}` : 'No snapshot recorded'}</p>
+      <div className={cx('mt-3', h.value == null ? 'unknown' : 'figure text-3xl xl:text-4xl')}>{h.value ?? 'UNKNOWN'}</div>
+      <p className="mt-1 text-xs text-faint">{h.note}</p>
       <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-ink-600 pt-4 text-sm">
         <div>
           <dt className="text-xs text-muted">Net followers</dt>
-          <dd className="tabular-nums">{change ? (change.net >= 0 ? `+${change.net}` : change.net) : 'Unavailable'}</dd>
+          <dd className="tabular-nums">{change ? (change.net >= 0 ? `+${change.net}` : change.net) : 'UNKNOWN'}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">Growth</dt>
-          <dd className="tabular-nums">{change?.pct != null ? `${fmt(change.pct)}%` : 'Unavailable'}</dd>
+          <dd className="tabular-nums">{change?.pct != null ? `${fmt(change.pct)}%` : 'UNKNOWN'}</dd>
         </div>
       </dl>
       {!change && <p className="mt-2 text-xs text-faint">Needs two snapshots inside this period.</p>}
@@ -125,7 +129,7 @@ function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snap
         <div className="mt-4 border-t border-ink-600 pt-4">
           <div className="flex flex-wrap justify-between gap-1 text-xs text-muted">
             <span>Follower trend</span>
-            <span>{shortDate(series[0].date)}–{shortDate(series[series.length - 1].date)} · {series.length} snapshots</span>
+            <span>{shortDate(series[0].date)} to {shortDate(series[series.length - 1].date)} · {series.length} snapshots</span>
           </div>
           <LightLine points={series.map((x) => x.count)} className="mt-3 h-12" />
           <p className="mt-1 text-xs text-faint">Snapshots are equally spaced; the vertical scale fits the values shown.</p>
@@ -141,6 +145,31 @@ function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snap
   )
 }
 
+/** Totals and period figures the platform displayed, word for word: rounded numbers stay rounded. */
+function Reported({ snaps }: { snaps: FollowerSnapshot[] }) {
+  return PLATFORMS.map((p) => {
+    const s = sortedSnapshots(snaps, p).findLast((x) => x.periods?.length)
+    return s && (
+      <Card key={p} className="mt-4">
+        <CardTitle right={<span className="text-xs text-muted">{s.source}, {snapshotDate(s)}</span>}>{PLATFORM[p]}, as reported</CardTitle>
+        <div className="grid gap-6 md:grid-cols-2">
+          {s.totals && <Figures title="Totals" values={{ Followers: s.count.toLocaleString('en-US'), ...s.totals }} />}
+          {s.periods!.map((x) => <Figures key={x.label} title={`${x.label}: ${shortDate(x.from)} to ${longDate(x.to)}`} values={x.values} />)}
+        </div>
+      </Card>
+    )
+  })
+}
+
+const Figures = ({ title, values }: { title: string; values: Record<string, string> }) => (
+  <section aria-label={title}>
+    <h3 className="mb-3 text-xs font-medium text-muted">{title}</h3>
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+      {Object.entries(values).map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="figure mt-1 text-xl">{v}</dd></div>)}
+    </dl>
+  </section>
+)
+
 function SnapshotForm({ snaps }: { snaps: FollowerSnapshot[] }) {
   const empty = { platform: 'tiktok' as Platform, date: useToday(), count: '', source: '', verified: false }
   const [f, setF] = useState(empty)
@@ -149,7 +178,7 @@ function SnapshotForm({ snaps }: { snaps: FollowerSnapshot[] }) {
   const [all, setAll] = useState(false)
   return (
     <Card className="mt-4">
-      <CardTitle>Manual follower snapshots</CardTitle>
+      <CardTitle>Add a snapshot by hand</CardTitle>
       <p className="-mt-2 mb-4 text-sm text-muted">TikTok follower history comes from exports automatically. Record X, or anything an export doesn't cover, here.</p>
       <form
         className="grid grid-cols-[minmax(0,1fr)] items-end gap-3 sm:grid-cols-2 xl:grid-cols-[8rem_10rem_8rem_1fr_auto_auto]"

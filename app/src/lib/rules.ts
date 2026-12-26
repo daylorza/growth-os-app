@@ -39,9 +39,9 @@ const isUrl = (s: string) => /^https?:\/\/\S+\.\S+/.test(s.trim())
 /** Publishing happens outside this app. Logging it requires the creator's approval and the real link. */
 export const publishBlock = (who: string) =>
   ({
-    both: `Cannot log as published — this brief needs ${who} approval and a live post URL first.`,
-    url: 'Cannot log as published — add a live post URL first.',
-    approval: `Cannot log as published — this brief needs ${who} approval first.`,
+    both: `Cannot log as published. This brief needs ${who} approval and a live post URL first.`,
+    url: 'Cannot log as published. Add a live post URL first.',
+    approval: `Cannot log as published. This brief needs ${who} approval first.`,
   }) as const
 
 export function publishLogError(item: Pick<ContentItem, 'approval' | 'url'>, who: string): string | null {
@@ -101,10 +101,16 @@ export function replyRiskWarnings(draft: string, who: string): string[] {
   return out
 }
 
+/** Ids the endpoint holds that this dashboard hides (example records). They stay taken. */
+let hiddenIds: { id: string }[] = []
+export const reserveIds = (items: { id: string }[]) => {
+  hiddenIds = items
+}
+
 /** Next sequential id like C-010. Only ids of exactly that form count (not e.g. H-AUDIT-2026-11-05). */
 export const nextId = (prefix: string, existing: { id: string }[]) => {
   const pattern = new RegExp(`^${prefix}-(\\d+)$`)
-  const max = existing.reduce((m, e) => {
+  const max = [...existing, ...hiddenIds].reduce((m, e) => {
     const n = Number(pattern.exec(e.id)?.[1])
     return Number.isFinite(n) && n > m ? n : m
   }, 0)
@@ -115,8 +121,3 @@ const DAY_MS = 86_400_000
 /** A handoff nobody acknowledged within 24 hours is flagged in the dashboard. */
 export const isOverdue = (h: Pick<Handoff, 'acknowledged' | 'createdAt'>, now = Date.now()) => !h.acknowledged && now - Date.parse(h.createdAt) > DAY_MS
 
-export type DecisionState = 'approved' | 'changes_requested' | 'killed' | 'open'
-
-/** Where an item stands for the creator's decision buttons. A decision already made is shown greyed out. */
-export const decisionState = (status: string, approval: string): DecisionState =>
-  status === 'killed' ? 'killed' : approval === 'approved' && status !== 'needs_review' ? 'approved' : approval === 'changes_requested' ? 'changes_requested' : 'open'

@@ -1,7 +1,6 @@
 'use client'
 
 import { BorderBeam } from 'border-beam'
-import { BotAvatar } from 'bot-avatars'
 import { Liquid } from 'liquid-gooey'
 import { ThinkingOrb, type OrbState } from 'thinking-orbs'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -36,13 +35,6 @@ export function NeedsYou({ active = true, children }: { active?: boolean; childr
 export function BusyBeam({ busy, children }: { busy: boolean; children: ReactNode }) {
   const active = useLongWait(busy, 3000)
   return <BorderBeam size="md" theme={useTheme()} active={active}>{children}</BorderBeam>
-}
-
-const BODY = { analyst: 'hexagon', creative: 'star' } as const
-/** Each agent's face. It only works when the agent just wrote something, and stays still when it never has. */
-export function AgentBot({ role, at, now, size = 32 }: { role: keyof typeof BODY; at: string | null; now: number | null; size?: 32 | 64 | 96 }) {
-  const working = !!at && now != null && now - Date.parse(at) < 10 * 60_000
-  return <BotAvatar type={BODY[role]} state={working ? 'working' : 'default'} paused={!at} size={size} aria-hidden />
 }
 
 /** A segmented control whose selection moves like liquid. Wraps onto more rows when it has to. */

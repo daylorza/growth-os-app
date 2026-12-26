@@ -14,7 +14,6 @@ import {
   keywordActivationError,
   keywordMatches,
   matchKeywords,
-  decisionState,
   nextId,
   publishBlock,
   publishLogError,
@@ -157,9 +156,9 @@ describe('draft-only guards', () => {
   })
   it('publish block messages use the agreed wording, with the creator name', () => {
     expect(publishBlock('Sam')).toEqual({
-      both: 'Cannot log as published — this brief needs Sam approval and a live post URL first.',
-      url: 'Cannot log as published — add a live post URL first.',
-      approval: 'Cannot log as published — this brief needs Sam approval first.',
+      both: 'Cannot log as published. This brief needs Sam approval and a live post URL first.',
+      url: 'Cannot log as published. Add a live post URL first.',
+      approval: 'Cannot log as published. This brief needs Sam approval first.',
     })
   })
   it('sensitive comments cannot be approved', () => {
@@ -185,13 +184,6 @@ describe('draft-only guards', () => {
     expect(decided.length).toBeGreaterThan(0)
     expect(decided.every((x) => x.demo)).toBe(true)
     expect(s.keywords.every((k) => !k.autoSend)).toBe(true)
-  })
-  it('decision buttons grey out a decision already made', () => {
-    expect(decisionState('approved', 'approved')).toBe('approved')
-    expect(decisionState('published', 'approved')).toBe('approved')
-    expect(decisionState('needs_review', 'changes_requested')).toBe('changes_requested')
-    expect(decisionState('killed', 'pending')).toBe('killed')
-    expect(decisionState('draft', 'pending')).toBe('open')
   })
   it('next id', () => {
     expect(nextId('C', [{ id: 'C-001' }, { id: 'C-009' }])).toBe('C-010')

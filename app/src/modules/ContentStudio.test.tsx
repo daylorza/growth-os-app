@@ -13,7 +13,8 @@ const c001 = () => getState().content.find((c) => c.id === 'C-001')!
 
 function openC001() {
   render(<ContentStudio />)
-  fireEvent.click(screen.getByTitle(/^C-001 ·/))
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${c001().title}`) }))
+  fireEvent.click(screen.getByRole('button', { name: 'All fields' }))
   return screen.getByRole('dialog')
 }
 
@@ -70,14 +71,10 @@ describe('Content Studio: blocked "Log as published" shows a visible message', (
   })
 })
 
-it('identifies Threads items and exposes the selected calendar view', () => {
+it('lists the title, platform and status of everything in the queue', () => {
   const s = createSampleSeed()
-  const item = { ...s.content[0], platform: 'threads' as const, title: 'Threads brief' }
-  resetAll({ ...s, content: [item] })
+  resetAll({ ...s, content: [{ ...s.content[0], platform: 'threads' as const, title: 'Threads brief', status: 'needs_review' }] })
   render(<ContentStudio />)
-  expect(screen.getByRole('button', { name: 'calendar' }).getAttribute('aria-pressed')).toBe('true')
-  expect(screen.getByTitle(new RegExp(`^${item.id} ·`)).textContent).toContain('Threads')
-  fireEvent.click(screen.getByRole('button', { name: 'list' }))
-  expect(screen.getByRole('button', { name: 'list' }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByRole('list', { name: 'Content queue' }).textContent).toBe('Threads briefThreadsNeeds reviewApprove')
   cleanup()
 })

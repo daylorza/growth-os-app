@@ -2,21 +2,18 @@
 
 import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Segmented } from '../components/fx'
-import { Badge, Button, Card, CardTitle, ConfirmButton, CopyButton, Drawer, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
-import { cx } from '../lib/cx'
-import { addDays, parseDate, shortDate, today, weekRange } from '../lib/dates'
-import { CONTENT_STATUS, MODES, PILLARS, PLATFORM, PLATFORMS } from '../lib/labels'
+import { Badge, Button, Card, ConfirmButton, CopyButton, Drawer, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
+import { shortDateTime, today } from '../lib/dates'
+import { CONTENT_STATUS, MODES, PILLARS, PLATFORM, TARGET_STATUS, TARGET_TONE } from '../lib/labels'
 import { useProfile } from '../lib/profile'
-import { nextId, publishLogError, scheduleError } from '../lib/rules'
-import { blankContent } from '../lib/seed'
-import { patch, remove, upsert, useAppState, useToday } from '../lib/store'
-import type { ContentItem, ContentStatus, PostMetrics, Profile } from '../lib/types'
+import { publishLogError, scheduleError, targetApproveError } from '../lib/rules'
+import { patch, remove, useAppState } from '../lib/store'
+import type { ContentItem, ContentStatus, Platform, PostMetrics, Profile, PublishTarget } from '../lib/types'
 import { ownerName } from '../lib/profile'
 import { useSearchParams } from 'next/navigation'
-import { BufferQueue, CrossPost } from './CrossPost'
+import { CrossPost } from './CrossPost'
 import { startItem } from '../lib/pipeline'
-import { NextBriefCard, Pipeline } from './Pipeline'
+import { Pipeline } from './Pipeline'
 
 const statusTone: Record<ContentStatus, 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'> = {
   idea: 'neutral',
@@ -52,169 +49,88 @@ function briefMarkdown(c: ContentItem, p: Profile) {
     .join('\n')
 }
 
+type Row = { c: ContentItem; platform: Platform; t: PublishTarget | null }
+
+/** First what needs a decision, then what is on its way. One row per platform version. */
+const isLive = ({ c, t }: Row) => (t ? t.status === 'sent' : c.status === 'published')
+const RANK = (r: Row) => (r.t?.status === 'failed' ? 0 : needsYes(r) ? 1 : isLive(r) ? 4 : r.t?.status === 'approved' || r.t?.status === 'scheduled' ? 3 : 2)
+const needsYes = ({ c, t }: Row) => (t ? t.status === 'draft' && !!t.caption.trim() : c.status === 'needs_review' && c.approval !== 'approved')
+const queue = (content: ContentItem[]): Row[] =>
+  content
+    .filter((c) => c.status !== 'killed')
+    .flatMap((c): Row[] => (c.targets?.length ? c.targets.filter((t) => t.status !== 'cancelled' || t.bufferPostId).map((t) => ({ c, platform: t.platform, t })) : [{ c, platform: c.platform, t: null }]))
+    .sort((a, b) => RANK(a) - RANK(b) || (a.t?.scheduledAt || a.c.plannedDate).localeCompare(b.t?.scheduledAt || b.c.plannedDate))
+
 export default function ContentStudio() {
   const s = useAppState()
   const p = useProfile()
-  const [view, setView] = useState<'calendar' | 'list'>('calendar')
   const [openId, setOpenId] = useState<string | null>(null)
   const open = s.content.find((c) => c.id === openId) ?? null
   const params = useSearchParams()
   const asked = params?.get('run') ?? null
   const wantsNew = params?.get('new') === '1'
   const [run, setRun] = useState<{ asked: string | null; id: string | null }>({ asked, id: asked })
-  // A new link while this screen is open (search, the queue) moves the pipeline to that item.
+  // A new link while this screen is open (search, the waiting list) moves the pipeline to that item.
   if (run.asked !== asked) setRun({ asked, id: asked })
   const running = s.content.find((c) => c.id === run.id) ?? null
   const top = useRef<HTMLDivElement>(null)
   const go = (id: string | null) => {
     setRun({ asked, id })
-    if (id) top.current?.scrollIntoView({ block: 'start' })
+    if (id) top.current?.scrollIntoView?.({ block: 'start' })
   }
   const made = useRef(false)
   useEffect(() => {
     if (!wantsNew || made.current) return
     made.current = true
     window.history.replaceState(null, '', '/studio')
-    setRun({ asked: null, id: startItem('tiktok', null) })
+    setRun({ asked: null, id: startItem('tiktok') })
   }, [wantsNew])
-
-  const create = (date: string) => {
-    const id = nextId('C', s.content)
-    upsert('content', blankContent(id, date))
-    setOpenId(id)
-  }
-
-  const t = useToday()
-  const start = s.settings.campaignStart
-  const gridStart = weekRange(start).start
-  const days = Array.from({ length: 35 }, (_, i) => addDays(gridStart, i))
-  const campaignEnd = addDays(start, 29)
-  const batch = s.content.filter((c) => c.platform === 'tiktok' && c.approval === 'approved' && c.status !== 'published')
+  const [showLive, setShowLive] = useState(false)
+  const all = queue(s.content)
+  const live = all.filter(isLive).length
+  const rows = showLive ? all : all.filter((r) => !isLive(r))
 
   return (
     <>
-      <PageHeader
-        eyebrow="Content Engine"
-        title="Idea to live to learned"
-        right={
-          <>
-            <Segmented label="View" value={view} onChange={setView} options={(['calendar', 'list'] as const).map((v) => [v, <span key={v} className="capitalize">{v}</span>] as const)} />
-            <Button variant="primary" onClick={() => go(startItem('tiktok', null))}>
-              <Plus size={16} /> New brief
-            </Button>
-          </>
-        }
-      >
-        {p.agents.creative.name} drafts, {p.creatorName} approves. Approve a platform version and Buffer publishes it at your time, or publish it yourself and log the live link.
+      <PageHeader eyebrow="Content Engine" title="The queue" right={<Button variant="primary" onClick={() => go(startItem('tiktok'))}><Plus size={16} /> New post</Button>}>
+        Buffer publishes a version only after {p.creatorName} approved it, at the approved time.
       </PageHeader>
-
       <div ref={top} className="scroll-mt-20">
-        {running ? (
-          <Pipeline key={running.id} item={running} onClose={() => go(null)} onOpen={go} onDetails={() => setOpenId(running.id)} />
-        ) : (
-          <div className="mb-6 grid gap-4 lg:grid-cols-3">{PLATFORMS.map((x) => <NextBriefCard key={x} platform={x} onOpen={go} />)}</div>
-        )}
+        {running && <Pipeline key={running.id} item={running} onClose={() => go(null)} onDetails={() => setOpenId(running.id)} />}
       </div>
-
-      {view === 'calendar' ? (
-        <Card className="p-3 sm:p-5">
-          <p className="mb-2 text-xs text-muted md:hidden">Scroll sideways to see the full week.</p>
-          <div className="overflow-x-auto" role="region" aria-label="Content calendar, scroll horizontally to see the full week" tabIndex={0}>
-            <div className="min-w-[42rem]">
-              <div className="grid grid-cols-7 gap-1 text-center text-xs text-muted">
-                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
-                  <div key={d} className="pb-2">{d}</div>
-                ))}
-              </div>
-              <div className="grid grid-cols-7 gap-1">
-                {days.map((d) => {
-                  const inCampaign = d >= start && d <= campaignEnd
-                  const items = s.content.filter((c) => c.plannedDate === d)
-                  return (
-                    <div
-                      key={d}
-                      className={cx(
-                        'group flex min-h-24 flex-col gap-1 rounded-xl border p-1.5 text-left',
-                        inCampaign && 'bg-stage',
-                        d === t ? 'border-accent/60' : inCampaign ? 'border-ink-700' : 'border-transparent',
-                      )}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs tabular-nums text-muted">{parseDate(d).getDate()}</span>
-                        <button
-                          aria-label={`New brief on ${d}`}
-                          onClick={() => create(d)}
-                          className="-m-1 flex size-6 items-center justify-center rounded text-faint hover:text-accent"
-                        >
-                          <Plus size={14} />
-                        </button>
-                      </div>
-                      {items.map((c) => (
-                        <button
-                          key={c.id}
-                          onClick={() => setOpenId(c.id)}
-                          className={cx(
-                            'truncate rounded-lg px-1.5 py-1.5 text-left text-xs leading-tight',
-                            c.status === 'published' ? 'bg-ok/10 text-ok' : c.approval === 'approved' ? 'bg-accent/15 text-accent' : 'bg-ink-700',
-                          )}
-                          title={`${c.id} · ${c.title}`}
-                        >
-                          <span className="text-muted">{PLATFORM[c.platform]}</span> {c.title || 'Untitled'}
-                        </button>
-                      ))}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-        </Card>
-      ) : (
-        <Card>
-          {s.content.length === 0 ? (
-            <Empty title="No briefs yet">Start with a {p.projectName || 'project'} demo, an agent lesson and a founder story.</Empty>
-          ) : (
-            <ul className="divide-y divide-ink-700">
-              {[...s.content]
-                .sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))
-                .map((c) => (
-                  <li key={c.id}>
-                    <button onClick={() => setOpenId(c.id)} className="flex w-full flex-wrap items-center gap-3 py-3 text-left hover:text-accent">
-                      <Mono>{c.id}</Mono>
-                      <span className="w-16 text-xs text-muted">{shortDate(c.plannedDate)}</span>
-                      <span className="w-12 text-xs">{PLATFORM[c.platform]}</span>
-                      <span className="min-w-0 flex-1 truncate text-sm">{c.title || 'Untitled'}</span>
-                      <span className="text-xs text-muted">{PILLARS[c.pillar].label}</span>
-                      <Badge tone={statusTone[c.status]}>{CONTENT_STATUS[c.status]}</Badge>
-                    </button>
-                  </li>
-                ))}
-            </ul>
-          )}
-        </Card>
-      )}
-
-      <Card className="mt-4">
-        <CardTitle>Film in one batch</CardTitle>
-        {batch.length === 0 ? (
-          <p className="text-sm text-muted">Approved TikToks waiting to be recorded show up here.</p>
-        ) : (
-          <ul className="flex flex-col gap-2 text-sm">
-            {batch.map((c) => (
-              <li key={c.id} className="flex items-center gap-3">
-                <Mono>{c.id}</Mono>
-                <button className="min-w-0 flex-1 truncate text-left hover:text-accent" onClick={() => setOpenId(c.id)}>{c.title}</button>
-                <span className="text-xs text-muted">{c.visuals.slice(0, 60)}</span>
-              </li>
-            ))}
+      <Card>
+        {rows.length ? (
+          <ul aria-label="Content queue" className="-my-3 divide-y divide-ink-700">
+            {rows.map((r) => <QueueRow key={`${r.c.id}-${r.platform}`} {...r} who={p.creatorName} onOpen={() => go(r.c.id)} />)}
           </ul>
+        ) : (
+          <Empty title="Nothing in the queue">Start a post here, or say the idea on the Overview.</Empty>
         )}
+        {live > 0 && <Button size="sm" variant="ghost" className="mt-4 min-h-9" aria-expanded={showLive} onClick={() => setShowLive(!showLive)}>{showLive ? 'Hide live posts' : `Show ${live} live`}</Button>}
       </Card>
-
-      <BufferQueue onOpen={setOpenId} />
-
       {open && <Editor item={open} onClose={() => setOpenId(null)} />}
     </>
+  )
+}
+
+function QueueRow({ c, platform, t, who, onOpen }: Row & { who: string; onOpen: () => void }) {
+  const name = PLATFORM[platform]
+  const ready = needsYes({ c, platform, t })
+  // Approving a version approves the item it belongs to: one decision, one click.
+  const blocked = t && ready ? targetApproveError({ ...c, approval: 'approved' }, t, who) : null
+  const item: Partial<ContentItem> = c.approval === 'approved' && c.status !== 'needs_review' ? {} : { approval: 'approved', status: 'approved' }
+  const approve = () => patch('content', c.id, t ? { ...item, targets: c.targets!.map((x) => (x.platform === platform ? { ...x, status: 'approved', error: '' } : x)) } : item)
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+      <button type="button" onClick={onOpen} className="min-h-10 min-w-0 flex-1 basis-56 text-left hover:text-accent">
+        <span className="line-clamp-2 text-sm font-medium">{c.title || 'Untitled'}</span>
+        <span className="block text-xs text-muted">{name}{t?.scheduledAt ? ` · ${shortDateTime(t.scheduledAt)}` : ''}</span>
+      </button>
+      {t ? <Badge tone={TARGET_TONE[t.status]}>{TARGET_STATUS[t.status]}</Badge> : <Badge tone={statusTone[c.status]}>{CONTENT_STATUS[c.status]}</Badge>}
+      {ready && (blocked ? <Button size="sm" className="min-h-9" title={blocked} onClick={onOpen}>Finish it</Button> : (
+        <ConfirmButton size="sm" className="min-h-9" variant="primary" aria-label={`Approve ${c.title || 'Untitled'} for ${name}`} message={t ? `Publish on ${name}, ${shortDateTime(t.scheduledAt)}?` : 'Approve this post? Each platform version still needs its own yes.'} onConfirm={approve}>Approve</ConfirmButton>
+      ))}
+    </li>
   )
 }
 

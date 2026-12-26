@@ -1,10 +1,9 @@
-import { isOverdue } from './rules'
 import type { AppState, Platform } from './types'
 import { BRIEF_FIELDS, ENGAGEMENT_PLATFORM, PLATFORM, UNKNOWN } from './labels'
 
 export interface Waiting {
   key: string
-  kind: 'content' | 'version' | 'failed' | 'reply' | 'target' | 'escalation' | 'delivery' | 'handoff' | 'lead'
+  kind: 'content' | 'version' | 'failed' | 'reply' | 'target' | 'escalation' | 'delivery' | 'lead'
   title: string
   detail: string
   href: string
@@ -22,7 +21,6 @@ export const KIND_LABEL: Record<Waiting['kind'], string> = {
   reply: 'Replies to approve',
   target: 'Reply targets',
   lead: 'New leads',
-  handoff: 'Questions for you',
 }
 const ORDER = Object.keys(KIND_LABEL) as Waiting['kind'][]
 const UNCONFIRMED_AFTER = 30 * 60_000
@@ -50,16 +48,11 @@ export function waitingOn(s: AppState, now: number): Waiting[] {
   for (const d of s.deliveries)
     if (d.status === 'issued' && now - Date.parse(d.issuedAt) > UNCONFIRMED_AFTER)
       out.push({ key: d.id, kind: 'delivery', title: d.recipient, detail: `${d.keyword} DM was permitted but never confirmed. Check the conversation.`, href: '/engagement#campaigns', platform: d.platform, at: d.issuedAt })
-  for (const h of s.handoffs) if (h.to === 'creator' && !h.acknowledged) out.push({ key: h.id, kind: 'handoff', title: h.itemId || h.id, detail: `${isOverdue(h, now) ? 'Unread for over a day · ' : ''}${h.message.split('\n')[0]}`, href: '/agents', at: h.createdAt })
   for (const l of s.leads) if (l.status === 'new') out.push({ key: l.id, kind: 'lead', title: l.handle || l.id, detail: l.summary, href: '/revenue', at: l.createdAt })
   return out.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.at.localeCompare(b.at))
 }
 
 export const unknownBriefFields = (s: AppState) => BRIEF_FIELDS.filter((f) => s.brief[f.key].value.trim() === UNKNOWN || !s.brief[f.key].value.trim())
 
-/** When an agent last wrote anything the dashboard can see. null: never, or not known. */
-export function agentLastSeen(s: AppState, role: 'analyst' | 'creative'): string | null {
-  const own = s.handoffs.filter((h) => h.from === role && !h.demo).map((h) => h.createdAt)
-  const drafts = role === 'creative' ? [...s.drafts.briefs, ...s.drafts.hooks, ...s.drafts.scripts, ...s.drafts.captions].map((d) => d.createdAt) : []
-  return [...own, ...drafts].sort().at(-1) ?? null
-}
+/** Posts that cannot go out until the creator decides. */
+export const gateCount = (xs: Waiting[]) => xs.filter((w) => w.kind === 'content' || w.kind === 'version' || w.kind === 'failed').length

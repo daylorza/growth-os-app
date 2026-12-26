@@ -1,6 +1,6 @@
 # Growth OS
 
-A draft-only growth dashboard for creators: content planning, engagement drafts, analytics from platform exports, and two AI agent roles (analyst and creative). If `private/AGENTS.md` exists, read it too: it holds the workspace owner's personal rules.
+A draft-only growth dashboard for creators: scripts to film, a publishing queue, engagement drafts and dated audience numbers. The API also has two AI roles (analyst and creative); the dashboard has no agents screen and claims no agent presence. If `private/AGENTS.md` exists, read it too: it holds the workspace owner's personal rules.
 
 ## Hard rules
 - Creator-approved publishing only. Nothing reaches a platform without the creator approving that exact platform version. The one publish path is Buffer (`server/src/worker/buffer-connector.ts`): it schedules a content item's platform version at the time the creator approved, and nothing else. Agents can never approve, schedule or publish. No other code posts, publishes, replies, likes, follows or messages; the app never auto-acts. Campaign auto-send is a permit, not a send: the API issues the creative agent a single-use permit for one campaign's exact DM, only after the creator (signed in, never a key) switched that campaign on (`server/src/campaigns/`).
@@ -38,12 +38,14 @@ DTOs, domain types, the collection ownership table and the route table. Change a
 ## Look
 Neutral surfaces in light and dark, tokens in `app/src/app/globals.css` (`glass` card, `well` recessed stage, `edge`, `orb`, `figure`, `spectrum`). Dark is the default token set, `[data-theme='light']` overrides it; `src/lib/theme.ts` holds the choice and `themeScript.ts` sets it before first paint. Never hardcode a colour in a component: use a token so both themes work. Text on every surface keeps WCAG AA in both.
 
-Motion comes from the libraries at https://libraries.dev (MIT; read `https://libraries.dev/llms/<package>.md` before changing a prop). Each has one job, so an effect always means the same thing: `border-beam` the next thing that needs a yes and saves over 3 s, `thinking-orbs` waits over 2 s, `liquid-gooey` selection and quick actions, `voice-glow` dictation, `voice-ring` the briefing, `distortion-waves` an approval turning into its receipt, `bot-avatars` the two agents, `metal-fx` the composer's send button only, `img-fx` the cover maker (loads `three` on demand). Wrappers are in `components/fx.tsx`. Never show an effect for work that is not happening, and never two on neighbouring elements. All of them respect reduced motion.
+Motion comes from the libraries at https://libraries.dev (MIT; read `https://libraries.dev/llms/<package>.md` before changing a prop). Each has one job, so an effect always means the same thing: `border-beam` the next thing that needs a yes and saves over 3 s, `thinking-orbs` waits over 2 s, `liquid-gooey` selection and quick actions, `voice-glow` dictation, `voice-ring` the briefing, `distortion-waves` an approval turning into its receipt, `metal-fx` the composer's send button only, `img-fx` the cover maker (loads `three` on demand). Wrappers are in `components/fx.tsx`. Never show an effect for work that is not happening, and never two on neighbouring elements. All of them respect reduced motion.
 
 ## Workspaces
-- No `private/` folder: the app shows a fictional sample creator with generated data, plus a "Make it yours" setup.
+- No `private/` folder: the app is empty and says `UNKNOWN`. The fictional sample is opt-in (`GROWTH_OS_SAMPLE=1`), always labelled SAMPLE, and never a fallback. A real workspace hides `demo` records.
 - `private/workspace.json`: the owner's profile and starting data (an exported backup from Settings works).
-- `GROWTH_OS_IGNORE_PRIVATE=1 pnpm dev` previews the public sample even when `private/` exists.
+- `private/snapshots/*.json`: dated readings from a platform's own screen (format in README). Two counts for one day are both shown and never treated as growth.
+- `GROWTH_OS_IGNORE_PRIVATE=1 pnpm dev` shows the empty app even when `private/` exists.
+- `GROWTH_OS_SCRIPTS_DIR`: the creator's folder of Markdown scripts, read per request (`src/lib/scripts.ts`, format in README). The files are the source of truth. The only write is one status line, from the creator's click. Never copy scripts into tracked files.
 - Names shown in the UI (creator, agents, brand, company, project) all come from the profile. Never hardcode them.
 
 ## Connectors (`src/lib/connectors.ts`, `src/lib/oauth.ts`)

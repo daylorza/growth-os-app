@@ -1,17 +1,16 @@
 'use client'
 
-import { CHECKPOINT_HOURS, CHECKPOINT_LABEL, hookText, hookWinner, nextBrief } from '@growth-os/contracts/dist/src/engine'
+import { CHECKPOINT_HOURS, CHECKPOINT_LABEL, hookText } from '@growth-os/contracts/dist/src/engine'
 import { DistortionWave } from 'distortion-waves'
 import { Check, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { PlatformPills } from './Overview'
 import { CoverMaker } from '../components/CoverMaker'
 import { StatusOrb } from '../components/fx'
 import { Badge, Button, ConfirmButton, Empty, Field, Input, Notice, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
 import { fromLocalInput, shortDateTime, toLocalInput } from '../lib/dates'
 import { PLATFORM, PLATFORMS, TARGET_STATUS, TARGET_TONE, UNKNOWN } from '../lib/labels'
-import { done, firstOpen, HOOK_FIELD, proposeTime, startItem, STEPS, type Step } from '../lib/pipeline'
+import { done, firstOpen, HOOK_FIELD, proposeTime, STEPS, type Step } from '../lib/pipeline'
 import { mediaUrlError, targetApproveError } from '../lib/rules'
 import { patch, useAppState, useSyncStatus } from '../lib/store'
 import type { Checkpoint, ContentItem, HookKind, Platform, PublishTarget } from '../lib/types'
@@ -20,8 +19,8 @@ import { useNow } from '../lib/useNow'
 const HOOK_HELP: Record<HookKind, string> = { curiosity: 'Open a question', opinion: 'Take a side', outcome: 'Show the result first' }
 const blank = (platform: Platform): PublishTarget => ({ platform, caption: '', scheduledAt: '', status: 'draft', bufferPostId: '', liveUrl: '', error: '' })
 
-/** One content item from idea to the next idea, on one screen. */
-export function Pipeline({ item: c, onClose, onOpen, onDetails }: { item: ContentItem; onClose: () => void; onOpen: (id: string) => void; onDetails: () => void }) {
+/** One content item from idea to live, on one screen. */
+export function Pipeline({ item: c, onClose, onDetails }: { item: ContentItem; onClose: () => void; onDetails: () => void }) {
   const [step, setStep] = useState<Step>(() => firstOpen(c))
   const state = done(c)
   const i = STEPS.indexOf(step)
@@ -38,7 +37,7 @@ export function Pipeline({ item: c, onClose, onOpen, onDetails }: { item: Conten
     <section aria-label={`Pipeline for ${c.title || c.id}`} className="glass edge mb-6 rounded-3xl">
       <header className="flex items-start gap-4 px-5 pt-5 sm:px-9 sm:pt-7">
         <div className="min-w-0 flex-1">
-          <p className="text-xs text-muted">{c.id}{c.learnedFrom ? `, learned from ${c.learnedFrom}` : ''}</p>
+          <p className="text-xs text-muted">{c.id}</p>
           <h2 className="mt-1 truncate text-xl sm:text-2xl">{c.title || 'New idea'}</h2>
         </div>
         <Button size="sm" variant="ghost" className="min-h-11" onClick={onDetails}>All fields</Button>
@@ -62,8 +61,7 @@ export function Pipeline({ item: c, onClose, onOpen, onDetails }: { item: Conten
         {step === 'Script' && <ScriptStep c={c} set={set} />}
         {step === 'Captions' && <CaptionStep c={c} set={set} />}
         {step === 'Approve' && <ApproveStep c={c} set={set} goTo={setStep} />}
-        {step === 'Live' && <LiveStep c={c} set={set} />}
-        {step === 'Learn' && <LearnStep c={c} onOpen={onOpen} />}
+        {step === 'Live' && <LiveStep c={c} />}
       </div>
       <footer className="flex items-center justify-between gap-3 border-t border-ink-700 px-5 py-4 sm:px-9">
         <Button disabled={i === 0} onClick={() => setStep(STEPS[i - 1])}>Back</Button>
@@ -105,10 +103,9 @@ function BriefStep({ c, set }: StepProps) {
 function HookStep({ c, set }: StepProps) {
   const s = useAppState()
   const drafts = newest(s.drafts.hooks, c.id)
-  const w = hookWinner(s.content, c.targets?.[0]?.platform ?? c.platform, 'h72')
   return (
     <fieldset className="grid gap-4">
-      <legend className="mb-4 text-sm leading-relaxed">Write up to three, then pick the one the post opens with. {PLATFORM[w.platform]}: {w.answer}</legend>
+      <legend className="mb-4 text-sm leading-relaxed">Write up to three, then pick the one the post opens with.</legend>
       {(Object.keys(HOOK_FIELD) as HookKind[]).map((kind) => {
         const draft = drafts.find((d) => d.kind === kind && d.text !== c[HOOK_FIELD[kind]])
         const chosen = c.leadHook === kind
@@ -117,7 +114,6 @@ function HookStep({ c, set }: StepProps) {
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-sm capitalize">{kind}</span>
               <span className="text-xs text-muted">{HOOK_HELP[kind]}</span>
-              {w.winner === kind && <Badge tone="accent">Leading at 72h</Badge>}
               <label className="ml-auto flex min-h-7 cursor-pointer items-center gap-2 text-xs">
                 <input type="radio" name={`lead-${c.id}`} className="size-4" checked={chosen} disabled={!c[HOOK_FIELD[kind]].trim()} onChange={() => set({ leadHook: kind })} /> Open with this
               </label>
@@ -252,7 +248,7 @@ function ApproveStep({ c, set, goTo }: StepProps & { goTo: (s: Step) => void }) 
 const GO: PublishTarget['status'][] = ['approved', 'scheduled', 'sent']
 const RECEIPT: Record<PublishTarget['status'], string> = { draft: '', approved: 'Approved', scheduled: 'Scheduled in Buffer', sent: 'Live', failed: 'It did not go out', cancelled: 'Cancelled' }
 
-function LiveStep({ c, set }: StepProps) {
+function LiveStep({ c }: { c: ContentItem }) {
   const now = useNow()
   const live = c.targets ?? []
   if (!live.length) return c.status === 'published' ? <p className="text-sm">Logged by hand: {c.url ? <a className="underline underline-offset-4" href={c.url} target="_blank" rel="noreferrer">open the post</a> : UNKNOWN}.</p> : <Empty title="Nothing is scheduled yet" />
@@ -278,35 +274,6 @@ function LiveStep({ c, set }: StepProps) {
           </dl>
         </article>
       ))}
-      {!c.leadHook && <div className="col-span-full"><Notice>No opening hook is set, so these numbers count for no hook format. <button type="button" className="underline" onClick={() => set({ leadHook: (Object.keys(HOOK_FIELD) as HookKind[]).find((k) => c[HOOK_FIELD[k]].trim()) })}>Use the first one written</button>.</Notice></div>}
     </div>
   )
 }
-
-function LearnStep({ c, onOpen }: { c: ContentItem; onOpen: (id: string) => void }) {
-  const s = useAppState()
-  const [platform, setPlatform] = useState<Platform>(c.targets?.[0]?.platform ?? c.platform)
-  return (
-    <div className="grid gap-5">
-      <PlatformPills all={false} value={platform} onChange={(p) => p !== 'all' && setPlatform(p)} />
-      <NextBriefCard platform={platform} onOpen={onOpen} />
-      <p className="text-xs text-muted">{s.profile.agents.analyst.name} is asked to measure at 24h, 72h and 7 days. Platforms are never added together.</p>
-    </div>
-  )
-}
-
-/** The next brief, from the best measured post on one platform. */
-export function NextBriefCard({ platform, onOpen }: { platform: Platform; onOpen: (id: string) => void }) {
-  const s = useAppState()
-  const idea = nextBrief(s.content, platform)
-  if (!idea) return <Empty title={`Next ${PLATFORM[platform]} brief: ${UNKNOWN}`}>Two live posts need numbers at the same age before one can be called better.</Empty>
-  return (
-    <div className="glass edge rounded-3xl p-5">
-      <p className="text-xs text-muted">Next {PLATFORM[platform]} brief, from {idea.learnedFrom}</p>
-      <p className="mt-2 text-lg leading-snug font-medium">{idea.title}</p>
-      <p className="mt-3 text-sm leading-relaxed whitespace-pre-line">{idea.talkingPoints.split('\n').slice(0, 2).join('\n')}</p>
-      <Button variant="primary" className="mt-4" onClick={() => onOpen(startItem(platform, idea))}>Start this brief</Button>
-    </div>
-  )
-}
-

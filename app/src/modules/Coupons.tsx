@@ -56,9 +56,9 @@ export function Coupons() {
                   <tr key={c.id} className="border-b border-fg/12 last:border-0">
                     <td className="py-3 pr-4 tracking-wide">{c.code}</td>
                     <td className="max-w-56 truncate py-3 pr-4">{title(c.contentItemId)}</td>
-                    <td className="py-3 pr-4 text-xs">{[c.offer, typeof c.percentOff === 'number' && `${c.percentOff}% off`].filter(Boolean).join(', ') || '—'}</td>
+                    <td className="py-3 pr-4 text-xs">{[c.offer, typeof c.percentOff === 'number' && `${c.percentOff}% off`].filter(Boolean).join(', ') || 'None'}</td>
                     <td className="py-3 pr-4 tabular-nums">{used.length}</td>
-                    <td className="py-3 pr-4 text-xs tabular-nums">{revenue || '—'}</td>
+                    <td className="py-3 pr-4 text-xs tabular-nums">{revenue || 'None'}</td>
                     <td className="py-3 text-right"><Button size="sm" variant="ghost" onClick={() => patch('coupons', c.id, { active: !c.active })}>{c.active ? 'Retire' : 'Bring back'}</Button></td>
                   </tr>
                 )

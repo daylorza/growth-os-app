@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
+import { STALE_AFTER_DAYS } from './audience'
 import { addDays, shortDate, today } from './dates'
-import { privateTikTok } from './private'
+import { privateSnapshots, privateTikTok } from './private'
 import { buildSampleTikTok } from './sampleTikTok'
 import { update, useAppState, useToday } from './store'
 import { daysBetweenISO, emptySnapshot, mergeSnapshots, newestDataDate, normalizeCsv, exportedAtFromName, parseExport, type TikTokSnapshot } from './tiktok'
@@ -23,7 +24,7 @@ export function useTikTok(): TikTokSnapshot {
   return useMemo(() => (s.tiktokImport ? mergeSnapshots(vaultSnapshot(sample, t), s.tiktokImport) : vaultSnapshot(sample, t)), [s.tiktokImport, sample, t])
 }
 
-export const STALE_AFTER_DAYS = 7
+
 
 export function dataAge(tk: TikTokSnapshot, on = today()) {
   const newest = newestDataDate(tk)
@@ -55,7 +56,7 @@ export function combinedSnapshots(manual: FollowerSnapshot[], tk: TikTokSnapshot
 export function useFollowerSnapshots() {
   const s = useAppState()
   const tk = useTikTok()
-  return useMemo(() => combinedSnapshots(s.snapshots, tk), [s.snapshots, tk])
+  return useMemo(() => combinedSnapshots([...privateSnapshots(), ...s.snapshots], tk), [s.snapshots, tk])
 }
 
 /** Once real follower history exists, the illustrative demo baseline is removed. */

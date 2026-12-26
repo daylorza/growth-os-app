@@ -1,8 +1,8 @@
 # Growth OS
 
-A growth dashboard for creators on TikTok, X and Threads. Plan a 30-day content calendar, draft replies to comments, track real analytics from platform exports, and coordinate two AI agents: an analyst and a creative. Nothing goes out without your approval: approve a platform version and Buffer publishes it at the time you set, or publish it yourself. The app never replies, likes, follows or messages.
+A growth dashboard for creators on TikTok, X and Threads. See what needs your approval, open the next script to film, and check one honest follower number per platform. Nothing goes out without your approval: approve a platform version and Buffer publishes it at the time you set, or publish it yourself. The app never replies, likes, follows or messages.
 
-![Overview: mission control for a fictional sample creator](docs/screenshots/overview.png)
+![Overview, showing the labelled fictional sample](docs/screenshots/overview.png)
 
 ## Try it
 
@@ -13,7 +13,7 @@ pnpm install
 pnpm dev
 ```
 
-Open http://localhost:5173. The app starts on **Nova**, a fictional sample creator with generated data. Choose **Make it yours** to swap the sample for your own empty workspace: your name, brand, agent names and handles. Your data stays in your browser.
+Open http://localhost:5173. The app starts empty: unknown numbers say `UNKNOWN`. Choose **Set it up** to add your name, brand and handles. Your data stays in your browser. To look around with made-up data, run `GROWTH_OS_SAMPLE=1 pnpm dev`; every screen is then labelled SAMPLE.
 
 Requires Node 22.18+ and [pnpm](https://pnpm.io). Without an endpoint the dashboard runs in local mode: data stays in your browser.
 
@@ -21,17 +21,16 @@ Requires Node 22.18+ and [pnpm](https://pnpm.io). Without an endpoint the dashbo
 
 | Module | What it does |
 |---|---|
-| Overview | One platform's audience as light: followers, views, engagement, milestone. Everything waiting on you in one list, the week's queue, which hook wins, and what came in since yesterday |
-| Audience | TikTok, X and Threads follower history, 7/14/28-day views and engagement, audience signals, per-video table |
-| Content Engine | One flow per post: brief, hook, script, captions, your approval per platform, Buffer, numbers at 24h, 72h and 7 days, then the next brief from what worked. Plus the 30-day calendar |
-| Viral Hooks | Which hook format wins on one platform at one post age, every measured hook, the week per platform, content mix, experiments and reports |
-| Agents | Copyable system prompts for the analyst and creative agents, handoff chain, weekly loop, handoff log |
-| Settings | Workspace profile, account connectors, approved brief, draft-only permissions, backup and restore |
-| Inbox | One queue for TikTok, Threads, X and Instagram, including Buffer's Community inbox, with the channel named and repeat contacts flagged. Reply targets from Threads, drafts with their sources, a stagger queue, keyword campaigns with an auto-send switch, and the automatic DM log |
+| Overview | A box that turns a sentence (typed or spoken) into a post, what is waiting on you, one follower number per platform with its date and source, the Buffer gate, and the scripts to film |
+| Audience | TikTok, X and Threads, never added together. Figures as the platform reported them, old numbers marked stale, TikTok exports day by day |
+| Scripts | The scripts in your own folder: read the outline, copy the caption and first comment, mark it approved |
+| Content Engine | The queue: title, platform, status, approve. Open a post for its brief, hook, script, captions and results |
+| Inbox | One queue for TikTok, Threads, X and Instagram, including Buffer's Community inbox. Campaigns, resources and reply settings are folded underneath |
 | Leads & Coupons | One code per video, redemptions, and a lead for each. Revenue only counts with evidence |
-| Goals | 30-day plan, morning and evening check-ins, tasks with "smallest next action" for anything overdue |
+| Goals | 30-day plan, check-ins, tasks with "smallest next action" for anything overdue |
+| Settings | Profile, accounts, approved brief, draft-only permissions, backup and restore |
 
-![Audience Growth: TikTok export analytics](docs/screenshots/audience.png)
+![Audience, showing the labelled fictional sample](docs/screenshots/audience.png)
 
 ## Principles
 
@@ -55,12 +54,39 @@ For a permanent personal setup, create a `private/` folder at the repo root. It'
 private/
   workspace.json              # your profile and starting data (Settings → Export backup)
   vault/tiktok/inbox/         # drop TikTok Studio exports here
+  snapshots/*.json            # dated readings from a platform's own screen (format below)
   brand/MASTER_AGENT_PROMPT.md  # optional: your own agent system prompt
 ```
 
+A snapshot file is a JSON list: `[{ "id": "S-1", "platform": "tiktok", "date": "2026-01-10", "count": 500, "source": "TikTok Studio", "verified": true }]`. Optional: `totals` and `periods` (`label`, `from`, `to`, `values`) repeat figures exactly as the platform showed them; `approx` shows "about"; `dateLabel` replaces a day you do not know; `reading` names each count when a platform shows two for one day, and both are displayed.
+
 Then run `cd app && pnpm tiktok:ingest`. New exports are copied into an immutable `raw/` folder with SHA-256 receipts, and the app's snapshot is regenerated. Re-running skips files it has already seen.
 
-A test fails if any tracked file contains a name or handle from `private/workspace.json`. Private files are read by the Next.js server per request (local mode only) and are never bundled into a build. `GROWTH_OS_IGNORE_PRIVATE=1` previews the public sample even when `private/` exists.
+A test fails if any tracked file contains a name or handle from `private/workspace.json`. Private files are read by the Next.js server per request (local mode only) and are never bundled into a build. `GROWTH_OS_IGNORE_PRIVATE=1` shows the empty app and `GROWTH_OS_SAMPLE=1` the labelled sample, even when `private/` exists.
+
+### Scripts folder
+
+Set `GROWTH_OS_SCRIPTS_DIR` to a folder of Markdown files (in `app/.env.local`, for example). The dashboard reads it on every request, so a new file appears on its own: when you return to the tab, or within a minute. There is no import and no database.
+
+- **Which files:** `.md` files at the top of the folder and in subfolders ending in `-series`, when the name contains script, outline or idea, or the text has a Hook line. A file anywhere one level down also counts once it has a `status`. Files left out are listed at the bottom of the Scripts screen.
+- **Title:** the first `#` heading.
+- **Status:** `idea`, `outline ready`, `approved`, `filmed` or `posted`, in front matter:
+
+  ```
+  ---
+  status: outline ready
+  series: Bot tips
+  order: 1
+  ---
+  # The title
+  ```
+
+  Without one, a file with beats is `outline ready`, and anything else (or an outline that says "Confirm first") is `idea`.
+- **Several scripts in one file:** two or more `## 1. Title` headings. Each is its own script, with its own `Status: approved` line under the heading.
+- **Copy buttons:** a `## Caption` or `## First comment` section, or a `- First comment: "…"` line.
+- **Approve** writes that one status line back to the file, and refuses if the file changed since you opened it. It posts, schedules and sends nothing.
+
+On a server without the folder, Scripts lists the content items that have a script body instead. `pnpm endpoint:seed` (in `app/`) copies your scripts and exact snapshots there once: a copy, not a sync. It prints the plan until you add `--write`.
 
 ## Central endpoint (one source of truth for you and your agents)
 

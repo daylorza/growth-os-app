@@ -9,7 +9,7 @@ import { dataAge } from '../lib/tiktokData'
 import { useToday } from '../lib/store'
 
 
-const pct = (v: number | null | undefined, signed = false) => (v == null ? '—' : `${signed && v > 0 ? '+' : ''}${v.toFixed(1)}%`)
+const pct = (v: number | null | undefined, signed = false) => (v == null ? 'UNKNOWN' : `${signed && v > 0 ? '+' : ''}${v.toFixed(1)}%`)
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`
 
 export function FreshnessNotice({ tk }: { tk: TikTokSnapshot }) {
@@ -53,7 +53,7 @@ export default function TikTokStudio({ tk }: { tk: TikTokSnapshot }) {
               const fEnd = followerAt(w.to)
               return (
                 <div key={w.days} className="well rounded-2xl p-4">
-                  <div className="text-xs text-muted">Last {w.days} days · {shortDate(w.from)}–{shortDate(w.to)}</div>
+                  <div className="text-xs text-muted">Last {w.days} days · {shortDate(w.from)} to {shortDate(w.to)}</div>
                   <div className="mt-2 text-2xl figure">{fmt(w.views, 0)} <span className="text-sm font-normal text-muted">views</span></div>
                   <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
                     <div><dt className="text-muted">vs prior {w.days}d</dt><dd className="tabular-nums">{pct(w.viewsChangePct, true)}</dd></div>
@@ -73,7 +73,7 @@ export default function TikTokStudio({ tk }: { tk: TikTokSnapshot }) {
             </div>
             <div>
               <dt className="text-xs text-muted">
-                Followers most active{tk.audience.activity && ` (${shortDate(tk.audience.activity.from)}–${shortDate(tk.audience.activity.to)})`}
+                Followers most active{tk.audience.activity && ` (${shortDate(tk.audience.activity.from)} to ${shortDate(tk.audience.activity.to)})`}
               </dt>
               <dd>{hours.length ? hours.map((h) => hourLabel(h.hour)).join(', ') : 'Unavailable'}</dd>
               {hours.length > 0 && <dd className="text-xs text-faint">Hours as TikTok reports them</dd>}
@@ -103,7 +103,7 @@ export default function TikTokStudio({ tk }: { tk: TikTokSnapshot }) {
               <tbody>
                 {videos.map((v) => (
                   <tr key={v.id} className="border-b border-ink-700 last:border-0">
-                    <td className="px-5 py-2 text-xs whitespace-nowrap text-muted">{v.postedDate ?? '—'}</td>
+                    <td className="px-5 py-2 text-xs whitespace-nowrap text-muted">{v.postedDate ?? 'UNKNOWN'}</td>
                     <td className="max-w-sm px-5 py-2">
                       {v.url ? (
                         <a href={v.url} target="_blank" rel="noreferrer" className="line-clamp-1 hover:text-accent" title={v.title}>{v.title || v.url}</a>

@@ -13,11 +13,11 @@ import { useProfile } from '../lib/profile'
 import type { CheckIn, Owner, Task } from '../lib/types'
 
 const PLAN = [
-  { id: 'p1', days: [1, 3], label: 'Days 1–3 · Set up', items: ['Confirm handles, access, capacity, offers and claims', 'Audit available profiles and recent content', 'Record the baseline', 'Draft bios and first-week briefs for approval'] },
-  { id: 'p2', days: [4, 7], label: 'Days 4–7 · Launch', items: ['Publish a verified project demo', 'Publish an agent lesson', 'Publish a founder story', 'Start the engagement queue', 'Log the first experiment'] },
-  { id: 'p3', days: [8, 14], label: 'Days 8–14 · Learn', items: ['Review comparable posts', 'Turn a recurring question into a follow-up', 'Test one hook or format change', 'Adjust cadence to capacity'] },
-  { id: 'p4', days: [15, 21], label: 'Days 15–21 · Deepen', items: ['Repeat a promising format with a new topic', 'Demonstrate a business workflow', 'Flag relevant leads or collaborators for review'] },
-  { id: 'p5', days: [22, 30], label: 'Days 22–30 · Refine', items: ['Compare against baseline and goals', 'Decide what to repeat, change or stop', 'Draft the next 30-day plan', 'Review access and permissions'] },
+  { id: 'p1', days: [1, 3], label: 'Days 1 to 3 · Set up', items: ['Confirm handles, access, capacity, offers and claims', 'Audit available profiles and recent content', 'Record the baseline', 'Draft bios and first-week briefs for approval'] },
+  { id: 'p2', days: [4, 7], label: 'Days 4 to 7 · Launch', items: ['Publish a verified project demo', 'Publish a workflow lesson', 'Publish a founder story', 'Start the engagement queue', 'Log the first experiment'] },
+  { id: 'p3', days: [8, 14], label: 'Days 8 to 14 · Learn', items: ['Review comparable posts', 'Turn a recurring question into a follow-up', 'Test one hook or format change', 'Adjust cadence to capacity'] },
+  { id: 'p4', days: [15, 21], label: 'Days 15 to 21 · Deepen', items: ['Repeat a promising format with a new topic', 'Demonstrate a business workflow', 'Flag relevant leads or collaborators for review'] },
+  { id: 'p5', days: [22, 30], label: 'Days 22 to 30 · Refine', items: ['Compare against baseline and goals', 'Decide what to repeat, change or stop', 'Draft the next 30-day plan', 'Review access and permissions'] },
 ]
 
 const MORNING = [

@@ -1,20 +1,20 @@
 'use client'
 
-import { Activity, Bell, Bot, CalendarDays, Coins, LayoutGrid, LogOut, Menu, MessageCircle, Moon, Search, ShieldCheck, SlidersHorizontal, Sun, Target, UserRound, Users, X, type LucideIcon } from 'lucide-react'
+import { Bell, CalendarDays, Coins, FileText, LayoutGrid, LogOut, Menu, MessageCircle, Moon, Search, SlidersHorizontal, Sun, Target, UserRound, Users, X, type LucideIcon } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cx } from '../lib/cx'
 import { ENGAGEMENT_PLATFORM } from '../lib/labels'
 import { useProfile } from '../lib/profile'
+import { EMPTY_PROFILE } from '../lib/seed'
 import { useAppState, useSyncStatus } from '../lib/store'
 import { setTheme, useMounted, useTheme } from '../lib/theme'
 import { useDropDemoTikTokBaseline } from '../lib/tiktokData'
-import { ago, useNow } from '../lib/useNow'
-import { agentLastSeen, KIND_LABEL, waitingOn, type Waiting } from '../lib/waiting'
+import { useNow } from '../lib/useNow'
+import { KIND_LABEL, waitingOn, type Waiting } from '../lib/waiting'
 import { SetupDrawer } from '../modules/Setup'
 import { BriefingDrawer } from './Briefing'
-import { AgentBot } from './fx'
 import { QuickMenu } from './QuickMenu'
 import { SyncBanner } from './SyncBanner'
 import { Button, Drawer, Input } from './ui'
@@ -30,13 +30,12 @@ interface Route {
 const COMMAND: Route[] = [
   { slug: 'overview', href: '/', label: 'Overview', description: 'What needs you today', icon: LayoutGrid },
   { slug: 'audience', href: '/audience', label: 'Audience', description: 'TikTok, X, Threads', icon: Users },
-  { slug: 'studio', href: '/studio', label: 'Content Engine', description: 'Idea to live to learned', icon: CalendarDays },
-  { slug: 'intelligence', href: '/intelligence', label: 'Viral Hooks', description: 'Which hook wins, and why', icon: Activity },
-  { slug: 'agents', href: '/agents', label: 'Agents', description: '', icon: Bot },
+  { slug: 'scripts', href: '/scripts', label: 'Scripts', description: 'What to film next', icon: FileText },
+  { slug: 'studio', href: '/studio', label: 'Content Engine', description: 'What to approve', icon: CalendarDays },
   { slug: 'settings', href: '/settings', label: 'Settings', description: 'Accounts and automation', icon: SlidersHorizontal },
 ]
 const DAILY: Route[] = [
-  { slug: 'engagement', href: '/engagement', label: 'Inbox', description: 'Replies, targets, campaigns', icon: MessageCircle },
+  { slug: 'engagement', href: '/engagement', label: 'Inbox', description: 'Replies and campaigns', icon: MessageCircle },
   { slug: 'revenue', href: '/revenue', label: 'Leads & Coupons', description: 'Codes, redemptions, leads', icon: Coins },
   { slug: 'goals', href: '/goals', label: 'Goals', description: 'Milestones and tasks', icon: Target },
 ]
@@ -66,7 +65,6 @@ export default function Shell({ children }: { children: ReactNode }) {
   const state = useAppState()
   const now = useNow()
   const waiting = useMemo(() => waitingOn(state, now ?? 0), [state, now])
-  const gate = waiting.filter((w) => w.kind === 'content' || w.kind === 'version' || w.kind === 'failed').length
   const inbox = waiting.filter((w) => w.kind === 'reply' || w.kind === 'target' || w.kind === 'escalation').length
   const badge: Record<string, number> = { engagement: inbox, revenue: waiting.filter((w) => w.kind === 'lead').length }
 
@@ -143,12 +141,6 @@ export default function Shell({ children }: { children: ReactNode }) {
           {DAILY.map(item)}
         </nav>
         <div className="mt-auto pt-6">
-          <AgentRoster now={now} onPick={() => setNavOpen(false)} />
-          <Link href={waiting.find((w) => ['failed', 'content', 'version'].includes(w.kind))?.href ?? '/studio'} onClick={() => setNavOpen(false)} className="edge glass mt-3 block rounded-2xl p-3.5 transition-colors hover:bg-fg/6">
-            <span className="flex items-center gap-2 text-[0.8125rem] font-medium"><ShieldCheck size={16} className="shrink-0" aria-hidden /> Buffer gate</span>
-            <span className={cx('mt-1.5 block text-xs', gate ? 'text-warn' : 'text-ok')}>{gate ? `${gate} need${gate === 1 ? 's' : ''} your approval` : 'Approval required. Nothing waiting'}</span>
-            <span className="mt-1.5 block text-xs leading-relaxed text-muted">Only what {profile.creatorName} approved goes out, at the time {profile.creatorName} set.</span>
-          </Link>
           {syncMode !== 'local' && (
             <form method="post" action="/auth/logout" className="mt-2">
               <button type="submit" className="flex min-h-9 items-center gap-2 px-3 text-xs text-muted hover:text-fg">
@@ -165,7 +157,8 @@ export default function Shell({ children }: { children: ReactNode }) {
           <button ref={menuButton} onClick={() => setNavOpen(true)} aria-label="Open menu" aria-expanded={navOpen} aria-controls="main-navigation" className="-ml-2 flex size-11 items-center justify-center lg:hidden">
             <Menu size={20} />
           </button>
-          <span className="min-w-0 flex-1 truncate text-sm font-medium lg:invisible">{route.label}</span>
+          <span className="min-w-0 truncate text-sm font-medium lg:hidden">{route.label}</span>
+          <span className="flex-1">{profile.sample && <strong className="rounded-full bg-warn px-3 py-1 text-xs font-semibold tracking-wide text-ink-950">SAMPLE</strong>}</span>
           <button type="button" onClick={() => setPanel('search')} aria-label="Search" className="orb h-10 gap-2 px-3 text-[0.8125rem] text-muted sm:pr-2 sm:pl-3.5">
             <Search size={16} aria-hidden />
             <span className="hidden sm:inline">Search</span>
@@ -181,12 +174,15 @@ export default function Shell({ children }: { children: ReactNode }) {
           </Link>
         </header>
         <main id="main-content" tabIndex={-1} className="mx-auto max-w-[84rem] px-4 pt-4 pb-28 outline-none sm:px-6 lg:px-8">
-          {profile.sample && (
+          {profile.sample ? (
+            <div role="note" className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl bg-warn/12 px-4 py-3 text-sm">
+              <strong className="rounded-full bg-warn px-2.5 py-0.5 text-xs font-semibold tracking-wide text-ink-950">SAMPLE</strong>
+              <span className="min-w-0 flex-1">{profile.creatorName} is fictional. Every name and number here is made up.</span>
+            </div>
+          ) : syncMode === 'local' && profile.creatorName === EMPTY_PROFILE.creatorName && (
             <div className="well mb-6 flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm">
-              <span className="min-w-0 flex-1 text-muted">
-                You're exploring <strong className="text-fg">{profile.creatorName}</strong>, a fictional sample creator. All names, handles and numbers here are made up.
-              </span>
-              <Button size="sm" className="min-h-9 px-4" onClick={() => setSetupOpen(true)}>Make it yours</Button>
+              <span className="min-w-0 flex-1 text-muted">This workspace is empty. Numbers stay UNKNOWN until you add them.</span>
+              <Button size="sm" className="min-h-9 px-4" onClick={() => setSetupOpen(true)}>Set it up</Button>
             </div>
           )}
           <SyncBanner />
@@ -212,29 +208,6 @@ function ThemeToggle() {
     <button type="button" className="orb size-10" aria-label={`Switch to ${next} mode`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTheme(next, { x: r.x + r.width / 2, y: r.y + r.height / 2 }) }}>
       {useMounted() && <Icon size={16} aria-hidden />}
     </button>
-  )
-}
-
-/** When each agent last wrote something. There is no live connection to report, so this never says "online". */
-function AgentRoster({ now, onPick }: { now: number | null; onPick: () => void }) {
-  const s = useAppState()
-  return (
-    <ul aria-label="Agent activity">
-      {(['analyst', 'creative'] as const).map((role) => {
-        const at = agentLastSeen(s, role)
-        return (
-          <li key={role}>
-            <Link href="/agents" onClick={onPick} className="flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-fg/5">
-              <AgentBot role={role} at={at} now={now} />
-              <span className="min-w-0">
-                <span className="block truncate text-[0.8125rem] font-medium">{s.profile.agents[role].name}</span>
-                <span className="block truncate text-xs text-muted">{at && now != null ? `Last wrote ${ago(at, now)}` : 'No activity yet'}</span>
-              </span>
-            </Link>
-          </li>
-        )
-      })}
-    </ul>
   )
 }
 

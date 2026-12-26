@@ -26,7 +26,7 @@ export function sinceYesterday(s: AppState, tk: TikTokSnapshot, now: number, pla
     const before = daily.slice(-8, -1)
     const age = last ? (now - Date.parse(`${last.date}T12:00:00`)) / DAY : 0
     // TikTok's exports lag a day or two. Older than that is not news: ask for a fresh one instead.
-    if (last && age > 3) out.push({ key: 'tiktok-stale', title: `TikTok numbers stop ${Math.floor(age)} days ago`, meaning: `Newest day: ${last.date}. Import a fresh TikTok Studio export to see what changed.`, href: '/audience' })
+    if (last && age > 3) out.push({ key: 'tiktok-stale', title: `The daily TikTok export stops ${Math.floor(age)} days ago`, meaning: `Newest day: ${last.date}. Import a fresh TikTok Studio export to see what changed.`, href: '/audience' })
     else if (last && before.length === 7) {
       const avg = before.reduce((a, d) => a + d.views!, 0) / 7
       const day = new Date(`${last.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })

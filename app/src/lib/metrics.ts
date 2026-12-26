@@ -16,7 +16,7 @@ export const profileToFollow = (
 ): number | null => (sameCohort && follows != null && visits ? (follows / visits) * 100 : null)
 
 export const fmt = (v: number | null | undefined, digits = 1) =>
-  v == null || Number.isNaN(v) ? 'Unavailable' : v.toLocaleString('en-US', { maximumFractionDigits: digits })
+  v == null || Number.isNaN(v) ? 'UNKNOWN' : v.toLocaleString('en-US', { maximumFractionDigits: digits })
 
 export function sortedSnapshots(snaps: FollowerSnapshot[], platform: Platform) {
   return snaps.filter((s) => s.platform === platform).sort((a, b) => a.date.localeCompare(b.date))
@@ -26,11 +26,20 @@ export function latestSnapshot(snaps: FollowerSnapshot[], platform: Platform) {
   return sortedSnapshots(snaps, platform).at(-1)
 }
 
+/**
+ * Counts that can be compared over time. "About" counts, vague dates and days with two different readings are left out:
+ * the gap between two readings is not growth.
+ */
+export function comparableSnapshots(snaps: FollowerSnapshot[], platform: Platform) {
+  const all = sortedSnapshots(snaps, platform)
+  return all.filter((s) => !s.approx && !s.dateLabel && !all.some((o) => o.date === s.date && o.count !== s.count))
+}
+
 export function periodChange(snaps: FollowerSnapshot[], platform: Platform, from: string, to: string) {
-  const inRange = sortedSnapshots(snaps, platform).filter((s) => s.date >= from && s.date <= to)
-  if (inRange.length < 2) return null
+  const inRange = comparableSnapshots(snaps, platform).filter((s) => s.date >= from && s.date <= to)
   const start = inRange[0]
-  const end = inRange.at(-1)!
+  const end = inRange.at(-1)
+  if (!start || !end || start.date === end.date) return null
   return {
     start,
     end,

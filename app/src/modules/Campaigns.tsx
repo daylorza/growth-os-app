@@ -90,7 +90,7 @@ export function DeliveryLog() {
 
 /** What discovery looks for, and how fast replies go out. */
 export function ReplySettings() {
-  const { settings, profile } = useAppState()
+  const { settings } = useAppState()
   const [term, setTerm] = useState('')
   const terms = settings.searchTerms ?? []
   const set = (x: Partial<typeof settings>) => update((s) => ({ ...s, settings: { ...s.settings, ...x } }))
@@ -98,7 +98,7 @@ export function ReplySettings() {
   return (
     <Card className="mt-5">
       <CardTitle>Reply targets</CardTitle>
-      <p className="mb-4 max-w-2xl text-sm leading-relaxed">Each day {profile.agents.creative.name} searches Threads for these, skips everyone you were ever in touch with, and drafts replies for you to approve.</p>
+      <p className="mb-4 max-w-2xl text-sm leading-relaxed">Words for the daily Threads search. It runs on the Growth OS server only, and skips everyone you were ever in touch with.</p>
       <ul className="mb-4 flex flex-wrap gap-2">
         {terms.map((t) => (
           <li key={t}><button type="button" aria-label={`Remove search term ${t}`} title="Remove" onClick={() => set({ searchTerms: terms.filter((x) => x !== t) })} className="min-h-8 rounded-full px-3.5 text-xs ring-1 ring-inset ring-fg/45 hover:bg-fg/8">{t} <span aria-hidden>×</span></button></li>
