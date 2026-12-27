@@ -14,7 +14,14 @@ export function readSnapshotFolders(dirs: string[], today: string): SnapshotFile
       if (i) out.problems.push(`Snapshot folder ${i} is missing. Check GROWTH_OS_SNAPSHOT_DIRS.`)
       continue
     }
-    for (const name of readdirSync(/*turbopackIgnore: true*/ dir).filter(isSnapshotName).sort()) {
+    let names: string[]
+    try {
+      names = readdirSync(/*turbopackIgnore: true*/ dir).filter(isSnapshotName).sort()
+    } catch (e) {
+      out.problems.push(`Snapshot folder ${i || 'private/snapshots'} could not be read (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}).`)
+      continue
+    }
+    for (const name of names) {
       const path = join(dir, name)
       try {
         if (statSync(/*turbopackIgnore: true*/ path).size > MAX_BYTES) throw new Error('it is too large')

@@ -4,6 +4,7 @@ import {
   CreateCreativeBriefDto,
   CreateHookDto,
   CreateScriptDto,
+  ID_PATTERN,
   SCRIPT_MAX_BYTES,
   SCRIPT_VERSIONS_KEPT,
   ScriptFileDto,
@@ -177,7 +178,11 @@ function routes<T extends CreativeDoc>(path: CollectionName, service: new (...a:
 
     @Get()
     list(@Query('contentItemId') contentItemId?: string) {
-      return this.service.list(contentItemId ? { contentItemId } : undefined)
+      if (contentItemId !== undefined) {
+        if (typeof contentItemId !== 'string' || !ID_PATTERN.test(contentItemId)) throw new BadRequestException('contentItemId must be a valid ID.')
+        return this.service.list({ contentItemId })
+      }
+      return this.service.list()
     }
 
     @Post()

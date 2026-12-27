@@ -20,7 +20,10 @@ import { DuplicateIdError, Store } from '../db/store'
 import { EngagementModule, EngagementService } from '../engagement/engagement.module'
 import { KeywordsService, ResourcesService, WorkspaceModule } from '../workspace/workspace.module'
 
-const deliveryId = (campaignId: string, platform: string, author: string) => `DL-${campaignId}-${platform}-${createHash('sha256').update(personKey(author)).digest('hex').slice(0, 12)}`.slice(0, 64)
+const deliveryId = (campaignId: string, platform: string, author: string) => {
+  const hash = createHash('sha256').update(`${campaignId}\0${platform}\0${personKey(author)}`).digest('hex').slice(0, 16)
+  return `DL-${campaignId.slice(0, 24)}-${platform.slice(0, 12)}-${hash}`
+}
 
 /**
  * Automatic campaign DMs. This API still contacts nobody: when the creator has switched a campaign on, it hands the
@@ -112,16 +115,18 @@ export class CampaignsService {
   }
 
   async result(ctx: WriteContext, id: string, body: DeliveryResultDto) {
-    const d = await this.repo.get(id)
-    if (!d) throw new NotFoundException(`${id} not found.`)
-    if (d.issuedTo !== ctx.actor.name) throw new ForbiddenException('This permit belongs to another key.')
-    if (d.status !== 'issued') throw new ConflictException(`${id} is already recorded as ${d.status}.`)
-    if (body.text !== d.text) throw new BadRequestException('The text differs from the permit. Only the exact campaign DM is allowed.')
-    const next: CampaignDelivery = { ...d, status: body.result, resultAt: new Date().toISOString(), note: body.note ?? '', _meta: stamp(ctx, d._meta) }
-    await this.repo.replace(next)
-    await this.audit.record(ctx, 'update', 'campaign_deliveries', id)
-    await this.engagement.recordAuto(ctx, d.engagementId, next)
-    return next
+    return this.engagement.exclusive(async () => {
+      const d = await this.repo.get(id)
+      if (!d) throw new NotFoundException(`${id} not found.`)
+      if (d.issuedTo !== ctx.actor.name) throw new ForbiddenException('This permit belongs to another key.')
+      if (d.status !== 'issued') throw new ConflictException(`${id} is already recorded as ${d.status}.`)
+      if (body.text !== d.text) throw new BadRequestException('The text differs from the permit. Only the exact campaign DM is allowed.')
+      const next: CampaignDelivery = { ...d, status: body.result, resultAt: new Date().toISOString(), note: body.note ?? '', _meta: stamp(ctx, d._meta) }
+      await this.repo.replace(next)
+      await this.audit.record(ctx, 'update', 'campaign_deliveries', id)
+      await this.engagement.recordAuto(ctx, d.engagementId, next)
+      return next
+    })
   }
 }
 

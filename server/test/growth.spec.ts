@@ -337,7 +337,7 @@ describe('the pipeline end to end', () => {
       if (query.includes('createPost')) {
         const id = `bp-${posts.size + 1}`
         posts.set(id, input)
-        data = { createPost: { post: { id } } }
+        data = { createPost: { post: { id, dueAt: input.dueAt, status: 'scheduled' } } }
       } else if (query.includes('post(input')) {
         const p = posts.get(input.id)!
         const live = clock >= Date.parse(p.dueAt)
@@ -380,6 +380,11 @@ describe('the pipeline end to end', () => {
     // Example posts never count as results.
     await day(app).patch(`/api/content/${ids[1]}`, { demo: true })
     expect((await day(app).get('/api/insights/hooks?platform=threads&checkpoint=d7')).body.rows).toHaveLength(1)
+    // Demo follower snapshots never count in weekly insights either.
+    await day(app).post('/api/audience/snapshots', { platform: 'threads', date: '2026-11-01', source: 'demo', metrics: { followers: 100 }, demo: true })
+    await day(app).post('/api/audience/snapshots', { platform: 'threads', date: '2026-11-07', source: 'demo', metrics: { followers: 999 }, demo: true })
+    const wk = (await day(app).get('/api/insights/weekly?from=2026-11-01&to=2026-11-07')).body.platforms.find((p: { platform: string }) => p.platform === 'threads')
+    expect(wk.followers).toBeNull()
   })
 
   it("queues Buffer's inbox once, matches campaigns by the post, and leaves out what was answered there", async () => {

@@ -7,7 +7,7 @@ export type Range = (typeof RANGES)[number][0]
 /** The first day of a range, or empty for everything. */
 export const rangeStart = (range: Range, today: string) => (range === 'all' ? '' : addDays(today, -parseInt(range, 10)))
 
-const isoDay = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10)
+const isoDay = (day: number) => (Number.isFinite(day) ? new Date(day * 86_400_000).toISOString().slice(0, 10) : '')
 const wrap = (text: string, width = 34) => text.split(' ').reduce<string[]>((lines, word) => {
   const last = lines.at(-1)
   return last != null && last.length + word.length < width ? [...lines.slice(0, -1), `${last} ${word}`] : [...lines, word]
@@ -22,6 +22,7 @@ export function chartConfig(lines: FollowerLine[], platform: string, days: { fro
     data: {
       datasets: lines.map(({ reading, points }, i) => {
         const alone = (j: number) => !points[j - 1] && !points[j + 1]
+        const nonNullCount = points.filter(Boolean).length
         const shade = color(i ? '--color-muted' : '--color-accent')
         return {
           label: reading,
@@ -32,7 +33,7 @@ export function chartConfig(lines: FollowerLine[], platform: string, days: { fro
           borderDash: i ? [4, 3] : [],
           spanGaps: false,
           clip: 8,
-          pointRadius: points.map((_, j) => (alone(j) || points.length <= 14 ? 3 : 0)),
+          pointRadius: points.map((_, j) => (alone(j) || nonNullCount <= 14 ? 3 : 0)),
           pointHoverRadius: 5,
           pointHitRadius: 16,
         }

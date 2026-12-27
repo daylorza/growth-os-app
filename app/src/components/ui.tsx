@@ -245,17 +245,21 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 }
 
 export function CopyButton({ text, label = 'Copy', size = 'sm' }: { text: string; label?: string; size?: 'sm' | 'md' }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<'ok' | 'err' | null>(null)
   return (
     <Button
       size={size}
       onClick={async () => {
-        await navigator.clipboard.writeText(text)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
+        try {
+          await navigator.clipboard.writeText(text)
+          setCopied('ok')
+        } catch {
+          setCopied('err')
+        }
+        setTimeout(() => setCopied(null), 1500)
       }}
     >
-      {copied ? 'Copied' : label}
+      {copied === 'ok' ? 'Copied' : copied === 'err' ? 'Copy failed' : label}
     </Button>
   )
 }

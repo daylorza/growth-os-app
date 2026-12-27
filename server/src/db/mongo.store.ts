@@ -8,6 +8,9 @@ class MongoRepository<T extends BaseDoc> implements Repository<T> {
   constructor(private readonly c: Collection<Document>) {}
 
   async list(filter: Filter = {}) {
+    for (const [k, v] of Object.entries(filter)) {
+      if (k.startsWith('$') || (v !== null && typeof v === 'object')) throw new Error(`Invalid query filter for ${k}.`)
+    }
     return (await this.c.find(filter, NO_MONGO_ID).sort({ id: 1 }).toArray()) as unknown as T[]
   }
   async get(id: string) {

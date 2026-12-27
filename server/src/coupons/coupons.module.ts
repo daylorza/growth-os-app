@@ -59,11 +59,21 @@ export class RedemptionsService extends CollectionService<Redemption> {
     const code = input.code.trim().toUpperCase()
     const coupon = (await this.coupons.list({ code }))[0]
     if (!coupon) throw new BadRequestException(`No coupon ${code}. Add it to its video first.`)
-    const id = input.externalId ? `RD-${createHash('sha256').update(input.externalId).digest('hex').slice(0, 16)}` : undefined
+    const externalId = input.externalId?.trim() ?? ''
+    const id = externalId ? `RD-${createHash('sha256').update(externalId).digest('hex').slice(0, 16)}` : undefined
     const known = id && (await this.repo.get(id))
     if (known && known.leadId) return known
     const amount = toMetric(input.amount)
-    const r = known || (await this.create(ctx, { ...(id ? { id } : {}), couponId: coupon.id, code, contentItemId: coupon.contentItemId, customer: input.customer ?? '', amount, currency: (input.currency ?? '').toUpperCase(), ...(input.at ? { at: input.at } : {}), source: input.source, externalId: input.externalId ?? '' }))
+    let r = known
+    if (!r) {
+      try {
+        r = await this.create(ctx, { ...(id ? { id } : {}), couponId: coupon.id, code, contentItemId: coupon.contentItemId, customer: input.customer ?? '', amount, currency: (input.currency ?? '').toUpperCase(), ...(input.at ? { at: input.at } : {}), source: input.source, externalId })
+      } catch (e) {
+        if (id && e instanceof ConflictException) r = await this.repo.get(id)
+        if (!r) throw e
+        if (r.leadId) return r
+      }
+    }
     const paid = r.amount === UNKNOWN ? `amount ${UNKNOWN}` : `${r.amount} ${r.currency}`.trim()
     const lead = await this.leads.create(ctx, {
       ...(id ? { id: `L-${id}` } : {}),

@@ -109,7 +109,7 @@ function LeadDrawer({ lead: l, onClose }: { lead: Lead; onClose: () => void }) {
         <Field label="Next step (owner)" className="sm:col-span-2">{(id) => <Input id={id} value={l.nextStep} onChange={(e) => set({ nextStep: e.target.value })} />}</Field>
         <Field label="Source">{(id) => <Input id={id} value={l.source} onChange={(e) => set({ source: e.target.value })} />}</Field>
         <Field label="Attributed revenue ($)">
-          {(id) => <Input id={id} type="number" min={0} value={l.attributedRevenue ?? ''} onChange={(e) => set({ attributedRevenue: e.target.value === '' ? undefined : Number(e.target.value) })} />}
+          {(id) => <Input id={id} type="number" min={0} value={l.attributedRevenue ?? ''} onChange={(e) => { const v = e.target.value; if (v === '') return set({ attributedRevenue: undefined }); const n = Number(v); if (Number.isFinite(n) && n >= 0) set({ attributedRevenue: n }) }} />}
         </Field>
         <Field label="Revenue evidence" hint="Required for revenue to count. e.g. invoice ID, signed SOW." className="sm:col-span-2">
           {(id) => <Input id={id} value={l.revenueEvidence} onChange={(e) => set({ revenueEvidence: e.target.value })} />}

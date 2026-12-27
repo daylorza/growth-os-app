@@ -73,9 +73,13 @@ export class EngagementService extends CollectionService<Engagement> {
     this.own(ctx)
     const { sendAfter: _ignored, ...rest } = input
     if (rest.kind === 'outreach') {
-      const known = sameRecipient({ id: '', platform: rest.platform ?? 'tiktok', author: rest.author ?? '' }, await this.list())
-      if (known.length) throw new ConflictException(`${rest.author} is already in the queue (${known.map((k) => `${k.id} ${k.status}`).join(', ')}). Outreach goes to new people only.`)
-    } else if (!rest.keyword && rest.comment) {
+      return this.exclusive(async () => {
+        const known = sameRecipient({ id: '', platform: rest.platform ?? 'tiktok', author: rest.author ?? '' }, await this.list())
+        if (known.length) throw new ConflictException(`${rest.author} is already in the queue (${known.map((k) => `${k.id} ${k.status}`).join(', ')}). Outreach goes to new people only.`)
+        return super.create(ctx, rest)
+      })
+    }
+    if (!rest.keyword && rest.comment) {
       const rules = await this.store.collection<KeywordRule>('keywords').list({ active: true })
       rest.keyword = rules.filter((r) => keywordMatches(rest.comment!, r.keyword) && postMatches(r, rest.postUrl, rest.sourcePost)).map((r) => r.keyword).join(', ')
     }
@@ -107,7 +111,9 @@ export class EngagementService extends CollectionService<Engagement> {
     const prev = await this.get(id)
     const ok = d.status === 'delivered'
     const note = ok ? `Campaign DM ${d.keyword} sent by ${ctx.actor.name} under permit ${d.id}, ${d.resultAt}` : `Campaign DM ${d.keyword} was not delivered (${d.id})${d.note ? `: ${d.note}` : ''}`
-    const next: Engagement = { ...prev, ...(ok ? { draftReply: d.text, channel: 'dm' as const } : {}), status: ok ? 'sent_by_agent' : 'escalated', note: [prev.note, note].filter(Boolean).join(' · '), updatedAt: d.resultAt, _meta: stamp(ctx, prev._meta) }
+    const alreadyFinal = prev.status === 'posted_by_day' || prev.status === 'dismissed'
+    const nextStatus = alreadyFinal ? prev.status : ok ? 'sent_by_agent' : 'escalated'
+    const next: Engagement = { ...prev, ...(ok && !alreadyFinal ? { draftReply: d.text, channel: 'dm' as const } : {}), status: nextStatus, note: [prev.note, note].filter(Boolean).join(' · '), updatedAt: d.resultAt, _meta: stamp(ctx, prev._meta) }
     await this.repo.replace(next)
     await this.audit.record(ctx, 'update', this.collectionName, id)
   }

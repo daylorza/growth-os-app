@@ -64,3 +64,13 @@ it('tells date, platform, followers and source on hover', () => {
   expect(title!.call({} as never, [item])).toBe('Nov 2, 2026')
   expect(label!.call({} as never, item)).toEqual(['Threads: about 1,200 followers (profile)', 'Source: Threads Insights'])
 })
+
+it('refuses an empty date in the manual snapshot form and ignores invalid dates in chart lines', () => {
+  snaps = []
+  render(<AudienceGrowth />)
+  fireEvent.change(screen.getByLabelText('Date'), { target: { value: '' } })
+  fireEvent.change(screen.getByLabelText('Followers'), { target: { value: '42' } })
+  fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'manual' } })
+  expect((screen.getByRole('button', { name: 'Record' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(followerLines([snap('tiktok', '', 42), snap('tiktok', '2026-11-02', 10)], 'tiktok').days).toBe(1)
+})

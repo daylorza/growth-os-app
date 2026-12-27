@@ -12,7 +12,7 @@ import type { ContentItem, ContentStatus, Platform, PostMetrics, Profile, Publis
 import { ownerName } from '../lib/profile'
 import { useSearchParams } from 'next/navigation'
 import { CrossPost } from './CrossPost'
-import { startItem } from '../lib/pipeline'
+import { HOOK_FIELD, startItem } from '../lib/pipeline'
 import { Pipeline } from './Pipeline'
 
 const statusTone: Record<ContentStatus, 'neutral' | 'accent' | 'ok' | 'warn' | 'danger'> = {
@@ -80,7 +80,11 @@ export default function ContentStudio() {
   }
   const made = useRef(false)
   useEffect(() => {
-    if (!wantsNew || made.current) return
+    if (!wantsNew) {
+      made.current = false
+      return
+    }
+    if (made.current) return
     made.current = true
     window.history.replaceState(null, '', '/studio')
     setRun({ asked: null, id: startItem('tiktok') })
@@ -144,9 +148,14 @@ function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }
   const p = useProfile()
   const who = p.creatorName
   const [error, setError] = useState<string | null>(null)
-  const [publishDate, setPublishDate] = useState(c.publishedAt || today())
+  const basePublishDate = c.publishedAt || today()
+  const [publishDraft, setPublishDraft] = useState({ base: basePublishDate, value: basePublishDate })
+  const publishDate = publishDraft.base === basePublishDate ? publishDraft.value : basePublishDate
+  const setPublishDate = (value: string) => setPublishDraft({ base: basePublishDate, value })
   // The live URL stays a local draft until a log succeeds, so a blocked attempt saves nothing.
-  const [urlDraft, setUrlDraft] = useState(c.url)
+  const [urlState, setUrlState] = useState({ base: c.url, value: c.url })
+  const urlDraft = urlState.base === c.url ? urlState.value : c.url
+  const setUrlDraft = (value: string) => setUrlState({ base: c.url, value })
   const [blockedClicks, setBlockedClicks] = useState(0)
   const blockRef = useRef<HTMLParagraphElement>(null)
   // Recomputed every render: stays visible until the missing condition is fixed, then clears itself.
@@ -166,17 +175,23 @@ function Editor({ item: c, onClose }: { item: ContentItem; onClose: () => void }
     patch('content', c.id, reopen ? { ...changes, approval: 'pending', status: 'needs_review' } : changes)
     setError(null)
   }
-  const setMetric = (k: keyof PostMetrics, v: string | boolean) =>
+  const setMetric = (k: keyof PostMetrics, v: string | boolean) => {
+    if (typeof v !== 'boolean' && v !== '' && k !== 'source' && k !== 'measuredAt' && !Number.isFinite(Number(v))) return
     set({ metrics: { ...c.metrics, [k]: typeof v === 'boolean' ? v : v === '' ? undefined : k === 'source' || k === 'measuredAt' ? v : Number(v) } })
+  }
+  const lockedLeadField = c.leadHook && c.targets?.some((t) => t.status === 'sent') ? HOOK_FIELD[c.leadHook] : null
 
   const guarded = (err: string | null, changes: Partial<ContentItem>) => (err ? setError(err) : set(changes))
   const projectPattern = p.projectName.trim() ? new RegExp(p.projectName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*'), 'i') : null
   const mentionsProject = !!projectPattern?.test(BRIEF_KEYS.map((k) => String(c[k])).join(' '))
-  const text = (k: keyof ContentItem, label: string, rows = 2, hint?: string) => (
-    <Field label={label} hint={hint}>
-      {(id) => <Textarea id={id} rows={rows} value={String(c[k] ?? '')} onChange={(e) => set({ [k]: e.target.value })} />}
-    </Field>
-  )
+  const text = (k: keyof ContentItem, label: string, rows = 2, hint?: string) => {
+    const locked = k === lockedLeadField
+    return (
+      <Field label={label} hint={locked ? 'Locked: this post is live and its opening hook stays as the record.' : hint}>
+        {(id) => <Textarea id={id} rows={rows} readOnly={locked} value={String(c[k] ?? '')} onChange={(e) => !locked && set({ [k]: e.target.value })} />}
+      </Field>
+    )
+  }
 
   return (
     <Drawer

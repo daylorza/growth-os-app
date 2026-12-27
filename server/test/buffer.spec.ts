@@ -12,7 +12,7 @@ const CHANNELS: Channel[] = [
 ]
 const NOW = Date.parse('2026-11-10T12:00:00Z')
 const t = (platform: PublishTarget['platform'], over: Partial<PublishTarget> = {}): PublishTarget => ({ platform, caption: `${platform} text`, scheduledAt: '2026-11-10T15:00:00.000Z', status: 'approved', bufferPostId: '', liveUrl: '', error: '', ...over })
-const item = (id: string, targets: PublishTarget[], mediaUrl = 'https://media.example.com/clip.mp4') => ({ id, mediaUrl, targets }) as unknown as ContentItem
+const item = (id: string, targets: PublishTarget[], mediaUrl = 'https://media.example.com/clip.mp4', over: Partial<ContentItem> = {}) => ({ id, approval: 'approved', status: 'approved', mediaUrl, targets, ...over }) as unknown as ContentItem
 
 /** A fake Buffer plus a fake Growth OS endpoint that keeps the items it is sent. */
 function fake(items: ContentItem[], buffer: (op: string, variables: Record<string, unknown>) => unknown = () => ({})) {
@@ -29,7 +29,7 @@ function fake(items: ContentItem[], buffer: (op: string, variables: Record<strin
       const data =
         op === 'Organizations' ? { account: { organizations: [{ id: 'org-1', name: 'Mine' }] } }
         : op === 'Channels' ? { channels: CHANNELS }
-        : op === 'CreatePost' ? { createPost: { post: { id: `bp-${(variables.input as { channelId: string }).channelId}` } } }
+        : op === 'CreatePost' ? { createPost: { post: { id: `bp-${(variables.input as { channelId: string }).channelId}`, dueAt: (variables.input as { dueAt: string }).dueAt, status: 'scheduled' } } }
         : op === 'DeletePost' ? { deletePost: { id: (variables.input as { id: string }).id } }
         : {}
       return reply(200, { data: { ...data, ...(custom as object) } })
@@ -57,6 +57,8 @@ describe('Buffer connector', () => {
     expect(channelFor('threads', [])).toEqual({ error: 'No threads channel is connected in Buffer.' })
     process.env.BUFFER_CHANNEL_X = 'ch-x2'
     expect(channelFor('x', [...CHANNELS, { id: 'ch-x2', name: 'x2', service: 'twitter' }])).toEqual({ id: 'ch-x2' })
+    process.env.BUFFER_CHANNEL_X = 'ch-th'
+    expect(channelFor('x', CHANNELS)).toEqual({ error: expect.stringContaining('belongs to threads, not twitter') })
     process.env.BUFFER_CHANNEL_X = 'missing'
     expect(channelFor('x', CHANNELS)).toEqual({ error: expect.stringContaining('not a channel') })
   })
@@ -195,15 +197,57 @@ describe('Buffer connector', () => {
     expect(store.get('C-1')!.targets![1]).toMatchObject({ status: 'failed', error: 'Buffer did not schedule it: Text is too long for X' })
   })
 
-  it('sync: a version the creator changed meanwhile is left alone, and the orphan Buffer post is reported', async () => {
-    const { f, store } = fake([item('C-1', [t('threads')])])
+  it('sync: a version the creator changed before scheduling is skipped without calling Buffer', async () => {
+    const { f, store, bufferCalls } = fake([item('C-1', [t('threads')])])
     const raced = async (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => {
       if (url.endsWith('/api/content/C-1') && (init?.method ?? 'GET') === 'GET') store.get('C-1')!.targets![0].status = 'draft'
       return f(url, init)
     }
     const r = await sync(raced, NOW)
     expect(store.get('C-1')!.targets![0]).toMatchObject({ status: 'draft', bufferPostId: '' })
+    expect(r.scheduled).toEqual([])
+    expect(r.problems[0]).toMatch(/changed before scheduling/)
+    expect(bufferCalls().some((b) => b.query.includes('createPost'))).toBe(false)
+  })
+
+  it('sync: a version changed mid-createPost is left alone, and the orphan Buffer post is reported', async () => {
+    const { f, store } = fake([item('C-1', [t('threads')])])
+    let reads = 0
+    const raced = async (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => {
+      if (url.endsWith('/api/content/C-1') && (init?.method ?? 'GET') === 'GET' && ++reads === 2) store.get('C-1')!.targets![0].status = 'draft'
+      return f(url, init)
+    }
+    const r = await sync(raced, NOW)
+    expect(store.get('C-1')!.targets![0]).toMatchObject({ status: 'draft', bufferPostId: '' })
+    expect(r.scheduled).toEqual([])
     expect(r.problems[0]).toMatch(/changed while syncing.*Buffer post bp-ch-th exists/)
+  })
+
+  it('sync: unconfirmed Buffer time or status marks the target failed while keeping bufferPostId for cancellation', async () => {
+    const { f, store } = fake([item('C-1', [t('threads'), t('x')])], (op, v) => {
+      if (op !== 'CreatePost') return {}
+      const ch = (v.input as { channelId: string }).channelId
+      if (ch === 'ch-th') return { createPost: { post: { id: 'bp-wrong-time', dueAt: '2026-11-11T15:00:00.000Z', status: 'scheduled' } } }
+      return { createPost: { post: { id: 'bp-draft', dueAt: (v.input as { dueAt: string }).dueAt, status: 'draft' } } }
+    })
+    const r = await sync(f, NOW)
+    expect(r.scheduled).toEqual([])
+    expect(r.failed).toEqual(['C-1 threads', 'C-1 x'])
+    expect(store.get('C-1')!.targets![0]).toMatchObject({ status: 'failed', bufferPostId: 'bp-wrong-time', error: expect.stringContaining('Buffer confirmed') })
+    expect(store.get('C-1')!.targets![1]).toMatchObject({ status: 'failed', bufferPostId: 'bp-draft', error: expect.stringContaining('status draft') })
+  })
+
+  it('sync: skips demo or unapproved content items and fails invalid scheduledAt cleanly', async () => {
+    const { f, store, bufferCalls } = fake([
+      item('C-1', [t('threads')], 'https://media.example.com/clip.mp4', { demo: true }),
+      item('C-2', [t('threads')], 'https://media.example.com/clip.mp4', { approval: 'changes_requested' }),
+      item('C-3', [t('threads', { scheduledAt: '' })]),
+    ])
+    const r = await sync(f, NOW)
+    expect(r.scheduled).toEqual([])
+    expect(r.failed).toEqual(['C-3 threads'])
+    expect(store.get('C-3')!.targets![0]).toMatchObject({ status: 'failed', error: expect.stringContaining('time passed') })
+    expect(bufferCalls()).toHaveLength(0)
   })
 
   it('reports Buffer errors without echoing the key', async () => {

@@ -37,8 +37,8 @@ export class AuthGuard implements CanActivate {
     if (actor.scope === 'scripts' && !SYNC_ROUTES.includes(`${spec.method} ${spec.path}`)) throw new ForbiddenException('This key only syncs script files.')
     if (!rolesFor(spec).includes(actor.role)) throw new ForbiddenException(`The ${actor.role} role cannot call ${spec.method} ${spec.path}.`)
     enterTenant(actor.tenant)
-    // The dashboard identifies itself so writes are attributed to it rather than to a manual API call.
-    req.actor = actor.role === 'creator' && req.header('x-growth-client') === 'dashboard' ? { ...actor, name: 'dashboard' } : actor
+    // The dashboard identifies itself (only on a real browser login, never an API key) so writes are attributed to it.
+    req.actor = actor.role === 'creator' && actor.via === 'login' && req.header('x-growth-client') === 'dashboard' ? { ...actor, name: 'dashboard' } : actor
     return true
   }
 }

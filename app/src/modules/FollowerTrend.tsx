@@ -52,7 +52,7 @@ function PlatformTrend({ platform, snaps, range, from, today }: { platform: Plat
       ) : (
         <>
           <div className="mt-3">
-            <FollowerChart lines={lines} platform={name} from={dayNumber(from)} to={dayNumber(today)} label={`${name} followers, ${days} days with a snapshot, ${longDate(points[0].date)} to ${longDate(last.date)}. The numbers are listed below.`} />
+            <FollowerChart lines={lines} platform={name} from={Math.min(dayNumber(from), dayNumber(points[0].date))} to={Math.max(dayNumber(today), dayNumber(last.date))} label={`${name} followers, ${days} days with a snapshot, ${longDate(points[0].date)} to ${longDate(last.date)}. The numbers are listed below.`} />
           </div>
           <p className="mt-2 text-xs text-muted">{days} days with a snapshot. {stale ? 'Stale, the line ends' : 'Ends'} {longDate(last.date)}.</p>
           {lines.length > 1 && <p className="mt-1 text-xs text-muted">{lines.map((l, i) => `${i ? 'Dashed' : 'Solid'}: ${l.reading || 'reading not named'}`).join('. ')}.</p>}

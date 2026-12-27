@@ -8,6 +8,7 @@ import {
   CreateReportDto,
   CreateSnapshotDto,
   dtoSchema,
+  ID_PATTERN,
   SnapshotQuery,
   type Engagement,
   type Handoff,
@@ -66,6 +67,7 @@ const HANDOFF_OMIT = ['id', 'from', 'createdAt', 'demo'] as const
 @Injectable()
 export class McpTools {
   readonly tools: Tool[]
+  private openapiSpec?: ReturnType<typeof buildOpenApi>
 
   constructor(
     audience: AudienceService,
@@ -87,15 +89,21 @@ export class McpTools {
         description: 'The experiment log, optionally for one content item.',
         inputSchema: obj({ contentItemId: ID }),
         run: async (_, a) => {
-          const { contentItemId } = a as { contentItemId?: string }
-          return experiments.list(contentItemId ? { contentItemId } : undefined)
+          const extra = Object.keys(a).filter((k) => k !== 'contentItemId')
+          if (extra.length) throw new ToolError(`Unknown parameter(s): ${extra.join(', ')}.`)
+          const { contentItemId } = a
+          if (contentItemId !== undefined) {
+            if (typeof contentItemId !== 'string' || !ID_PATTERN.test(contentItemId)) throw new ToolError('contentItemId must be a valid ID.')
+            return experiments.list({ contentItemId })
+          }
+          return experiments.list()
         },
       },
       {
         name: 'get_openapi',
         description: 'The Growth OS field contract (OpenAPI 3.1). Source of truth for field names.',
         inputSchema: obj({}),
-        run: async () => buildOpenApi(),
+        run: async () => (this.openapiSpec ??= buildOpenApi()),
       },
       {
         name: 'create_snapshot',
@@ -169,7 +177,8 @@ export class McpTools {
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: { result } as Record<string, unknown> }
     } catch (e) {
       const status = e instanceof HttpException ? e.getStatus() : e instanceof ToolError ? 400 : 500
-      const raw = e instanceof HttpException ? (e.getResponse() as { message?: string | string[] }).message : e instanceof Error ? e.message : String(e)
+      const resp = e instanceof HttpException ? e.getResponse() : null
+      const raw = e instanceof HttpException ? (typeof resp === 'string' ? resp : (resp as { message?: string | string[] })?.message ?? e.message) : e instanceof Error ? e.message : String(e)
       const message = status === 500 ? 'Internal error.' : Array.isArray(raw) ? raw.join('; ') : raw
       return { isError: true, content: [{ type: 'text', text: `${status}: ${message}` }] }
     }

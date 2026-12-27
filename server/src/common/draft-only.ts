@@ -22,6 +22,8 @@ export function checkContent(actor: Actor, prev: ContentItem | null, next: Conte
     throw new RuleViolation('Cannot log as published without creator approval and a live post URL.')
   if (next.status === 'killed' && prev?.status !== 'killed' && (next.targets ?? []).some((t) => t.status === 'approved' || t.status === 'scheduled'))
     throw new RuleViolation('Cancel the approved or scheduled platform versions before killing this item.')
+  if (next.approval !== 'approved' && prev?.approval === 'approved' && (next.targets ?? []).some((t) => t.status === 'approved' || t.status === 'scheduled'))
+    throw new RuleViolation('Unapprove or cancel the approved or scheduled platform versions before withdrawing content approval.')
   if (prev?.leadHook && (prev.targets ?? []).some((t) => t.status === 'sent') && (next.leadHook !== prev.leadHook || hookText(next, prev.leadHook) !== hookText(prev, prev.leadHook)))
     throw new RuleViolation('This post is live. The hook it opened with stays as the record its numbers belong to.')
   checkTargets(actor, prev, next)
@@ -96,7 +98,21 @@ export function checkTargets(actor: Actor, prev: ContentItem | null, next: Conte
   }
 }
 
+const LOCKED_ENGAGEMENT_FIELDS = ['author', 'platform', 'channel', 'sourcePost', 'postUrl', 'comment', 'category', 'draftReply', 'kind'] as const
+
 export function checkEngagement(actor: Actor, prev: Engagement | null, next: Engagement) {
+  if (prev && (prev.status === 'posted_by_day' || prev.status === 'sent_by_agent')) {
+    if (!isCreator(actor)) throw new RuleViolation('Sent replies are a record. Agents cannot change them.', 'forbidden')
+    if (next.status !== prev.status || LOCKED_ENGAGEMENT_FIELDS.some((k) => next[k] !== prev[k]))
+      throw new RuleViolation('Sent replies are a record. Their text, recipient and status stay as sent.')
+  }
+  if (prev?.status === 'approved' && !isCreator(actor)) {
+    if (next.status === 'sent_by_agent' && next.draftReply !== prev.draftReply) throw new RuleViolation('Mark the approved text as sent without changing it.')
+    if (LOCKED_ENGAGEMENT_FIELDS.some((k) => next[k] !== prev[k]))
+      throw new RuleViolation('Only the creator can change an approved reply or its recipient.', 'forbidden')
+    if (next.status !== prev.status && next.status !== 'sent_by_agent' && next.status !== 'dismissed')
+      throw new RuleViolation('Agents cannot move an approved reply back to draft.', 'forbidden')
+  }
   if (next.status === prev?.status) return
   if (next.status === 'approved') {
     creatorOnly(actor, 'approve a reply')

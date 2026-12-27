@@ -25,14 +25,19 @@ export function Coupons() {
     const coupon = s.coupons.find((c) => c.code === r.code)
     if (!coupon) return
     const amount = r.amount === '' ? UNKNOWN : Number(r.amount)
-    if (live) setError(await act('/api/redemptions', { code: coupon.code, customer: r.customer.trim(), amount, currency: r.currency, source: 'Logged by hand' }))
-    else {
+    if (amount !== UNKNOWN && (!Number.isFinite(amount) || amount < 0)) return setError('Amount must be a non-negative number.')
+    if (live) {
+      const err = await act('/api/redemptions', { code: coupon.code, customer: r.customer.trim(), amount, currency: r.currency, source: 'Logged by hand' })
+      setError(err)
+      if (err) return
+    } else {
       const leadId = nextId('L', s.leads)
       update((st) => ({
         ...st,
         redemptions: [...st.redemptions, { id: nextId('RD', st.redemptions), couponId: coupon.id, code: coupon.code, contentItemId: coupon.contentItemId, customer: r.customer.trim(), amount: amount as number | 'UNKNOWN', currency: r.currency, at: nowStamp(), source: 'Logged by hand', leadId }],
         leads: [...st.leads, { id: leadId, handle: r.customer.trim(), platform: 'other', type: 'client_inquiry', status: 'new', summary: `Redeemed ${coupon.code}${coupon.offer ? ` (${coupon.offer})` : ''}, ${amount === UNKNOWN ? `amount ${UNKNOWN}` : `${amount} ${r.currency}`}.`, nextStep: 'Follow up on the redemption', source: `Coupon ${coupon.code} · ${coupon.contentItemId}`, revenueEvidence: '', createdAt: today() }],
       }))
+      setError(null)
     }
     setR({ ...r, code: '', customer: '', amount: '' })
   }

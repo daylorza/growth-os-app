@@ -28,7 +28,7 @@ export async function forward(req: NextRequest, { queryKey = false } = {}): Prom
   if (auth.fromQuery) headers.set(KEY_SOURCE_HEADER, 'query')
   const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await req.arrayBuffer()
   try {
-    const res = await fetch(url, { method: req.method, headers, body, cache: 'no-store', redirect: 'manual' })
+    const res = await fetch(url, { method: req.method, headers, body, cache: 'no-store', redirect: 'manual', signal: req.signal })
     const out = new Headers()
     for (const h of passResponse) {
       const v = res.headers.get(h)
