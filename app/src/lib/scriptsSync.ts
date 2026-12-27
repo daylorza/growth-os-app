@@ -33,7 +33,7 @@ const key = (file: string) => file.normalize('NFC')
 export async function syncScripts({ dir, api, log, dryRun = false, keep }: SyncOptions): Promise<SyncResult> {
   const { scripts, unreadable } = readScriptFiles(dir)
   const local = new Map(scripts.map((s) => [key(s.file), s]))
-  const remote = new Map((await api.list()).filter((s) => s.file).map((s) => [s.file!, s]))
+  const remote = new Map((await api.list()).filter((s) => s.file).map((s) => [key(s.file!), s]))
   const result: SyncResult = { sent: 0, written: 0, removed: 0, conflicts: [] }
   // An unmounted or wrong folder looks like "everything was deleted". It never is.
   if (!local.size && [...remote.values()].some((r) => !r.gone)) throw new Error('The scripts folder has no scripts in it, but the server does. Nothing was changed. Check the folder.')

@@ -5,12 +5,12 @@ import { Liquid } from 'liquid-gooey'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { cx } from '../lib/cx'
-import { useTheme } from '../lib/theme'
+import { useReducedMotion } from '../lib/theme'
 
 /** One round button that splits into the three things done most often. */
 export function QuickMenu({ onBriefing }: { onBriefing: () => void }) {
   const router = useRouter()
-  const theme = useTheme()
+  const still = useReducedMotion()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
@@ -37,9 +37,9 @@ export function QuickMenu({ onBriefing }: { onBriefing: () => void }) {
 
   return (
     <div ref={root} className="pointer-events-none fixed right-4 bottom-4 z-20 sm:right-6 sm:bottom-6">
-      <Liquid fill={theme === 'dark' ? '#303030' : '#ffffff'} shadow={theme === 'dark' ? '0 6px 20px rgba(0,0,0,.45)' : '0 1px 2px rgba(0,0,0,.14), 0 8px 22px rgba(0,0,0,.14)'} blur={9} style={{ position: 'relative', width: 56, height: 248 }}>
+      <Liquid fill="var(--liquid-fab)" shadow="var(--liquid-fab-shadow)" blur={9} style={{ position: 'relative', width: 56, height: 248 }}>
         {actions.map((a, i) => (
-          <Liquid.Item key={a.label} x={0} y={open ? -(i + 1) * 62 : 0} transition="bouncy" delay={open ? i * 35 : 0} style={{ position: 'absolute', left: 4, bottom: 4 }}>
+          <Liquid.Item key={a.label} x={0} y={open ? -(i + 1) * 62 : 0} transition={still ? undefined : 'bouncy'} delay={still || !open ? 0 : i * 35} style={{ position: 'absolute', left: 4, bottom: 4 }}>
             <button type="button" tabIndex={open ? 0 : -1} aria-hidden={!open} aria-label={a.label} onClick={() => { setOpen(false); a.run() }} className={cx('relative flex size-12 items-center justify-center rounded-full', open ? 'pointer-events-auto' : 'opacity-0')}>
               <a.icon size={18} aria-hidden />
               <span aria-hidden className={cx('edge absolute right-full mr-3 rounded-full bg-ink-800 px-3 py-1.5 text-xs font-medium whitespace-nowrap shadow-md transition-opacity', open ? 'opacity-100 delay-150' : 'opacity-0')}>{a.label}</span>

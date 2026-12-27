@@ -15,6 +15,7 @@
   --color-faint: #9b9b9b;
   --color-accent: #84b8ff;
   --color-action: #006bef;
+  --color-on-action: #ffffff;
   --color-ok: #6bd79a;
   --color-warn: #f4bd62;
   --color-danger: #ff978d;
@@ -28,6 +29,11 @@
   --hairline: rgb(255 255 255 / 0.07);
   --hairline-strong: rgb(255 255 255 / 0.2);
   --lift: 0 1px 3px rgb(0 0 0 / 0.2), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --scrim: rgb(0 0 0 / 0.5);
+  --liquid-pill: #3a3a3a;
+  --liquid-pill-shadow: none;
+  --liquid-fab: #303030;
+  --liquid-fab-shadow: 0 6px 20px rgb(0 0 0 / 0.45);
   --spectrum: linear-gradient(90deg, #4cc9ff, #6f8bff 26%, #b36bff 50%, #ff6bb5 74%, #ffa45c);
 }
 [data-theme='light'] {
@@ -48,6 +54,11 @@
   --hairline: rgb(0 0 0 / 0.08);
   --hairline-strong: rgb(0 0 0 / 0.24);
   --lift: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -16px rgb(0 0 0 / 0.14);
+  --scrim: rgb(0 0 0 / 0.45);
+  --liquid-pill: #ffffff;
+  --liquid-pill-shadow: 0 1px 3px rgb(0 0 0 / 0.16);
+  --liquid-fab: #ffffff;
+  --liquid-fab-shadow: 0 1px 2px rgb(0 0 0 / 0.14), 0 8px 22px rgb(0 0 0 / 0.14);
   --spectrum: linear-gradient(90deg, #0a93d6, #3f5bea 26%, #8a35e6 50%, #df2f8b 74%, #e8701a);
 }
 

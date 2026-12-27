@@ -134,21 +134,30 @@ export function exportedAtFromName(name: string): string | null {
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
 const pad = (n: number) => String(n).padStart(2, '0')
 
+const validCalendarDate = (y: number, m: number, d: number) => {
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
+}
+
 /** "September 6" + export time → "2026-09-06". Accepts ISO dates unchanged. */
 export function resolveDate(value: string, exportedAt: string): string | null {
   const v = value.trim()
-  if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10)
+  if (/^\d{4}-\d{2}-\d{2}/.test(v)) {
+    const [y, mo, da] = v.slice(0, 10).split('-').map(Number)
+    return validCalendarDate(y, mo, da) ? v.slice(0, 10) : null
+  }
   const m = v.match(/^([A-Za-z]+)\.?\s+(\d{1,2})$/)
   if (!m) return null
   const month = MONTHS.findIndex((x) => x.startsWith(m[1].toLowerCase().slice(0, 3)))
   if (month < 0) return null
+  const day = Number(m[2])
   const ref = exportedAt.slice(0, 10)
   let year = Number(ref.slice(0, 4))
-  const iso = (y: number) => `${y}-${pad(month + 1)}-${pad(Number(m[2]))}`
+  const iso = (y: number) => `${y}-${pad(month + 1)}-${pad(day)}`
   // Allow one day of slack for time-zone differences between TikTok and the file stamp.
   const limit = new Date(Date.parse(`${ref}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
   if (iso(year) > limit) year -= 1
-  return iso(year)
+  return validCalendarDate(year, month + 1, day) ? iso(year) : null
 }
 
 const num = (s: string | undefined): N => {
@@ -212,10 +221,11 @@ export function parseExport(
     s.viewers = rows.flatMap((r) => keep(d(r[0]), (date) => ({ date, total: num(r[1]), new: num(r[2]), returning: num(r[3]), at, file })))
   else if (role === 'followerHistory') {
     const counts = rows.map((r) => num(r[1]))
+    const hasPositive = counts.some((c) => (c ?? 0) > 0)
     s.followers = rows.flatMap((r, i) => {
       const count = counts[i]
-      // TikTok sometimes reports a day as 0 followers next to normal days: a gap, not a real count.
-      const gap = count === 0 && ((counts[i - 1] ?? 0) > 0 || (counts[i + 1] ?? 0) > 0)
+      // TikTok sometimes reports one or more days as 0 followers alongside non-zero days: an export glitch, not a real count.
+      const gap = count === 0 && hasPositive
       return count == null || gap ? [] : keep(d(r[0]), (date) => ({ date, count, delta: num(r[2]), at, file }))
     })
   }

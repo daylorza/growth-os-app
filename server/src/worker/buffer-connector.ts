@@ -16,6 +16,7 @@
  * The key is never printed.
  */
 import { checkpointFor, samePerson, TARGET_METRIC_UNITS, type ContentItem, type EngagementPlatform, type Platform, type PublishTarget, type TargetMetric } from '@growth-os/contracts'
+import { workerFetch } from './http'
 
 const BUFFER_API = 'https://api.buffer.com'
 /** Buffer's channel service for each Growth OS platform. */
@@ -215,7 +216,7 @@ export interface SyncResult {
   problems: string[]
 }
 
-export async function sync(f: Fetch = fetch as unknown as Fetch, now = Date.now()): Promise<SyncResult> {
+export async function sync(f: Fetch = workerFetch as unknown as Fetch, now = Date.now()): Promise<SyncResult> {
   const out: SyncResult = { scheduled: [], cancelled: [], retried: [], failed: [], sent: [], measured: [], problems: [] }
   const res = await api(f, '/api/content-items')
   if (!res.ok) throw new Error(`Could not read content items: HTTP ${res.status}`)
@@ -387,7 +388,7 @@ export function inboxItems(items: InboxItem[], posts: Map<string, string>, exist
   })
 }
 
-export async function inbox(f: Fetch = fetch as unknown as Fetch) {
+export async function inbox(f: Fetch = workerFetch as unknown as Fetch) {
   const [q, c] = await Promise.all([api(f, '/api/engagement-queue'), api(f, '/api/content-items')])
   if (!q.ok || !c.ok) throw new Error(`Could not read the queue and content: HTTP ${q.status}, ${c.status}`)
   const known = (await json(q)) as unknown as Queued[]
@@ -416,7 +417,7 @@ export async function inbox(f: Fetch = fetch as unknown as Fetch) {
 
 if (require.main === module) {
   const mode = process.argv[2]
-  const f = fetch as unknown as Fetch
+  const f = workerFetch as unknown as Fetch
   const run =
     mode === 'channels' ? organizationId(f).then(async (org) => ({ organizationId: org, channels: await listChannels(f, org) }))
     : mode === 'sync' ? sync(f)

@@ -49,6 +49,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<'search' | 'waiting' | 'briefing' | null>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
   const closeMenuButton = useRef<HTMLButtonElement>(null)
+  const navRef = useRef<HTMLElement>(null)
   useDropDemoTikTokBaseline()
   const profile = useProfile()
   const brand = profile.brandName.trim() || 'GROWTH OS'
@@ -82,6 +83,20 @@ export default function Shell({ children }: { children: ReactNode }) {
       if (event.key === 'Escape') {
         setNavOpen(false)
         menuButton.current?.focus()
+        return
+      }
+      if (event.key === 'Tab' && navRef.current) {
+        const focusable = [...navRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        if (!focusable.length) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (event.shiftKey && (document.activeElement === first || !navRef.current.contains(document.activeElement))) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && (document.activeElement === last || !navRef.current.contains(document.activeElement))) {
+          event.preventDefault()
+          first.focus()
+        }
       }
     }
     window.addEventListener('keydown', onKey)
@@ -111,6 +126,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <aside
+        ref={navRef}
         id="main-navigation"
         className={cx(
           'fixed inset-y-0 left-0 z-40 w-[min(18rem,100vw)] flex-col overflow-y-auto border-r border-ink-700 bg-ink-900 p-3 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-[15.5rem]',
@@ -123,7 +139,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             <div className="truncate text-sm font-semibold tracking-tight">{brand}</div>
             <div className="text-xs text-muted">Growth Operating System</div>
           </div>
-          <button ref={closeMenuButton} className="ml-auto flex size-11 items-center justify-center lg:hidden" onClick={() => { setNavOpen(false); menuButton.current?.focus() }} aria-label="Close menu">
+          <button ref={closeMenuButton} type="button" className="ml-auto flex size-11 items-center justify-center lg:hidden" onClick={() => { setNavOpen(false); menuButton.current?.focus() }} aria-label="Close menu">
             <X size={18} />
           </button>
         </div>
@@ -142,11 +158,11 @@ export default function Shell({ children }: { children: ReactNode }) {
           )}
         </div>
       </aside>
-      {navOpen && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setNavOpen(false)} aria-hidden />}
+      {navOpen && <div className="fixed inset-0 z-30 bg-[var(--scrim)] lg:hidden" onClick={() => { setNavOpen(false); menuButton.current?.focus() }} aria-hidden />}
 
       <div className="min-w-0">
         <header className="sticky top-0 z-20 flex items-center gap-2 bg-ink-900/85 px-4 py-2.5 backdrop-blur-xl sm:px-6 lg:px-8">
-          <button ref={menuButton} onClick={() => setNavOpen(true)} aria-label="Open menu" aria-expanded={navOpen} aria-controls="main-navigation" className="-ml-2 flex size-11 items-center justify-center lg:hidden">
+          <button ref={menuButton} type="button" onClick={() => setNavOpen(true)} aria-label="Open menu" aria-expanded={navOpen} aria-controls="main-navigation" className="-ml-2 flex size-11 items-center justify-center lg:hidden">
             <Menu size={20} />
           </button>
           <span className="min-w-0 truncate text-sm font-medium lg:hidden">{route.label}</span>
@@ -159,7 +175,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           <ThemeToggle />
           <button type="button" onClick={() => setPanel('waiting')} aria-label={`Waiting on you: ${waiting.length}`} className="orb size-10">
             <Bell size={16} aria-hidden />
-            {waiting.length > 0 && <span className="absolute -top-1 -right-1 min-w-5 rounded-full bg-action px-1 text-center text-[0.6875rem] leading-5 font-semibold text-white tabular-nums" aria-hidden>{waiting.length > 99 ? '99+' : waiting.length}</span>}
+            {waiting.length > 0 && <span className="absolute -top-1 -right-1 min-w-5 rounded-full bg-action px-1 text-center text-[0.6875rem] leading-5 font-semibold text-on-action tabular-nums" aria-hidden>{waiting.length > 99 ? '99+' : waiting.length}</span>}
           </button>
           <Link href="/settings" className="orb size-10" aria-label={`${profile.creatorName}'s profile and settings`}>
             <UserRound size={16} aria-hidden />

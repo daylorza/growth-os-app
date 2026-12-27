@@ -23,7 +23,7 @@ export function SyncBanner() {
               (s.pending ? 'Saving…' : `Saved to the Growth OS endpoint${s.lastSync ? ` · synced ${new Date(s.lastSync).toLocaleTimeString('en-US')}` : ''}`)}
           </span>
           {(s.mode === 'endpoint' || s.mode === 'offline') && (
-            <button className="min-h-6 font-medium text-accent hover:underline" onClick={() => refresh(true)}>
+            <button type="button" className="min-h-6 font-medium text-accent hover:underline" onClick={() => refresh(true)}>
               Refresh
             </button>
           )}

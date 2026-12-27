@@ -64,7 +64,16 @@ export function writeScript(dir: string, file: string, text: string, keep: boole
   if (keep && existsSync(/*turbopackIgnore: true*/ path)) {
     const to = versionsDir(dir, file)
     mkdirSync(/*turbopackIgnore: true*/ to, { recursive: true })
-    writeFileSync(/*turbopackIgnore: true*/ join(to, `${new Date().toISOString().replaceAll(':', '-')}.md`), readFileSync(/*turbopackIgnore: true*/ path), { flag: 'wx' })
+    const prev = readFileSync(/*turbopackIgnore: true*/ path)
+    const stamp = new Date().toISOString().replaceAll(':', '-')
+    for (let n = 0; n < 100; n++) {
+      try {
+        writeFileSync(/*turbopackIgnore: true*/ join(to, `${stamp}${n ? `-${n}` : ''}.md`), prev, { flag: 'wx' })
+        break
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || n === 99) throw e
+      }
+    }
   }
   writeFileSync(/*turbopackIgnore: true*/ path, text)
 }

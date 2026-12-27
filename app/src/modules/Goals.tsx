@@ -169,7 +169,7 @@ function TaskList({ tasks }: { tasks: Task[] }) {
                       <div className="flex-1"><Checkbox checked={x.done} onChange={(done) => patch('tasks', x.id, { done })} label={x.title} /></div>
                       <Mono>{x.owner}</Mono>
                       <span className="w-14 text-right text-xs text-muted">{shortDate(x.date)}</span>
-                      <button className="flex size-6 shrink-0 items-center justify-center rounded text-faint hover:text-danger" aria-label="Delete task" onClick={() => remove('tasks', x.id)}><Trash2 size={14} /></button>
+                      <button type="button" className="flex size-6 shrink-0 items-center justify-center rounded text-faint hover:text-danger" aria-label="Delete task" onClick={() => remove('tasks', x.id)}><Trash2 size={14} /></button>
                     </div>
                     {label === 'Overdue' && (
                       <div className="flex flex-wrap gap-2 pl-7">

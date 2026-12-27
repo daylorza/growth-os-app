@@ -54,7 +54,7 @@ export default function BrandRevenue() {
               </div>
               <div className="flex flex-col gap-2">
                 {items.map((l) => (
-                  <button key={l.id} onClick={() => setOpenId(l.id)} className="glass edge rounded-2xl p-3 text-left text-sm hover:brightness-110">
+                  <button key={l.id} type="button" onClick={() => setOpenId(l.id)} className="glass edge rounded-2xl p-3 text-left text-sm hover:brightness-110">
                     <div className="flex items-center gap-2"><Mono>{l.id}</Mono><Badge tone="accent">{LEAD_TYPE[l.type]}</Badge></div>
                     <div className="mt-1.5 truncate">{l.handle ? l.handle.includes('@') ? l.handle : `@${l.handle}` : 'Unnamed'}</div>
                     <div className="mt-1 line-clamp-2 text-xs text-muted">{l.summary || 'None'}</div>

@@ -35,7 +35,7 @@ describe('draft-only', () => {
   it('only the webhook outbox and the workers make outbound calls; only the TikTok, Threads and Buffer connectors reach a platform', () => {
     const files = sourceFiles(srcDir)
     const outbound = files.filter((f) => /\bfetch\(|fetch as |from 'node:https?'|axios|undici/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(srcDir.length + 1))
-    expect(outbound.sort()).toEqual(['events/events.module.ts', 'worker/buffer-connector.ts', 'worker/dispatch-worker.ts', 'worker/stripe-connector.ts', 'worker/threads-connector.ts', 'worker/tiktok-connector.ts'])
+    expect(outbound.sort()).toEqual(['events/events.module.ts', 'worker/http.ts', 'worker/threads-connector.ts', 'worker/tiktok-connector.ts'])
     expect(files.filter((f) => PLATFORM_HOSTS.test(readFileSync(f, 'utf8'))).map((f) => f.slice(srcDir.length + 1)).sort()).toEqual(['worker/buffer-connector.ts', 'worker/threads-connector.ts', 'worker/tiktok-connector.ts'])
   })
 

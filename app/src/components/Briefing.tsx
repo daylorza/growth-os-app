@@ -75,7 +75,7 @@ function Briefing({ onClose }: { onClose: () => void }) {
   return (
     <div className="flex min-h-full flex-col items-center">
       <div className="flex h-72 items-center justify-center" aria-hidden>
-        <VoiceRing size={240} state={state} stream={listening ? mic.stream : null} level={speaking ? level : 0} theme={theme} paused={still && state === 'idle'} />
+        <VoiceRing size={240} state={state} stream={listening ? mic.stream : null} level={speaking ? level : 0} theme={theme} paused={still} />
       </div>
       <p role="status" className="min-h-6 text-center text-sm text-muted">
         {error ?? mic.error ?? { speaking: 'Reading', listening: 'Listening', processing: 'Writing down the last words', idle: '' }[state]}
