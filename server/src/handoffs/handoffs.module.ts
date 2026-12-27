@@ -19,10 +19,12 @@ export function bufferLine(t: PublishTarget) {
   const head = `- ${PLATFORM_NAME[t.platform]} (${t.liveUrl || 'no live link yet'})`
   const m = t.metrics
   if (!m) return `${head}: not read from Buffer yet (UNKNOWN).`
-  if (!m.values.length) return `${head}: Buffer had no metrics yet (checked ${m.readAt}; UNKNOWN).`
-  const values = m.values.map((v) => `${v.name} ${number.format(v.value)}${v.unit === 'percentage' ? '%' : ''}`).join(', ')
+  const nonZero = m.values.filter((v) => v.value > 0)
+  if (!nonZero.length) return `${head}: Buffer had no metrics yet (checked ${m.readAt}; UNKNOWN).`
+  const values = nonZero.map((v) => `${v.name} ${number.format(v.value)}${v.unit === 'percentage' ? '%' : ''}`).join(', ')
   const measured = Date.parse(m.measuredAt)
-  const when = Number.isFinite(measured) ? `measured by Buffer ${m.measuredAt}, about ${Math.round((measured - Date.parse(t.scheduledAt)) / HOUR_MS)}h after it went out` : `read ${m.readAt}, Buffer gave no measurement time`
+  const sent = Date.parse(t.sentAt ?? t.scheduledAt)
+  const when = Number.isFinite(measured) && Number.isFinite(sent) ? `measured by Buffer ${m.measuredAt}, about ${Math.round((measured - sent) / HOUR_MS)}h after it went out` : `read ${m.readAt}, Buffer gave no measurement time`
   return `${head}: ${values} (${when}).`
 }
 
@@ -49,7 +51,7 @@ export class HandoffsService extends CollectionService<Handoff> {
   }
 
   private async exists(collection: string, id: string) {
-    const known = ['content_items', 'handoffs', 'audience_snapshots', 'experiments', 'briefs', 'hooks', 'scripts', 'captions', 'engagement_queue', 'reports', 'leads'] as const
+    const known = ['content_items', 'handoffs', 'audience_snapshots', 'experiments', 'briefs', 'hooks', 'scripts', 'captions', 'engagement_queue', 'reports', 'leads', 'coupons', 'redemptions', 'keywords', 'resources', 'campaign_deliveries', 'tasks'] as const
     const c = known.find((k) => k === collection)
     return !!c && !!(await this.store.collection(c).get(id))
   }
@@ -195,12 +197,13 @@ export class HandoffsService extends CollectionService<Handoff> {
     const items = await this.store.collection<ContentItem>('content_items').list({ status: 'published' })
     const sent: string[] = []
     for (const c of items) {
+      if (c.demo) continue
       const at = Date.parse(c.publishedAt)
       if (!Number.isFinite(at)) continue
       const live = (c.targets ?? []).filter((t) => t.status === 'sent')
       for (const hours of [24, 72, 168]) {
         if (now < at + hours * HOUR_MS) continue
-        const read = live.every((t) => t.metrics && Date.parse(t.metrics.readAt) >= Date.parse(t.scheduledAt) + hours * HOUR_MS)
+        const read = live.every((t) => t.metrics && Date.parse(t.metrics.readAt) >= Date.parse(t.sentAt ?? t.scheduledAt) + hours * HOUR_MS)
         if (live.length && !read && now < at + (hours + MEASURE_GRACE_HOURS) * HOUR_MS) continue
         const refs: Ref[] = [{ collection: 'content_items', id: c.id }]
         const buffer = live.length ? `\n\nBuffer's latest metrics per platform (as Buffer reported them; anything not listed is UNKNOWN, never 0):\n${live.map(bufferLine).join('\n')}` : ''

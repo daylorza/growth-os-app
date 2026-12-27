@@ -147,7 +147,7 @@ function TaskList({ tasks }: { tasks: Task[] }) {
         className="mb-5 grid gap-3 sm:grid-cols-[1fr_7rem_10rem_auto] sm:items-end"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!f.title.trim()) return
+          if (!f.title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(f.date)) return
           upsert('tasks', { id: nextId('T', tasks), title: f.title.trim(), owner: f.owner, date: f.date, done: false, nextSmallestAction: '' })
           setF({ ...f, title: '' })
         }}
@@ -155,7 +155,7 @@ function TaskList({ tasks }: { tasks: Task[] }) {
         <Field label="Task">{(id) => <Input id={id} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />}</Field>
         <Field label="Owner">{(id) => <Select id={id} options={p.owners} value={f.owner} onChange={(owner) => setF({ ...f, owner })} />}</Field>
         <Field label="Date">{(id) => <Input id={id} type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />}</Field>
-        <Button type="submit" variant="primary" disabled={!f.title.trim()}>Add task</Button>
+        <Button type="submit" variant="primary" disabled={!f.title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(f.date)}>Add task</Button>
       </form>
       <div className="flex flex-col gap-5">
         {groups.map(([label, list]) =>

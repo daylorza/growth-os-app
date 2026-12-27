@@ -64,7 +64,7 @@ export const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / 86_
  */
 export function followerLines(snaps: FollowerSnapshot[], platform: Platform, from = ''): { lines: FollowerLine[]; days: number; undated: FollowerSnapshot[] } {
   const all = sortedSnapshots(snaps, platform).filter((s) => s.date >= from)
-  const dated = all.filter((s) => !s.dateLabel)
+  const dated = all.filter((s) => !s.dateLabel && Number.isFinite(dayNumber(s.date)))
   const lines = [...new Set(dated.map((s) => s.reading ?? ''))].map((reading) => {
     const own = dated.filter((s) => (s.reading ?? '') === reading).filter((s, i, xs) => xs.findIndex((o) => o.date === s.date && o.count === s.count) === i)
     // Two sources disagree about one day: both are shown, and the line does not pick one.

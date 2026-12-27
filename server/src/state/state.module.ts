@@ -30,7 +30,7 @@ import type { CollectionService } from '../common/collection.service'
 import { CampaignsModule, CampaignsService } from '../campaigns/campaigns.module'
 import { CouponsModule, CouponsService, RedemptionsService } from '../coupons/coupons.module'
 import { BriefsService, CaptionsService, CreativeModule, HooksService, ScriptsService } from '../creative/creative.module'
-import { ContentModule, ContentService } from '../content/content.module'
+import { ContentModule, ContentService, withTargetDefaults } from '../content/content.module'
 import { AuditService } from '../db/audit.service'
 import { Store } from '../db/store'
 import { EngagementModule, EngagementService } from '../engagement/engagement.module'
@@ -64,6 +64,18 @@ const toHandoff = (raw: Record<string, unknown>): object => {
 const ackOf = (raw: Record<string, unknown>) =>
   raw.acknowledged === true || raw.acknowledgedAt ? { acknowledgedAt: (raw.acknowledgedAt as string) ?? (raw.createdAt as string) ?? new Date().toISOString(), acknowledgedBy: (raw.acknowledgedBy as string) ?? raw.to } : {}
 
+/** Active publishing state never arrives through a backup: approved/scheduled/cancelled Buffer targets reset to draft. */
+const sanitizeImportedContent = (raw: Record<string, unknown>): object => {
+  const targets = Array.isArray(raw.targets)
+    ? raw.targets.map((t) => {
+        if (!t || typeof t !== 'object') return t
+        const target = t as Record<string, unknown>
+        if (target.status === 'sent') return target
+        return { ...target, status: 'draft', bufferPostId: '', error: '', retry: false }
+      })
+    : raw.targets
+  return { ...raw, ...(targets !== undefined ? { targets } : {}) }
+}
 /** Dashboard snapshots carry `count`; the endpoint stores full metrics. */
 const toSnapshot = (raw: Record<string, unknown>): object => {
   if (raw.metrics) return raw
@@ -142,7 +154,7 @@ export class StateService {
     const settings = body.settings ? validated(SettingsDto, body.settings, 'settings') : undefined
     const vault = body.tiktokVault ? validated(TikTokVaultDto, body.tiktokVault, 'tiktokVault') : undefined
     const lists: [keyof ImportDto, CollectionService<never>, new () => object, (raw: Record<string, unknown>) => object][] = [
-      ['content', this.content as never, CreateContentDto, (r) => r],
+      ['content', this.content as never, CreateContentDto, sanitizeImportedContent],
       ['engagements', this.engagement as never, CreateEngagementDto, (r) => r],
       // Auto-send never arrives through a backup: the creator switches it on in the dashboard.
       ['keywords', this.keywords as never, CreateKeywordDto, ({ autoSend: _s, autoSendText: _t, autoSendAt: _a, ...r }) => r],
@@ -156,11 +168,20 @@ export class StateService {
       ['handoffs', this.handoffs as never, CreateHandoffDto, toHandoff],
       ['coupons', this.coupons as never, CreateCouponDto, (r) => r],
     ]
+    const seenCouponCodes = new Set<string>()
     const planned = lists.flatMap(([key, service, dto, map]) =>
       ((body[key] as Record<string, unknown>[] | undefined) ?? []).map((raw, i) => {
         const { _meta: _m, acknowledgedAt: _x, acknowledgedBy: _y, ...clean } = map(raw) as Record<string, unknown>
         const item: Record<string, unknown> = { ...(validated(dto, clean, `${key}[${i}]`) as Record<string, unknown>), ...(key === 'handoffs' ? ackOf(raw) : {}) }
         if (typeof item.id !== 'string') throw new BadRequestException(`${key}[${i}]: id is required for import.`)
+        if (key === 'content' && Array.isArray(item.targets)) Object.assign(item, withTargetDefaults(item as never, null))
+        if (key === 'leads' && item.attributedRevenue !== undefined && !(typeof item.revenueEvidence === 'string' && item.revenueEvidence.trim()))
+          throw new BadRequestException(`leads[${i}]: revenue only counts with evidence. Attach revenueEvidence first.`)
+        if (key === 'coupons' && typeof item.code === 'string') {
+          item.code = item.code.trim().toUpperCase()
+          if (seenCouponCodes.has(item.code as string)) throw new BadRequestException(`coupons[${i}]: duplicate coupon code ${item.code}.`)
+          seenCouponCodes.add(item.code as string)
+        }
         if (key === 'snapshots') (item as unknown as AudienceSnapshot).metrics = normalizeMetrics(item.metrics as Record<string, unknown>)
         return { key, service, item }
       }),

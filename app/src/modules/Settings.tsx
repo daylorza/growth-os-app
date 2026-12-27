@@ -109,9 +109,9 @@ export default function Settings() {
         <CardTitle>Campaign</CardTitle>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="30-day campaign start">{(id) => <Input id={id} type="date" value={s.settings.campaignStart} onChange={(e) => e.target.value && setSettings({ campaignStart: e.target.value })} />}</Field>
-          <Field label="TikTok follower milestone">{(id) => <Input id={id} type="number" min={1} value={s.settings.tiktokGoal} onChange={(e) => setSettings({ tiktokGoal: Math.max(1, Number(e.target.value)) })} />}</Field>
+          <Field label="TikTok follower milestone">{(id) => <Input id={id} type="number" min={1} value={s.settings.tiktokGoal} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) setSettings({ tiktokGoal: Math.max(1, n) }) }} />}</Field>
           <Field label="Weekly TikTok target" hint="Test target. Lower it if capacity is tight.">
-            {(id) => <Input id={id} type="number" min={0} value={s.settings.weeklyTikTokTarget} onChange={(e) => setSettings({ weeklyTikTokTarget: Math.max(0, Number(e.target.value)) })} />}
+            {(id) => <Input id={id} type="number" min={0} value={s.settings.weeklyTikTokTarget} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) setSettings({ weeklyTikTokTarget: Math.max(0, n) }) }} />}
           </Field>
         </div>
       </Card>

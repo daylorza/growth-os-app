@@ -77,7 +77,24 @@ export function useDropDemoTikTokBaseline() {
 }
 
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
-const sha256 = async (text: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+const fallbackHash = (text: string) => {
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
+  }
+  return `fnv-${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`
+}
+const sha256 = async (text: string) => {
+  try {
+    if (globalThis.crypto?.subtle) return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+  } catch {
+    /* non-HTTPS LAN origin */
+  }
+  return fallbackHash(text)
+}
 
 export interface ImportResult {
   added: string[]

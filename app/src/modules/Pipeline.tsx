@@ -1,6 +1,6 @@
 'use client'
 
-import { CHECKPOINT_HOURS, CHECKPOINT_LABEL, hookText } from '@growth-os/contracts/dist/src/engine'
+import { CHECKPOINT_HOURS, CHECKPOINT_LABEL, CHECKPOINT_WINDOW, hookText } from '@growth-os/contracts/dist/src/engine'
 import { DistortionWave } from 'distortion-waves'
 import { Check, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -103,8 +103,9 @@ function BriefStep({ c, set }: StepProps) {
 function HookStep({ c, set }: StepProps) {
   const s = useAppState()
   const drafts = newest(s.drafts.hooks, c.id)
+  const hasSent = !!c.targets?.some((t) => t.status === 'sent')
   // The server refuses this too: the numbers belong to the hook the post opened with.
-  const live = !!c.leadHook && !!c.targets?.some((t) => t.status === 'sent')
+  const live = !!c.leadHook && hasSent
   return (
     <fieldset className="grid gap-4">
       <legend className="mb-4 text-sm leading-relaxed">{live ? 'This post is live, so the hook it opened with is locked.' : 'Write up to three, then pick the one the post opens with.'}</legend>
@@ -120,8 +121,8 @@ function HookStep({ c, set }: StepProps) {
                 <input type="radio" name={`lead-${c.id}`} className="size-4" checked={chosen} disabled={live || !c[HOOK_FIELD[kind]].trim()} onChange={() => set({ leadHook: kind })} /> Open with this
               </label>
             </div>
-            <Input readOnly={live && chosen} aria-label={`${kind} hook`} value={c[HOOK_FIELD[kind]]} onChange={(e) => set({ [HOOK_FIELD[kind]]: e.target.value, ...(!c.leadHook && e.target.value.trim() ? { leadHook: kind } : {}) })} />
-            {draft && !(live && chosen) && <UseDraft onUse={() => set({ [HOOK_FIELD[kind]]: draft.text, ...(c.leadHook ? {} : { leadHook: kind }) })}>{draft.text}</UseDraft>}
+            <Input readOnly={live && chosen} aria-label={`${kind} hook`} value={c[HOOK_FIELD[kind]]} onChange={(e) => set({ [HOOK_FIELD[kind]]: e.target.value, ...(!hasSent && !c.leadHook && e.target.value.trim() ? { leadHook: kind } : {}) })} />
+            {draft && !(live && chosen) && <UseDraft onUse={() => set({ [HOOK_FIELD[kind]]: draft.text, ...(hasSent || c.leadHook ? {} : { leadHook: kind }) })}>{draft.text}</UseDraft>}
           </div>
         )
       })}
@@ -146,7 +147,10 @@ function CaptionStep({ c, set }: StepProps) {
   const drafts = newest(useAppState().drafts.captions, c.id)
   const targets = c.targets ?? []
   const locked = targets.some((t) => t.status === 'approved' || t.status === 'scheduled')
-  const [media, setMedia] = useState(c.mediaUrl ?? '')
+  const baseMedia = c.mediaUrl ?? ''
+  const [mediaDraft, setMediaDraft] = useState({ base: baseMedia, value: baseMedia })
+  const media = mediaDraft.base === baseMedia ? mediaDraft.value : baseMedia
+  const setMedia = (value: string) => setMediaDraft({ base: baseMedia, value })
   const error = mediaUrlError(media)
   const change = (p: Platform, x: Partial<PublishTarget>) => set({ targets: targets.map((t) => (t.platform === p ? { ...t, ...x } : t)) })
   const starting = (p: Platform) => {
@@ -259,14 +263,14 @@ function LiveStep({ c }: { c: ContentItem }) {
     if (m) return m.values.map((v) => `${v.name} ${v.value.toLocaleString('en-US')}${v.unit === 'percentage' ? '%' : ''}`)
     const due = Date.parse(t.sentAt ?? t.scheduledAt) + CHECKPOINT_HOURS[k] * 3_600_000
     if (t.status !== 'sent' || now == null) return ['After it is live']
-    return now < due ? [`Due ${shortDateTime(new Date(due).toISOString())}`] : now < due + 36 * 3_600_000 ? ['Waiting for Buffer'] : [UNKNOWN]
+    return now < due ? [`Due ${shortDateTime(new Date(due).toISOString())}`] : now < due + CHECKPOINT_WINDOW * 3_600_000 ? ['Waiting for Buffer'] : [UNKNOWN]
   }
   return (
     <div className="grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(17rem,1fr))]">
       {live.map((t) => (
         <article key={t.platform} aria-label={`${PLATFORM[t.platform]} results`} className="well rounded-2xl p-5 text-sm">
           <div className="flex items-center justify-between gap-2"><span>{PLATFORM[t.platform]}</span><Badge tone={TARGET_TONE[t.status]}>{TARGET_STATUS[t.status]}</Badge></div>
-          <p className="mt-2 text-xs text-muted">{t.scheduledAt ? shortDateTime(t.scheduledAt) : 'No time yet'}</p>
+          <p className="mt-2 text-xs text-muted">{t.sentAt ? shortDateTime(t.sentAt) : t.scheduledAt ? shortDateTime(t.scheduledAt) : 'No time yet'}</p>
           {t.liveUrl && <a href={t.liveUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block underline underline-offset-4">Open the live post</a>}
           {t.error && <div className="mt-2"><Notice tone="danger">{t.error}</Notice></div>}
           <dl className="mt-4 divide-y divide-ink-700 border-t border-ink-700">

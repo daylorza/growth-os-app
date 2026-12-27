@@ -40,7 +40,7 @@ export const ANALYTICS_CATALOG = {
         { name: 'id', type: 'STRING', nullable: false },
         { name: 'op', type: "STRING CHECK (op IN ('observe','retract'))", nullable: false },
         { name: 'snapshot_id', type: 'STRING', nullable: false },
-        { name: 'platform', type: "STRING CHECK (platform IN ('tiktok','x'))", nullable: false },
+        { name: 'platform', type: "STRING CHECK (platform IN ('tiktok','x','threads'))", nullable: false },
         { name: 'date', type: 'DATE', nullable: false },
         { name: 'metric', type: 'STRING', nullable: false },
         { name: 'value', type: 'DOUBLE', nullable: true },
@@ -73,6 +73,7 @@ export class AnalyticsService {
    * `after` is the retraction this write replaces: its rows must carry a later time to count as live.
    */
   async appendSnapshot(ctx: WriteContext, s: AudienceSnapshot, after = '') {
+    if (s.demo) return
     const now = new Date().toISOString()
     const ingestedAt = now > after ? now : new Date(Date.parse(after) + 1).toISOString()
     for (const metric of METRICS) {

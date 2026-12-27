@@ -31,7 +31,7 @@ export class InsightsService {
     const to = q.to ?? day(Date.now())
     const from = q.from ?? day(Date.parse(to) - 6 * 86_400_000)
     const [content, snapshots] = await Promise.all([this.posts(), this.audience.list()])
-    const counts = snapshots.flatMap((s) => (typeof s.metrics.followers === 'number' && isComparable(s) ? [{ platform: s.platform, date: s.date, count: s.metrics.followers }] : []))
+    const counts = snapshots.flatMap((s) => (!s.demo && typeof s.metrics.followers === 'number' && isComparable(s) ? [{ platform: s.platform, date: s.date, count: s.metrics.followers }] : []))
     return { from, to, platforms: PLATFORMS.map((p) => weekSummary(content, counts, p, from, to)) }
   }
 }

@@ -143,6 +143,9 @@ describe('connector key (analyst, /mcp only)', () => {
     await c.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { authorization: `Bearer ${TOKENS.connector}` } } }))
     const r = (await c.callTool({ name: 'create_snapshot', arguments: { platform: 'tiktok', date: '2026-01-01', source: 's', metrics: {} } })) as Result
     expect(r.structuredContent!.result._meta.createdBy).toBe('analyst-connector')
+    // Query operator injection in get_experiments is rejected.
+    const bad = (await c.callTool({ name: 'get_experiments', arguments: { contentItemId: { $ne: '' } as unknown as string } })) as Result
+    expect(bad.isError).toBe(true)
     await c.close()
   })
 

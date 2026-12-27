@@ -32,7 +32,10 @@ export function CrossPost({ item: c }: { item: ContentItem }) {
   const who = p.creatorName
   const mode = useSyncStatus().mode
   const targets = c.targets ?? []
-  const [media, setMedia] = useState(c.mediaUrl ?? '')
+  const baseMedia = c.mediaUrl ?? ''
+  const [mediaDraft, setMediaDraft] = useState({ base: baseMedia, value: baseMedia })
+  const media = mediaDraft.base === baseMedia ? mediaDraft.value : baseMedia
+  const setMedia = (value: string) => setMediaDraft({ base: baseMedia, value })
   const mediaError = mediaUrlError(media)
   const locked = inFlight(targets)
 

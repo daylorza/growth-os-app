@@ -73,10 +73,15 @@ export async function listChannels(f: Fetch, orgId: string) {
   return d.channels
 }
 
-/** The Buffer channel for each platform: the env override, else the only channel on that service. */
+/** The Buffer channel for each platform: the env override (must match that platform's service), else the only channel on that service. */
 export function channelFor(platform: Platform, channels: Channel[]): { id: string } | { error: string } {
   const override = process.env[`BUFFER_CHANNEL_${platform.toUpperCase()}`]?.trim()
-  if (override) return channels.some((c) => c.id === override) ? { id: override } : { error: `BUFFER_CHANNEL_${platform.toUpperCase()} is not a channel in this Buffer organization.` }
+  if (override) {
+    const found = channels.find((c) => c.id === override)
+    if (!found) return { error: `BUFFER_CHANNEL_${platform.toUpperCase()} is not a channel in this Buffer organization.` }
+    if (found.service !== SERVICE[platform]) return { error: `BUFFER_CHANNEL_${platform.toUpperCase()} belongs to ${found.service}, not ${SERVICE[platform]}.` }
+    return { id: found.id }
+  }
   const matches = channels.filter((c) => c.service === SERVICE[platform])
   if (matches.length === 1) return { id: matches[0].id }
   return { error: matches.length ? `Buffer has ${matches.length} ${SERVICE[platform]} channels. Set BUFFER_CHANNEL_${platform.toUpperCase()}.` : `No ${SERVICE[platform]} channel is connected in Buffer.` }
@@ -91,12 +96,16 @@ export function postInput(t: PublishTarget, mediaUrl: string, channelId: string)
 type PostResult = { id?: string; message?: string }
 
 export async function createPost(f: Fetch, input: ReturnType<typeof postInput>): Promise<PostResult> {
-  const d = await gql<{ createPost: { post?: { id: string }; message?: string } }>(
+  const d = await gql<{ createPost: { post?: { id: string; dueAt?: string | null; status?: string | null }; message?: string } }>(
     f,
-    'mutation CreatePost($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id dueAt } } ... on MutationError { message } } }',
+    'mutation CreatePost($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id dueAt status } } ... on MutationError { message } } }',
     { input },
   )
-  return d.createPost.post ? { id: d.createPost.post.id } : { message: d.createPost.message ?? 'Buffer did not schedule it.' }
+  const post = d.createPost.post
+  if (!post) return { message: d.createPost.message ?? 'Buffer did not schedule it.' }
+  if (post.status !== 'scheduled') return { id: post.id, message: `Buffer returned status ${post.status ?? 'unknown'} instead of scheduled.` }
+  if (Date.parse(post.dueAt ?? '') !== Date.parse(input.dueAt)) return { id: post.id, message: `Buffer confirmed ${post.dueAt ?? 'no time'} instead of ${input.dueAt}.` }
+  return { id: post.id }
 }
 
 export async function deletePost(f: Fetch, id: string): Promise<PostResult> {
@@ -212,7 +221,9 @@ export async function sync(f: Fetch = fetch as unknown as Fetch, now = Date.now(
   if (!res.ok) throw new Error(`Could not read content items: HTTP ${res.status}`)
   const items = (await json(res)) as unknown as ContentItem[]
   const work = (Array.isArray(items) ? items : []).flatMap((c) =>
-    (c.targets ?? []).filter((t) => (t.status === 'approved' && !t.bufferPostId) || (t.status === 'cancelled' && t.bufferPostId) || needsRead(t, now)).map((t) => ({ c, t })),
+    (c.targets ?? [])
+      .filter((t) => (!c.demo && c.approval === 'approved' && c.status !== 'killed' && t.status === 'approved' && !t.bufferPostId) || (t.status === 'cancelled' && t.bufferPostId) || needsRead(t, now))
+      .map((t) => ({ c, t })),
   )
   let channels: Channel[] | null = null
 
@@ -238,36 +249,72 @@ export async function sync(f: Fetch = fetch as unknown as Fetch, now = Date.now(
       continue
     }
     if (t.status === 'cancelled') {
-      const r = await deletePost(f, t.bufferPostId)
+      const r = await deletePost(f, t.bufferPostId).catch((e: Error) => ({ message: e.message }) as PostResult)
       if (r.id) {
         // A retried failed version goes back to draft, for the creator to pick a new time and approve again.
-        note(await record(f, c.id, t.platform, 'cancelled', t.retry ? { status: 'draft', bufferPostId: '', error: '', retry: false } : { bufferPostId: '', error: '' }))
+        const saved = await record(f, c.id, t.platform, 'cancelled', t.retry ? { status: 'draft', bufferPostId: '', error: '', retry: false } : { bufferPostId: '', error: '' })
+        if (saved) {
+          out.problems.push(saved)
+          continue
+        }
         out[t.retry ? 'retried' : 'cancelled'].push(label)
       } else note(await record(f, c.id, t.platform, 'cancelled', { error: `Buffer did not delete it: ${r.message}` }))
       continue
     }
-    const fail = async (error: string) => {
-      note(await record(f, c.id, t.platform, 'approved', { status: 'failed', error }))
+    const fail = async (error: string, extra: Partial<PublishTarget> = {}) => {
+      note(await record(f, c.id, t.platform, 'approved', { status: 'failed', error, ...extra }))
       out.failed.push(label)
     }
-    if (Date.parse(t.scheduledAt) <= now + 60_000) {
+    if (!(Date.parse(t.scheduledAt) > now + 60_000)) {
       await fail('The approved time passed before it reached Buffer. Pick a new time and approve again.')
       continue
     }
-    channels ??= await listChannels(f, await organizationId(f))
+    if (!channels) {
+      const loaded = await organizationId(f).then((org) => listChannels(f, org)).catch((e: Error) => e)
+      if (loaded instanceof Error) {
+        out.problems.push(`${label}: could not list Buffer channels: ${loaded.message}`)
+        continue
+      }
+      channels = loaded
+    }
     const channel = channelFor(t.platform, channels)
     if ('error' in channel) {
       await fail(channel.error)
       continue
     }
-    const r = await createPost(f, postInput(t, c.mediaUrl ?? '', channel.id))
-    if (!r.id) {
-      await fail(`Buffer did not schedule it: ${r.message}`)
+    // Re-read the item immediately before sending to Buffer so a withdrawn approval or edit stops scheduling.
+    const freshRes = await api(f, `/api/content/${encodeURIComponent(c.id)}`).catch((e: Error) => e)
+    if (freshRes instanceof Error || !freshRes.ok) {
+      out.problems.push(`${label}: could not re-read before scheduling (${freshRes instanceof Error ? freshRes.message : `HTTP ${freshRes.status}`})`)
+      continue
+    }
+    const fresh = (await json(freshRes)) as unknown as ContentItem
+    const liveTarget = (fresh.targets ?? []).find((x) => x.platform === t.platform)
+    if (
+      fresh.demo ||
+      fresh.approval !== 'approved' ||
+      fresh.status === 'killed' ||
+      !liveTarget ||
+      liveTarget.status !== 'approved' ||
+      liveTarget.bufferPostId ||
+      liveTarget.caption !== t.caption ||
+      liveTarget.scheduledAt !== t.scheduledAt ||
+      (fresh.mediaUrl ?? '') !== (c.mediaUrl ?? '')
+    ) {
+      out.problems.push(`${label} changed before scheduling; skipped`)
+      continue
+    }
+    const r = await createPost(f, postInput(liveTarget, fresh.mediaUrl ?? '', channel.id)).catch((e: Error) => ({ message: e.message }) as PostResult)
+    if (!r.id || r.message) {
+      await fail(r.id ? `Buffer did not confirm the schedule: ${r.message}` : `Buffer did not schedule it: ${r.message}`, r.id ? { bufferPostId: r.id } : {})
       continue
     }
     const saved = await record(f, c.id, t.platform, 'approved', { status: 'scheduled', bufferPostId: r.id, error: '' })
     // Buffer holds the post but Growth OS could not record it: say so loudly, so it is not scheduled twice by hand.
-    if (saved) out.problems.push(`${saved}. Buffer post ${r.id} exists; check Buffer before approving again.`)
+    if (saved) {
+      out.problems.push(`${saved}. Buffer post ${r.id} exists; check Buffer before approving again.`)
+      continue
+    }
     out.scheduled.push(label)
   }
   return out
@@ -332,7 +379,7 @@ export function inboxItems(items: InboxItem[], posts: Map<string, string>, exist
     const text = c.text?.trim()
     if (!platform || !text || c.isOwnEngagement || c.isHidden || c.isDeleted) return []
     const author = `@${c.author.username.replace(/^@/, '')}`
-    const seen = existing.some((e) => e.note?.includes(`(${c.id})`) || (!!c.publicUrl && e.sourcePost === c.publicUrl) || (e.platform === platform && e.comment?.trim() === text && samePerson(e.author ?? '', author)))
+    const seen = existing.some((e) => e.note?.includes(`${INBOX_NOTE} (${c.id})`) || (!!c.publicUrl && e.sourcePost === c.publicUrl) || (e.platform === platform && e.comment?.trim() === text && samePerson(e.author ?? '', author)))
     if (seen) return []
     const answered = c.status === 'replied' || c.status === 'replying'
     const postUrl = posts.get(c.postId ?? '') ?? ''

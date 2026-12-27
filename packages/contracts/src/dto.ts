@@ -93,16 +93,16 @@ export class RefDto {
 // ---------- content ----------
 
 export class PostMetricsDto {
-  @IsOptional() @IsNumber() views?: number
-  @IsOptional() @IsNumber() avgWatchSec?: number
-  @IsOptional() @IsNumber() completionPct?: number
-  @IsOptional() @IsNumber() shares?: number
-  @IsOptional() @IsNumber() saves?: number
-  @IsOptional() @IsNumber() comments?: number
-  @IsOptional() @IsNumber() profileVisits?: number
-  @IsOptional() @IsNumber() follows?: number
+  @IsOptional() @IsNumber() @Min(0) views?: number
+  @IsOptional() @IsNumber() @Min(0) avgWatchSec?: number
+  @IsOptional() @IsNumber() @Min(0) completionPct?: number
+  @IsOptional() @IsNumber() @Min(0) shares?: number
+  @IsOptional() @IsNumber() @Min(0) saves?: number
+  @IsOptional() @IsNumber() @Min(0) comments?: number
+  @IsOptional() @IsNumber() @Min(0) profileVisits?: number
+  @IsOptional() @IsNumber() @Min(0) follows?: number
   @IsOptional() @IsBoolean() sameCohort?: boolean
-  @IsOptional() @IsNumber() ageHours?: number
+  @IsOptional() @IsNumber() @Min(0) ageHours?: number
   @IsOptional() @IsString() measuredAt?: string
   @IsOptional() @IsString() source?: string
 }
@@ -172,7 +172,7 @@ export class CreateContentDto {
   @OptionalText() claimSource?: string
   @IsOptional() @IsIn(APPROVALS) approval?: ContentItem['approval']
   @OptionalText() experimentId?: string
-  @IsOptional() @IsString() @MaxLength(2000) url?: string
+  @IsOptional() @Matches(/^(|https?:\/\/\S+)$/, { message: 'url must be an http or https link' }) @MaxLength(2000) url?: string
   @OptionalText() publishedAt?: string
   @IsOptional() @IsObject() @ValidateNested() @Type(() => PostMetricsDto) metrics?: PostMetricsDto
   /** Public https link Buffer fetches at publish time. Not a signed or expiring link. */
@@ -296,7 +296,7 @@ export class CreateEngagementDto {
   @IsOptional() @Matches(ID_PATTERN) id?: string
   @IsOptional() @IsIn(ENGAGEMENT_PLATFORMS) platform?: Engagement['platform']
   @OptionalText(100) account?: string
-  @OptionalText() sourcePost?: string
+  @IsOptional() @IsString() @Matches(/^(?!\s*(?:javascript|data|vbscript):)/i, { message: 'sourcePost must not use an unsafe URL scheme' }) @MaxLength(5000) sourcePost?: string
   @OptionalText() author?: string
   @OptionalText() comment?: string
   @OptionalText() keyword?: string
@@ -309,7 +309,7 @@ export class CreateEngagementDto {
   @OptionalText() createdAt?: string
   @OptionalText() updatedAt?: string
   @IsOptional() @IsIn(ENGAGEMENT_KINDS) kind?: Engagement['kind']
-  @OptionalText(2000) postUrl?: string
+  @IsOptional() @Matches(/^(|https?:\/\/\S+)$/, { message: 'postUrl must be an http or https link' }) @MaxLength(2000) postUrl?: string
   @OptionalText(200) searchTerm?: string
   /** Set by the API when a reply is approved. A value sent here is ignored. */
   @OptionalText(40) sendAfter?: string

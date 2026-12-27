@@ -25,9 +25,14 @@ function key(): Buffer {
     if (existsSync(/*turbopackIgnore: true*/ file)) return (cached = Buffer.from(readFileSync(/*turbopackIgnore: true*/ file, 'utf8').trim(), 'base64url'))
     mkdirSync(/*turbopackIgnore: true*/ dirname(file), { recursive: true, mode: 0o700 })
     const k = randomBytes(32)
-    writeFileSync(/*turbopackIgnore: true*/ file, k.toString('base64url'), { mode: 0o600, flag: 'wx' })
-    chmodSync(/*turbopackIgnore: true*/ file, 0o600)
-    return (cached = k)
+    try {
+      writeFileSync(/*turbopackIgnore: true*/ file, k.toString('base64url'), { mode: 0o600, flag: 'wx' })
+      chmodSync(/*turbopackIgnore: true*/ file, 0o600)
+      return (cached = k)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return (cached = Buffer.from(readFileSync(/*turbopackIgnore: true*/ file, 'utf8').trim(), 'base64url'))
+      throw e
+    }
   } catch {
     // Read-only home: sessions last until the next restart.
     return (cached = randomBytes(32))
@@ -75,8 +80,21 @@ export async function checkLogin(base: string, authorization: string): Promise<L
 }
 
 export function setSession(res: NextResponse, req: NextRequest, authorization: string) {
-  res.cookies.set(SESSION_COOKIE, seal(authorization), { httpOnly: true, sameSite: 'lax', secure: req.nextUrl.protocol === 'https:', path: '/', maxAge: SESSION_MAX_AGE })
+  const proto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
+  const secure = proto ? proto === 'https' : req.nextUrl.protocol === 'https:'
+  res.cookies.set(SESSION_COOKIE, seal(authorization), { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: SESSION_MAX_AGE })
   return res
+}
+
+/** True when the request Origin header (if sent) matches Host. Malformed or null origins fail closed. */
+export function sameOrigin(req: NextRequest): boolean {
+  const origin = req.headers.get('origin')
+  if (!origin) return true
+  try {
+    return new URL(origin).host === req.headers.get('host')
+  } catch {
+    return false
+  }
 }
 
 export function clearSession(res: NextResponse) {

@@ -98,9 +98,17 @@ describe('POST /auth/login', () => {
     expect(res.headers.get('set-cookie')).toBeNull()
   })
 
-  it('refuses a cross-site post', async () => {
+  it('refuses a cross-site post or malformed origin, and honors x-forwarded-proto for Secure cookies', async () => {
     const req = form('creator', 'right')
     req.headers.set('origin', 'http://evil.example')
     expect((await login(req)).status).toBe(403)
+    const nullOrigin = form('creator', 'right')
+    nullOrigin.headers.set('origin', 'null')
+    expect((await login(nullOrigin)).status).toBe(403)
+    const proxied = form('creator', 'right')
+    proxied.headers.set('x-forwarded-proto', 'https')
+    const ok = await login(proxied)
+    expect(ok.status).toBe(303)
+    expect((ok.headers.get('set-cookie') ?? '').toLowerCase()).toContain('secure')
   })
 })

@@ -1,11 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { basic, checkLogin, safeNext, setSession } from '../../../lib/session.server'
+import { basic, checkLogin, safeNext, sameOrigin, setSession } from '../../../lib/session.server'
 import { apiBase } from '../../../lib/workspace.server'
 
 /** The /login form posts here. The API checks the credential; on success it is sealed into the session cookie. */
 export async function POST(req: NextRequest) {
-  const origin = req.headers.get('origin')
-  if (origin && new URL(origin).host !== req.headers.get('host')) return new NextResponse('Cross-site login refused.', { status: 403 })
+  if (!sameOrigin(req)) return new NextResponse('Cross-site login refused.', { status: 403 })
   const form = await req.formData()
   const next = safeNext(form.get('next'))
   const back = (error: string) => {

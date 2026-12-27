@@ -30,20 +30,36 @@ export default function EngagementHub() {
 
   const [more, setMore] = useState(false)
   // A link to one item (search, the waiting list) opens the tab that holds it.
+  // Next.js App Router updates same-page hashes via history.pushState without firing hashchange, so also catch clicks on hash links.
   useEffect(() => {
-    const open = () => {
-      const id = decodeURIComponent(window.location.hash.slice(1))
+    const open = (explicitId?: string) => {
+      const id = explicitId ?? decodeURIComponent(window.location.hash.slice(1))
       if (id === 'campaigns') setMore(true)
       const e = getState().engagements.find((x) => x.id === id)
       if (e) {
         setChannel('all')
         setTab(Object.keys(TABS).find((k) => inTab(e, TABS[k])) ?? 'todo')
       }
-      if (id) requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }))
+      if (id) requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView?.({ block: 'start' }))
+    }
+    const onHash = () => open()
+    const onClick = (ev: MouseEvent) => {
+      const a = (ev.target as HTMLElement | null)?.closest?.('a[href*="#"]') as HTMLAnchorElement | null
+      if (!a) return
+      const hash = a.hash.slice(1)
+      if (hash && (a.pathname === window.location.pathname || a.getAttribute('href')?.startsWith('#'))) {
+        requestAnimationFrame(() => open(decodeURIComponent(hash)))
+      }
     }
     open()
-    window.addEventListener('hashchange', open)
-    return () => window.removeEventListener('hashchange', open)
+    window.addEventListener('hashchange', onHash)
+    window.addEventListener('popstate', onHash)
+    document.addEventListener('click', onClick)
+    return () => {
+      window.removeEventListener('hashchange', onHash)
+      window.removeEventListener('popstate', onHash)
+      document.removeEventListener('click', onClick)
+    }
   }, [])
 
   const list = s.engagements
@@ -406,7 +422,10 @@ function Resources({ resources, keywords }: { resources: Resource[]; keywords: K
 
 /** One link per line. Typing stays free; the list is saved when the box loses focus. */
 function PostUrls({ id, urls, onChange }: { id: string; urls: string[]; onChange: (urls: string[]) => void }) {
-  const [text, setText] = useState(urls.join('\n'))
+  const joined = urls.join('\n')
+  const [draft, setDraft] = useState({ base: joined, value: joined })
+  const text = draft.base === joined ? draft.value : joined
+  const setText = (value: string) => setDraft({ base: joined, value })
   const parsed = text.split(/\s+/).map((u) => u.trim()).filter(Boolean)
   const bad = parsed.filter((u) => !/^https?:\/\/\S+$/.test(u))
   return (

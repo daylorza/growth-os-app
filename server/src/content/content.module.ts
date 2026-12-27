@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, Param, Patch, Post } from '@nestjs/common'
 import { CreateContentDto, DecisionDto, UpdateContentDto, type ContentItem, type Decision, type Handoff, type NextStep, type Owner } from '@growth-os/contracts'
+import { randomUUID } from 'node:crypto'
 import { Writer, type WriteContext } from '../common/actor'
 import { CollectionService } from '../common/collection.service'
 import { blankTarget, checkContent } from '../common/draft-only'
@@ -97,7 +98,7 @@ export class ContentService extends CollectionService<ContentItem> {
  * Platform versions sent without every field get the blank defaults, so rules compare like with like.
  * Buffer's metrics, and a pending retry on a still-cancelled version, are kept when a version is sent back without them.
  */
-const withTargetDefaults = (input: Partial<ContentItem>, prev: ContentItem | null): Partial<ContentItem> =>
+export const withTargetDefaults = (input: Partial<ContentItem>, prev: ContentItem | null): Partial<ContentItem> =>
   input.targets
     ? {
         ...input,
@@ -120,6 +121,7 @@ export function publishState(next: ContentItem, prev: ContentItem, input: Partia
   const live = open.find((t) => t.status === 'sent' && t.liveUrl)
   if (open.length && live && open.every((t) => t.status === 'sent')) return { status: 'published', url: next.url || live.liveUrl }
   if (targets.some((t) => t.status === 'scheduled') && prev.status === 'approved') return { status: 'scheduled' }
+  if (prev.status === 'scheduled' && !targets.some((t) => t.status === 'scheduled' || t.status === 'sent')) return { status: 'approved' }
   return {}
 }
 
@@ -163,15 +165,20 @@ export class WorkflowService {
       if (previous) return { decision, handoff: previous, nextStep: await this.nextStep(id), unchanged: true }
     }
     const status = { approve: 'approved', request_changes: 'changes_requested', kill: 'killed' } as const
+    const changes: Partial<ContentItem> =
+      decision === 'approve'
+        ? { approval: 'approved', ...(item.status === 'scheduled' ? {} : { status: 'approved' }) }
+        : decision === 'kill'
+          ? { status: 'killed' }
+          : { approval: 'changes_requested', status: 'needs_review' }
+    // Validate and update the content item before mutating child drafts so a rejected kill/revoke leaves drafts intact.
+    await this.content.update(ctx, id, item.status === 'published' && decision !== 'kill' ? {} : changes)
     const brief = await this.briefs.decide(ctx, id, status[decision])
     await Promise.all([this.hooks, this.scripts, this.captions].map((s) => s.decide(ctx, id, status[decision])))
-    const changes: Partial<ContentItem> =
-      decision === 'approve' ? { approval: 'approved', status: 'approved' } : decision === 'kill' ? { status: 'killed' } : { approval: 'changes_requested', status: 'needs_review' }
-    await this.content.update(ctx, id, item.status === 'published' && decision !== 'kill' ? {} : changes)
     const words = { approve: 'Approved', request_changes: 'Changes requested', kill: 'Killed' }[decision]
     const h = await this.handoffs.system(
       ctx,
-      `H-DECISION-${id}-${Date.now()}`,
+      `H-DECISION-${id}-${randomUUID().slice(0, 8)}`.slice(0, 64),
       { contentItemId: id, from: 'creator', to: 'creative', type: 'approval', body: `${words}: ${id}${brief ? ` (brief ${brief.id})` : ''}.${note ? `\n\n${note}` : ''}`, refs: brief ? [{ collection: 'briefs', id: brief.id }] : [] },
       decision === 'approve' ? 'approval_given' : undefined,
     )

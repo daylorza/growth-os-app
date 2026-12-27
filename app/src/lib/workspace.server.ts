@@ -22,7 +22,14 @@ export const privateDir = () => process.env.GROWTH_OS_PRIVATE_DIR?.trim() || joi
 /** The fictional sample is opt-in: GROWTH_OS_SAMPLE=1. It never appears because real data is missing. */
 export const isSample = () => !apiBase() && process.env.GROWTH_OS_SAMPLE === '1'
 
-const readJson = (f: string) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined)
+const readJson = (f: string) => {
+  if (!existsSync(f)) return undefined
+  try {
+    return JSON.parse(readFileSync(f, 'utf8'))
+  } catch {
+    return undefined
+  }
+}
 
 /** Folders where snapshot files arrive: private/snapshots, plus any in GROWTH_OS_SNAPSHOT_DIRS (separated by ":"). */
 const snapshotDirs = () => [join(privateDir(), 'snapshots'), ...(process.env.GROWTH_OS_SNAPSHOT_DIRS ?? '').split(delimiter).map((d) => d.trim()).filter(Boolean)]

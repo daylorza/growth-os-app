@@ -30,6 +30,8 @@ export interface QueueItem {
   keyword: string
   sourcePost: string
   postUrl?: string
+  kind?: 'inbound' | 'outreach'
+  channel?: 'comment' | 'dm'
   status: ReplyStatus
   note: string
   draftReply: string
@@ -80,8 +82,18 @@ export const postMatches = (r: { postUrls?: string[] }, ...posts: (string | unde
 
 export const isDmCampaign = (r: { deliveryMethod: string }) => /\bdm\b/i.test(r.deliveryMethod)
 
+/** Strip links, control characters and excess length so an adversarial display name cannot inject into a permitted DM. */
+const cleanTemplateName = (name: string) =>
+  name
+    .replace(/https?:\/\/\S+|www\.\S+|\S+\.\S+\/\S*/gi, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/^@/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+
 /** A campaign's starting reply for one person: {name} becomes their name or handle. */
-export const fillTemplate = (template: string, name: string) => template.replaceAll('{name}', name.replace(/^@/, '').trim() || 'there')
+export const fillTemplate = (template: string, name: string) => template.replaceAll('{name}', cleanTemplateName(name) || 'there')
 
 /** The campaign's one DM, with its resource link: what the creator reads when switching auto-send on. {name} stays a placeholder. */
 export const campaignDm = (r: Pick<Campaign, 'replyTemplate'>, resource: { url: string } | null | undefined) => {
@@ -102,6 +114,8 @@ export function autoSendRefusal(r: Campaign, resource: { url: string } | null | 
   const setup = autoSendError(r, resource)
   if (setup) return setup
   if (campaignDm(r, resource) !== r.autoSendText) return `The ${r.keyword} DM changed since auto-send was switched on. The creator must switch it on again.`
+  if (e.kind === 'outreach') return 'Outreach items never get an automatic DM.'
+  if (e.channel === 'dm') return 'Direct messages never trigger an automatic campaign DM.'
   if (!keywordMatches(e.comment, r.keyword)) return `The comment does not contain ${r.keyword}.`
   if (!postMatches(r, e.postUrl, e.sourcePost)) return `That post is not one of the ${r.keyword} campaign's posts.`
   if (!personKey(e.author)) return 'Nobody is named on this item.'
@@ -188,7 +202,7 @@ export function ungrounded(draft: string, g: Grounding, comment = ''): string[] 
 export const CHECKPOINT_HOURS: Record<Checkpoint, number> = { h24: 24, h72: 72, d7: 168 }
 export const CHECKPOINT_LABEL: Record<Checkpoint, string> = { h24: '24h', h72: '72h', d7: '7 days' }
 /** Buffer refreshes once a day, so each window is one day. A later read is a different age and never stands in for a missed one. */
-const CHECKPOINT_WINDOW = 24
+export const CHECKPOINT_WINDOW = 24
 
 /** The checkpoint a measurement of this age belongs to, or null (too early, between windows, or too late). */
 export const checkpointFor = (ageHours: number): Checkpoint | null =>
@@ -206,7 +220,7 @@ interface Post {
   hookOpinion: string
   hookOutcome: string
   leadHook?: HookKind
-  targets?: { platform: Platform; status: string; scheduledAt: string; liveUrl: string; checkpoints?: Partial<Record<Checkpoint, TargetCheckpoint>> }[]
+  targets?: { platform: Platform; status: string; scheduledAt: string; sentAt?: string; liveUrl: string; checkpoints?: Partial<Record<Checkpoint, TargetCheckpoint>> }[]
 }
 
 export const hookText = (c: Pick<Post, 'hookCuriosity' | 'hookOpinion' | 'hookOutcome'>, kind: HookKind) => ({ curiosity: c.hookCuriosity, opinion: c.hookOpinion, outcome: c.hookOutcome })[kind]
@@ -367,7 +381,10 @@ export interface WeekSummary {
 export function weekSummary(content: Post[], snapshots: { platform: Platform; date: string; count: number }[], platform: Platform, from: string, to: string): WeekSummary {
   const inWeek = snapshots.filter((s) => s.platform === platform && s.date >= from && s.date <= to).sort((a, b) => a.date.localeCompare(b.date))
   const followers = inWeek.length >= 2 ? { start: inWeek[0].count, end: inWeek.at(-1)!.count, net: inWeek.at(-1)!.count - inWeek[0].count } : null
-  const posts = content.filter((c) => (c.targets ?? []).some((t) => t.platform === platform && t.scheduledAt.slice(0, 10) >= from && t.scheduledAt.slice(0, 10) <= to))
+  const posts = content.filter((c) => (c.targets ?? []).some((t) => {
+    const day = (t.sentAt ?? t.scheduledAt).slice(0, 10)
+    return t.platform === platform && day >= from && day <= to
+  }))
   const rows = hookRows(posts, platform, 'h24').filter((r) => r.reach != null)
   const idea = nextBrief(content, platform)
   return {

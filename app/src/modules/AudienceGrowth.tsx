@@ -156,7 +156,7 @@ const Figures = ({ title, rows }: { title?: string; rows: (readonly [string, str
 function SnapshotForm({ snaps }: { snaps: FollowerSnapshot[] }) {
   const empty = { platform: 'tiktok' as Platform, date: useToday(), count: '', source: '', verified: false }
   const [f, setF] = useState(empty)
-  const valid = f.count !== '' && Number(f.count) >= 0 && f.source.trim()
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(f.date) && f.count !== '' && Number.isFinite(Number(f.count)) && Number(f.count) >= 0 && f.source.trim()
   const sorted = [...snaps].sort((a, b) => b.date.localeCompare(a.date))
   const [all, setAll] = useState(false)
   return (

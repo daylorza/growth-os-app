@@ -78,3 +78,28 @@ it('lists the title, platform and status of everything in the queue', () => {
   expect(screen.getByRole('list', { name: 'Content queue' }).textContent).toBe('Threads briefThreadsNeeds reviewApprove')
   cleanup()
 })
+
+it('locks the live lead hook in the All fields editor drawer', () => {
+  const s = createSampleSeed()
+  resetAll({
+    ...s,
+    content: [{
+      ...s.content[0],
+      id: 'C-LIVE',
+      title: 'Live post',
+      approval: 'approved',
+      status: 'published',
+      leadHook: 'curiosity',
+      hookCuriosity: 'Original opening hook',
+      targets: [{ platform: 'threads', caption: 'hi', scheduledAt: '2026-11-01T12:00:00.000Z', status: 'sent', bufferPostId: 'bp-1', liveUrl: 'https://example.com/1', error: '' }],
+    }],
+  })
+  render(<ContentStudio />)
+  fireEvent.click(screen.getByRole('button', { name: /Show 1 live/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Live post/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'All fields' }))
+  const dialog = screen.getByRole('dialog')
+  const curiosity = within(dialog).getByLabelText('Curiosity') as HTMLTextAreaElement
+  expect(curiosity.readOnly).toBe(true)
+  cleanup()
+})

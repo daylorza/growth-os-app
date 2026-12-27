@@ -180,6 +180,41 @@ describe('draft-only', () => {
   it('rejects unknown fields instead of storing them', async () => {
     expect((await as(app, basic).post('/api/content', { title: 'x', autoPost: true })).status).toBe(400)
   })
+
+  it('blocks withdrawing content approval while a Buffer target is approved or scheduled', async () => {
+    const day = as(app, basic)
+    const dueAt = new Date(Date.now() + 3_600_000).toISOString()
+    const { body } = await day.post('/api/content', { title: 'Live guard', approval: 'approved', status: 'approved', targets: [{ platform: 'threads', caption: 'hi', scheduledAt: dueAt }] })
+    expect((await day.patch(`/api/content/${body.id}`, { targets: [{ ...body.targets[0], status: 'approved' }] })).status).toBe(200)
+    expect((await day.patch(`/api/content/${body.id}`, { approval: 'changes_requested' })).status).toBe(400)
+    expect((await day.post(`/api/content-items/${body.id}/decision`, { decision: 'request_changes' })).status).toBe(400)
+  })
+
+  it('locks approved and sent engagement items against agent mutation', async () => {
+    const day = as(app, basic)
+    const creative = as(app, bearer('creative'))
+    const { body: e } = await creative.post('/api/engagement-queue', { platform: 'threads', author: '@fan', comment: 'Nice', draftReply: 'Thanks!' })
+    expect((await day.patch(`/api/engagement-queue/${e.id}`, { status: 'approved' })).status).toBe(200)
+    // Agent cannot alter approved text, recipient, or channel while keeping status approved.
+    expect((await creative.patch(`/api/engagement-queue/${e.id}`, { draftReply: 'Buy spam' })).status).toBe(403)
+    expect((await creative.patch(`/api/engagement-queue/${e.id}`, { author: '@other' })).status).toBe(403)
+    expect((await creative.patch(`/api/engagement-queue/${e.id}`, { status: 'drafted' })).status).toBe(403)
+    expect((await day.patch(`/api/engagement-queue/${e.id}`, { status: 'posted_by_day' })).status).toBe(200)
+    // Sent replies stay immutable.
+    expect((await creative.patch(`/api/engagement-queue/${e.id}`, { note: 'tamper' })).status).toBe(403)
+    expect((await day.patch(`/api/engagement-queue/${e.id}`, { draftReply: 'Edited after sent' })).status).toBe(400)
+  })
+
+  it('backup import resets active Buffer targets to draft so a restore never triggers publishing', async () => {
+    const day = as(app, basic)
+    const dueAt = new Date(Date.now() + 3_600_000).toISOString()
+    const res = await day.post('/api/migrations/import', {
+      content: [{ id: 'C-IMP-1', title: 'From backup', approval: 'approved', status: 'approved', targets: [{ platform: 'threads', caption: 'hello', scheduledAt: dueAt, status: 'approved' }] }],
+    })
+    expect(res.status).toBe(201)
+    const saved = await day.get('/api/content/C-IMP-1')
+    expect(saved.body.targets[0]).toMatchObject({ platform: 'threads', status: 'draft', bufferPostId: '' })
+  })
 })
 
 describe('the platform-write guard', () => {

@@ -309,7 +309,8 @@
           },
           "url": {
             "maxLength": 2000,
-            "type": "string"
+            "type": "string",
+            "pattern": "^(|https?:\\/\\/\\S+)$"
           },
           "publishedAt": {
             "type": "string",
@@ -472,8 +473,9 @@
             "maxLength": 100
           },
           "sourcePost": {
+            "maxLength": 5000,
             "type": "string",
-            "maxLength": 5000
+            "pattern": "^(?!\\s*(?:javascript|data|vbscript):)"
           },
           "author": {
             "type": "string",
@@ -547,8 +549,9 @@
             ]
           },
           "postUrl": {
+            "maxLength": 2000,
             "type": "string",
-            "maxLength": 2000
+            "pattern": "^(|https?:\\/\\/\\S+)$"
           },
           "searchTerm": {
             "type": "string",
@@ -1585,7 +1588,8 @@
           },
           "url": {
             "maxLength": 2000,
-            "type": "string"
+            "type": "string",
+            "pattern": "^(|https?:\\/\\/\\S+)$"
           },
           "publishedAt": {
             "type": "string",
@@ -1729,8 +1733,9 @@
             "maxLength": 100
           },
           "sourcePost": {
+            "maxLength": 5000,
             "type": "string",
-            "maxLength": 5000
+            "pattern": "^(?!\\s*(?:javascript|data|vbscript):)"
           },
           "author": {
             "type": "string",
@@ -1804,8 +1809,9 @@
             ]
           },
           "postUrl": {
+            "maxLength": 2000,
             "type": "string",
-            "maxLength": 2000
+            "pattern": "^(|https?:\\/\\/\\S+)$"
           },
           "searchTerm": {
             "type": "string",
@@ -2186,33 +2192,42 @@
       "PostMetricsDto": {
         "properties": {
           "views": {
+            "minimum": 0,
             "type": "number"
           },
           "avgWatchSec": {
+            "minimum": 0,
             "type": "number"
           },
           "completionPct": {
+            "minimum": 0,
             "type": "number"
           },
           "shares": {
+            "minimum": 0,
             "type": "number"
           },
           "saves": {
+            "minimum": 0,
             "type": "number"
           },
           "comments": {
+            "minimum": 0,
             "type": "number"
           },
           "profileVisits": {
+            "minimum": 0,
             "type": "number"
           },
           "follows": {
+            "minimum": 0,
             "type": "number"
           },
           "sameCohort": {
             "type": "boolean"
           },
           "ageHours": {
+            "minimum": 0,
             "type": "number"
           },
           "measuredAt": {

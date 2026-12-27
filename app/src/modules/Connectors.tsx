@@ -36,7 +36,7 @@ export default function ConnectorsCard() {
       {serverError && <Notice tone="danger">{serverError}</Notice>}
       <div className="flex flex-col gap-3">
         {active.map((c) => (
-          <ConnectorRow key={c.id} c={c} server={!!server} connection={connections.find((x) => x.id === c.id)} onConnections={setConnections} />
+          <ConnectorRow key={c.id} c={c} server={!!server} connection={connections.find((x) => x.id === c.id)} onConnections={setConnections} onError={setServerError} />
         ))}
       </div>
       {unused.length > 0 && <p className="mt-4 text-xs text-faint">Not set up: {unused.map((c) => c.name).join(', ')}. Add a handle in Setup to track one.</p>}
@@ -50,7 +50,7 @@ function latestData(s: ReturnType<typeof useAppState>, snaps: FollowerSnapshot[]
   return dates.sort().at(-1) ?? null
 }
 
-function ConnectorRow({ c, server, connection, onConnections }: { c: ConnectorDef; server: boolean; connection?: ServerConnection; onConnections: (x: ServerConnection[]) => void }) {
+function ConnectorRow({ c, server, connection, onConnections, onError }: { c: ConnectorDef; server: boolean; connection?: ServerConnection; onConnections: (x: ServerConnection[]) => void; onError: (e: string | null) => void }) {
   const s = useAppState()
   const tk = useTikTok()
   const url = connectUrl(c.id)
@@ -101,7 +101,7 @@ function ConnectorRow({ c, server, connection, onConnections }: { c: ConnectorDe
               {connection ? (
                 <div className="flex flex-wrap gap-2">
                   {c.id === 'tiktok' && <SyncTikTokButton />}
-                  <Button size="sm" variant="ghost" onClick={async () => { await disconnect(c.id); onConnections(await fetchConnections()) }}>Disconnect</Button>
+                  <Button size="sm" variant="ghost" onClick={async () => { try { onError(null); await disconnect(c.id); onConnections(await fetchConnections()) } catch (e) { onError(e instanceof Error ? e.message : String(e)) } }}>Disconnect</Button>
                 </div>
               ) : (
                 <Button size="sm" disabled={!url} onClick={() => url && window.location.assign(url)}>
