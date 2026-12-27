@@ -142,6 +142,7 @@ export class PublishTargetDto {
   @OptionalText(200) bufferPostId?: string
   @IsOptional() @Matches(/^(|https:\/\/\S+)$/, { message: 'liveUrl must be an https link' }) @MaxLength(2000) liveUrl?: string
   @OptionalText(2000) error?: string
+  @IsOptional() @IsISO8601() sentAt?: string
   @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetMetricsDto) metrics?: TargetMetricsDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => TargetCheckpointsDto) checkpoints?: TargetCheckpointsDto
   @IsOptional() @IsBoolean() retry?: boolean

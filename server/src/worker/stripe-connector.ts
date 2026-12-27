@@ -26,6 +26,7 @@ export interface Session {
   amount_total: number | null
   currency: string | null
   payment_status: string
+  livemode?: boolean
   customer_details?: { email?: string | null } | null
   discounts?: { promotion_code?: { code?: string } | string | null }[] | null
 }
@@ -45,6 +46,9 @@ async function json(res: Awaited<ReturnType<Fetch>>) {
   }
 }
 
+/** A live checkout that went through. Test-mode sessions earn no credit. */
+const counts = (s: Session) => s.livemode === true && (s.payment_status === 'paid' || s.payment_status === 'no_payment_required')
+
 export async function paidSessions(f: Fetch, since: number) {
   const out: Session[] = []
   let after = ''
@@ -54,10 +58,10 @@ export async function paidSessions(f: Fetch, since: number) {
     const b = (await json(res)) as { data?: Session[]; has_more?: boolean; error?: { message?: string } }
     if (!res.ok || !b.data) throw new Error(`Stripe: ${b.error?.message ?? `HTTP ${res.status}`}`)
     out.push(...b.data)
-    if (!b.has_more || !b.data.length) return { sessions: out.filter((s) => s.payment_status === 'paid' || s.payment_status === 'no_payment_required'), complete: true }
+    if (!b.has_more || !b.data.length) return { sessions: out.filter(counts), complete: true }
     after = b.data.at(-1)!.id
   }
-  return { sessions: out.filter((s) => s.payment_status === 'paid' || s.payment_status === 'no_payment_required'), complete: false }
+  return { sessions: out.filter(counts), complete: false }
 }
 
 /** A session's redemption, or null when it used no promotion code. An amount Stripe did not report is UNKNOWN. */

@@ -113,6 +113,7 @@ export interface BufferPost {
   id: string
   /** draft | needs_approval | scheduled | sending | sent | error */
   status: string
+  sentAt?: string | null
   externalLink?: string | null
   error?: { message?: string } | null
   /** Null until the post is sent and Buffer's daily job has read the platform. */
@@ -123,7 +124,7 @@ export interface BufferPost {
 export async function readPost(f: Fetch, id: string) {
   const d = await gql<{ post: BufferPost }>(
     f,
-    'query Post($input: PostInput!) { post(input: $input) { id status externalLink error { message } metrics { type name value unit } metricsUpdatedAt } }',
+    'query Post($input: PostInput!) { post(input: $input) { id status sentAt externalLink error { message } metrics { type name value unit } metricsUpdatedAt } }',
     { input: { id } },
   )
   return d.post
@@ -138,7 +139,7 @@ const METRICS_EVERY = 12 * HOUR
 /** Whether this version needs a Buffer read: scheduled and due, or sent and missing its link or due a metrics read. */
 export function needsRead(t: PublishTarget, now: number) {
   if (!t.bufferPostId) return false
-  const age = now - Date.parse(t.scheduledAt)
+  const age = now - Date.parse(t.sentAt ?? t.scheduledAt)
   if (t.status === 'scheduled') return age >= 0
   if (t.status !== 'sent' || age > METRICS_UNTIL) return false
   if (!t.liveUrl) return true
@@ -152,13 +153,15 @@ export function readChanges(t: PublishTarget, p: BufferPost, now: number): Parti
   const changes: Partial<PublishTarget> = t.status === 'scheduled' ? { status: 'sent', error: '' } : {}
   const link = p.externalLink?.trim() ?? ''
   if (!t.liveUrl && /^https:\/\/\S+$/.test(link)) changes.liveUrl = link
-  if (now - Date.parse(t.scheduledAt) >= METRICS_FROM) {
-    // Only what Buffer reported, as Buffer reported it. A metric it did not report stays absent, never 0.
+  if (!t.sentAt && Date.parse(p.sentAt ?? '') <= now) changes.sentAt = p.sentAt!
+  const sent = Date.parse(t.sentAt ?? changes.sentAt ?? t.scheduledAt)
+  if (now - sent >= METRICS_FROM) {
+    // Only what Buffer reported. Buffer sends 0 for a metric the platform left out, so a 0 stays absent (UNKNOWN).
     const values = (p.metrics ?? [])
-      .filter((m) => typeof m?.type === 'string' && typeof m.value === 'number' && Number.isFinite(m.value) && m.value >= 0 && (TARGET_METRIC_UNITS as readonly string[]).includes(m.unit))
+      .filter((m) => typeof m?.type === 'string' && typeof m.value === 'number' && Number.isFinite(m.value) && m.value > 0 && (TARGET_METRIC_UNITS as readonly string[]).includes(m.unit))
       .map(({ type, name, value, unit }) => ({ type, name: name || type, value, unit }))
     // The first read inside a checkpoint's window is kept for comparison. Without Buffer's own measuring time the age is unknown.
-    const age = (Date.parse(p.metricsUpdatedAt ?? '') - Date.parse(t.scheduledAt)) / HOUR
+    const age = (Date.parse(p.metricsUpdatedAt ?? '') - sent) / HOUR
     const at = checkpointFor(age)
     if (at && values.length && !t.checkpoints?.[at]) changes.checkpoints = { ...t.checkpoints, [at]: { measuredAt: p.metricsUpdatedAt!, ageHours: Math.round(age * 10) / 10, values } }
     changes.metrics = { source: 'buffer', measuredAt: p.metricsUpdatedAt ?? '', readAt: new Date(now).toISOString(), values }

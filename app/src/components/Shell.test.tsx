@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createSampleSeed } from '../lib/seed'
-import { resetAll } from '../lib/store'
+import { forgetOfflineCopy, resetAll } from '../lib/store'
 import Shell from './Shell'
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ refresh: vi.fn() }) }))
@@ -29,4 +29,10 @@ it('offers a skip link to the main content before the navigation', () => {
   expect(skip.getAttribute('href')).toBe('#main-content')
   expect(document.getElementById('main-content')?.tagName).toBe('MAIN')
   expect(skip.compareDocumentPosition(screen.getByRole('link', { name: /Overview/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+it('forgets the offline copy on sign out, so the next person signing in here never sees it', () => {
+  localStorage.setItem('growth-os:v1:endpoint-cache', '{}')
+  forgetOfflineCopy()
+  expect(localStorage.getItem('growth-os:v1:endpoint-cache')).toBeNull()
 })

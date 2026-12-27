@@ -8,7 +8,7 @@ import { cx } from '../lib/cx'
 import { ENGAGEMENT_PLATFORM } from '../lib/labels'
 import { useProfile } from '../lib/profile'
 import { EMPTY_PROFILE } from '../lib/seed'
-import { useAppState, useSyncStatus } from '../lib/store'
+import { forgetOfflineCopy, useAppState, useSyncStatus } from '../lib/store'
 import { setTheme, useMounted, useTheme } from '../lib/theme'
 import { useDropDemoTikTokBaseline } from '../lib/tiktokData'
 import { useNow } from '../lib/useNow'
@@ -134,7 +134,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         </nav>
         <div className="mt-auto pt-6">
           {syncMode !== 'local' && (
-            <form method="post" action="/auth/logout" className="mt-2">
+            <form method="post" action="/auth/logout" onSubmit={forgetOfflineCopy} className="mt-2">
               <button type="submit" className="flex min-h-9 items-center gap-2 px-3 text-xs text-muted hover:text-fg">
                 <LogOut size={14} aria-hidden /> Sign out
               </button>

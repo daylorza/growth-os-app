@@ -227,9 +227,9 @@ describe('coupons and leads', () => {
   it('records only paid checkouts that used one of the codes, and a re-run adds nothing', async () => {
     Object.assign(process.env, { STRIPE_RESTRICTED_KEY: 'rk', GROWTH_OS_CREATOR_KEY: 'k', GROWTH_OS_API: 'http://127.0.0.1:9' })
     const redemptions: { externalId: string; leadId: string }[] = []
-    const session = (id: string, code: string | null, payment_status = 'paid') => ({ id, created: 1, amount_total: 100, currency: 'usd', payment_status, discounts: code ? [{ promotion_code: { code } }] : [] })
+    const session = (id: string, code: string | null, payment_status = 'paid') => ({ id, created: 1, amount_total: 100, currency: 'usd', payment_status, livemode: id !== 'test', discounts: code ? [{ promotion_code: { code } }] : [] })
     const f = async (url: string, init: { method?: string; body?: string } = {}) => {
-      const body = url.startsWith('https://api.stripe.com') ? { data: [session('a', 'EP1'), session('b', 'OTHER'), session('c', null), session('d', 'EP1', 'unpaid')], has_more: false } : url.endsWith('/api/coupons') ? [{ code: 'EP1' }] : redemptions
+      const body = url.startsWith('https://api.stripe.com') ? { data: [session('a', 'EP1'), session('b', 'OTHER'), session('c', null), session('d', 'EP1', 'unpaid'), session('test', 'EP1')], has_more: false } : url.endsWith('/api/coupons') ? [{ code: 'EP1' }] : redemptions
       if (init.method === 'POST') redemptions.push({ ...JSON.parse(init.body!), leadId: 'L-1' })
       return { ok: true, status: 200, text: async () => JSON.stringify(body) }
     }
@@ -254,6 +254,28 @@ describe('checkpoints and hooks', () => {
     expect(Object.keys(read(80, t({ checkpoints: h24.checkpoints })).checkpoints!)).toEqual(['h24', 'h72'])
     expect(read(55)).not.toHaveProperty('checkpoints')
     expect(Object.keys(read(170).checkpoints!)).toEqual(['d7'])
+    // A day late is a missed checkpoint: a post read at 96 hours is not compared with one read at 72.
+    for (const late of [48, 96, 192]) expect(read(late)).not.toHaveProperty('checkpoints')
+  })
+
+  it("counts a post's age from when Buffer sent it, not from when it was meant to go out", () => {
+    const sentAt = '2026-11-10T18:00:00.000Z'
+    const report = (hours: number, target = t()) => {
+      const ms = Date.parse(at) + hours * HOUR
+      return readChanges(target, { id: 'bp', status: 'sent', sentAt, metrics: [{ type: 'views', name: 'Views', value: 100, unit: 'count' }], metricsUpdatedAt: new Date(ms).toISOString() }, ms)!
+    }
+    expect(report(25)).toEqual({ sentAt })
+    expect(report(31)).toMatchObject({ sentAt, checkpoints: { h24: { ageHours: 25 } } })
+    expect(report(31, t({ sentAt }))).not.toHaveProperty('sentAt')
+  })
+
+  it("never keeps Buffer's 0 as a number: Buffer sends 0 for a metric the platform left out", () => {
+    const ms = Date.parse(at) + 25 * HOUR
+    const values = (views: number) => [{ type: 'views', name: 'Views', value: views, unit: 'count' as const }, { type: 'reach', name: 'Reach', value: 0, unit: 'count' as const }]
+    const got = (views: number) => readChanges(t(), { id: 'bp', status: 'sent', metrics: values(views), metricsUpdatedAt: new Date(ms).toISOString() }, ms)!
+    expect(got(300).checkpoints!.h24!.values).toEqual([expect.objectContaining({ type: 'views', value: 300 })])
+    expect(got(0)).not.toHaveProperty('checkpoints')
+    expect(got(0).metrics!.values).toEqual([])
   })
 
   const post = (id: string, leadHook: ContentItem['leadHook'], views: number) => ({ id, title: id, status: 'published', format: 'Demo', pillar: 'build', audience: '', objective: '', hookCuriosity: `${id} c`, hookOpinion: `${id} o`, hookOutcome: '', leadHook, targets: [t({ checkpoints: { h24: { measuredAt: at, ageHours: 24, values: [{ type: 'views', name: 'Views', value: views, unit: 'count' }] } } })] })
@@ -266,6 +288,21 @@ describe('checkpoints and hooks', () => {
     expect(hookWinner(enough, 'threads', 'h24')).toMatchObject({ winner: 'curiosity', kinds: [{ kind: 'curiosity', posts: 3, medianReach: 200 }, { kind: 'opinion', medianReach: 20 }, { kind: 'outcome', posts: 0, medianReach: null }] })
     // Another platform is never mixed in.
     expect(hookWinner(enough, 'tiktok', 'h24').rows).toEqual([])
+  })
+
+  it('names no winner on a tie', () => {
+    const tied = [1, 2, 3].flatMap((i) => [post(`C-1${i}`, 'curiosity', 100), post(`C-2${i}`, 'opinion', 100)])
+    expect(hookWinner(tied, 'threads', 'h24')).toMatchObject({ winner: null, answer: 'No difference yet at 24h: the top two hook formats tie.' })
+  })
+
+  it('compares one metric per platform, and leaves out zeros and reads taken too late', () => {
+    const with_ = (id: string, platform: PublishTarget['platform'], type: string, value: number, ageHours = 74) =>
+      ({ ...post(id, 'curiosity', 1), targets: [t({ platform, checkpoints: { h72: { measuredAt: at, ageHours, values: [{ type, name: type, value, unit: 'count' }] } } })] })
+    const reach = (p: PublishTarget['platform'], ...xs: ReturnType<typeof with_>[]) => hookWinner(xs, p, 'h72').rows.map((r) => [r.contentItemId, r.reach])
+    // On X, views count video plays only. Impressions are what every X post has.
+    expect(reach('x', with_('C-1', 'x', 'impressions', 500), with_('C-2', 'x', 'views', 900))).toEqual([['C-1', 500], ['C-2', null]])
+    expect(reach('threads', with_('C-1', 'threads', 'views', 500), with_('C-2', 'threads', 'impressions', 900), with_('C-3', 'threads', 'views', 0))).toEqual([['C-1', 500], ['C-2', null], ['C-3', null]])
+    expect(reach('threads', with_('C-1', 'threads', 'views', 500, 110))).toEqual([])
   })
 
   it('writes the next brief from the best measured post, citing it, or nothing', () => {
@@ -304,7 +341,7 @@ describe('the pipeline end to end', () => {
       } else if (query.includes('post(input')) {
         const p = posts.get(input.id)!
         const live = clock >= Date.parse(p.dueAt)
-        data = { post: { id: input.id, status: live ? 'sent' : 'scheduled', externalLink: live ? `https://example.com/p/${input.id}` : null, metrics: live ? [{ type: 'views', name: 'Views', value: input.id === 'bp-1' ? 1000 : 100, unit: 'count' }] : null, metricsUpdatedAt: new Date(clock).toISOString() } }
+        data = { post: { id: input.id, status: live ? 'sent' : 'scheduled', externalLink: live ? `https://example.com/p/${input.id}` : null, metrics: live ? [{ type: 'views', name: 'Views', value: input.id === 'bp-1' ? 1000 : 100, unit: 'count' }] : null, metricsUpdatedAt: new Date(clock).toISOString(), sentAt: live ? p.dueAt : null } }
       }
       return new Response(JSON.stringify({ data }))
     }) as unknown as Parameters<typeof sync>[0]
@@ -329,12 +366,20 @@ describe('the pipeline end to end', () => {
     const item = (await day(app).get(`/api/content/${ids[0]}`)).body as ContentItem
     expect(item).toMatchObject({ status: 'published', url: 'https://example.com/p/bp-1' })
     expect(Object.keys(item.targets![0].checkpoints!)).toEqual(['h24', 'h72', 'd7'])
+    expect(item.targets![0].sentAt).toBe(dueAt)
+    expect((await day(app).patch(`/api/content/${ids[0]}`, { targets: [{ ...item.targets![0], sentAt: new Date(clock).toISOString() }] })).status).toBe(400)
+    // The hook it opened with is what was measured, so it cannot be relabelled once the numbers are in.
+    expect((await day(app).patch(`/api/content/${ids[0]}`, { leadHook: 'opinion' })).status).toBe(400)
+    expect((await day(app).patch(`/api/content/${ids[0]}`, { hookCuriosity: 'Another hook' })).status).toBe(400)
     // A recorded checkpoint is evidence: not even the creator rewrites it.
     const forged = [{ ...item.targets![0], checkpoints: { ...item.targets![0].checkpoints, h24: { measuredAt: dueAt, ageHours: 24, values: [] } } }]
     expect((await day(app).patch(`/api/content/${ids[0]}`, { targets: forged })).status).toBe(400)
     expect((await creative(app).get('/api/insights/next-brief?platform=threads')).body.brief).toMatchObject({ title: 'Follow-up: Winner', learnedFrom: `${ids[0]} · threads · 7 days` })
     expect((await day(app).get('/api/insights/hooks?platform=threads&checkpoint=d7')).body.rows).toHaveLength(2)
     expect((await day(app).get('/api/insights/weekly')).body.platforms.map((p: { platform: string }) => p.platform)).toEqual(['tiktok', 'x', 'threads'])
+    // Example posts never count as results.
+    await day(app).patch(`/api/content/${ids[1]}`, { demo: true })
+    expect((await day(app).get('/api/insights/hooks?platform=threads&checkpoint=d7')).body.rows).toHaveLength(1)
   })
 
   it("queues Buffer's inbox once, matches campaigns by the post, and leaves out what was answered there", async () => {

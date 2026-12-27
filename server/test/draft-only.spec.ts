@@ -1,6 +1,8 @@
 import type { INestApplication } from '@nestjs/common'
 import { ROUTES } from '@growth-os/contracts'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { as, basic, bearer, contentItem, makeApp, routes } from './helpers'
@@ -177,5 +179,34 @@ describe('draft-only', () => {
 
   it('rejects unknown fields instead of storing them', async () => {
     expect((await as(app, basic).post('/api/content', { title: 'x', autoPost: true })).status).toBe(400)
+  })
+})
+
+describe('the platform-write guard', () => {
+  const root = join(__dirname, '..', '..')
+  const connector = 'server/src/worker/tiktok-connector.ts'
+  let dir: string
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'guard-'))
+    for (const f of ['ci/no-platform-writes.sh', connector]) {
+      mkdirSync(join(dir, f, '..'), { recursive: true })
+      cpSync(join(root, f), join(dir, f))
+    }
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+  })
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+  const guard = () => {
+    execFileSync('git', ['add', '-A'], { cwd: dir })
+    return spawnSync('bash', ['ci/no-platform-writes.sh'], { cwd: dir, encoding: 'utf8' })
+  }
+
+  it("bans TikTok's API for Business everywhere, the read-only TikTok connector included", () => {
+    const call = `fetch('https://${['business-api', 'tiktok', 'com'].join('.')}/open_api/v1.3/business/video/publish/')\n`
+    expect(guard().status).toBe(0)
+    writeFileSync(join(dir, 'server/src/worker/new.ts'), call)
+    expect(guard()).toMatchObject({ status: 1, stderr: expect.stringContaining('server/src/worker/new.ts:1:') })
+    rmSync(join(dir, 'server/src/worker/new.ts'))
+    appendFileSync(join(dir, connector), call)
+    expect(guard()).toMatchObject({ status: 1, stderr: expect.stringContaining(connector) })
   })
 })

@@ -104,6 +104,8 @@ Source: Threads app, read-only
 - **Stale:** older than 14 days gets a quiet Stale flag next to its date.
 - **A file that cannot be read** is named at the top of Audience with the reason. The API refuses it with the same reason.
 
+**Followers over time** (Audience) draws these snapshots with Chart.js, one small chart per platform. Only a day with a snapshot gets a point and only neighbouring days are joined, so a missing day stays a gap. A count known only by its month is named below the chart instead of drawn. Fewer than two days shows an empty state. A stale line ends at its last snapshot and says so.
+
 TikTok Studio CSVs are extra detail (day by day, per video): import them in Settings, or put them in `private/vault/tiktok/inbox/` and run `pnpm tiktok:ingest`.
 
 ### Scripts folder
@@ -352,7 +354,7 @@ Run only one live dashboard. Once the endpoint is live, a local preview is a col
 
 The same connector's `inbox` mode (`growth-os-buffer-inbox.timer`, every 30 minutes) reads comments and mentions from Buffer's Community inbox into the engagement queue. It only reads. Anything answered or dismissed in Buffer arrives as done, and a comment another connector already queued is skipped. Buffer marks this part of its API experimental, and it does not offer direct messages yet, so DMs still come from the creative agent's sweep.
 
-**Checkpoints.** The first Buffer read inside each window (24 to 48h, 72 to 120h, 7 to 10 days, by Buffer's own measuring time) is kept on the version and never changes. A missed window stays UNKNOWN. `GET /api/insights/hooks?platform=threads&checkpoint=h72` answers which hook format wins; it needs three measured posts for each of two formats and says UNKNOWN until then. `/api/insights/weekly` and `/api/insights/next-brief` build on the same numbers.
+**Checkpoints.** The first Buffer read inside each window (24 to 48h, 72 to 96h, 7 to 8 days after Buffer sent the post, by Buffer's own measuring time) is kept on the version and never changes, and neither does the hook the post opened with. Buffer sends 0 for a metric the platform left out, so a 0 is never kept as a number. X is compared on impressions, TikTok and Threads on views. A missed window stays UNKNOWN. `GET /api/insights/hooks?platform=threads&checkpoint=h72` answers which hook format wins; it needs three measured posts for each of two formats and says UNKNOWN until then. `/api/insights/weekly` and `/api/insights/next-brief` build on the same numbers.
 
 **Threads reply targets.** Two sources, both read-only: the daily `target_discovery` request (`growth-os-dispatch-discover.timer`), and `threads-connector.js discover` (`growth-os-threads-discover.timer`), which calls Threads keyword search. Meta returns only your own posts from that search until it approves the app for `threads_keyword_search`; after approval set `THREADS_KEYWORD_SEARCH=1` in `/etc/growth-os/threads.env` and authorize again at `/start`. Search terms live in Inbox → Reply targets. The API refuses an outreach item for anyone who was ever in the queue, under any spelling.
 
@@ -360,7 +362,7 @@ The same connector's `inbox` mode (`growth-os-buffer-inbox.timer`, every 30 minu
 
 **Stripe connector (read-only).** Put a restricted key with read access to Checkout Sessions, Coupons and Promotion Codes in `/etc/growth-os/stripe.env` as `STRIPE_RESTRICTED_KEY=…`, then `sudo systemctl enable --now growth-os-stripe-pull.timer`. Create the same code in Stripe and under Leads & Coupons, one per video. Each paid checkout that used it becomes one redemption and one lead.
 
-**Client workspaces.** A second tenant is configuration. Add it to `/var/lib/growth-os/tenants.json` (readable by the app user only): `[{ "id": "client1", "env": { "GROWTH_OS_USER": "…", "GROWTH_OS_PASS": "…", "GROWTH_OS_CREATIVE_KEY": "…" } }]`, with the same names as the main workspace. It gets its own login on the same dashboard, its own keys and webhooks, and its own database (`growth_os_client1`). The credential decides the workspace, so no request can name another one. Its connectors are the same workers run with that workspace's `GROWTH_OS_CREATOR_KEY` and its own Buffer, Threads and Stripe env files; the installer does not create those units yet.
+**Client workspaces.** A second tenant is configuration. Add it to `/var/lib/growth-os/tenants.json` (readable by the app user only): `[{ "id": "client1", "env": { "GROWTH_OS_USER": "…", "GROWTH_OS_PASS": "…", "GROWTH_OS_CREATIVE_KEY": "…" } }]`, with the same names as the main workspace. It gets its own login on the same dashboard, its own keys and webhooks, and its own database (`growth_os_client1`). The credential decides the workspace, so no request can name another one, and signing out clears that browser's offline copy. Its connectors are the same workers run with that workspace's `GROWTH_OS_CREATOR_KEY` and its own Buffer, Threads and Stripe env files; the installer does not create those units yet.
 
 ### Stack mapping
 

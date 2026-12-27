@@ -104,7 +104,7 @@ const withTargetDefaults = (input: Partial<ContentItem>, prev: ContentItem | nul
         targets: input.targets.map((t) => {
           const p = prev?.targets?.find((x) => x.platform === t.platform)
           const keepRetry = p?.retry && t.retry === undefined && (t.status ?? p.status) === 'cancelled'
-          return { ...blankTarget(t.platform), ...(p?.metrics && { metrics: p.metrics }), ...(p?.checkpoints && { checkpoints: p.checkpoints }), ...(keepRetry && { retry: true }), ...t }
+          return { ...blankTarget(t.platform), ...(p?.sentAt && { sentAt: p.sentAt }), ...(p?.metrics && { metrics: p.metrics }), ...(p?.checkpoints && { checkpoints: p.checkpoints }), ...(keepRetry && { retry: true }), ...t }
         }),
       }
     : input

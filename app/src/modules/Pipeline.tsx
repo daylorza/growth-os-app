@@ -103,9 +103,11 @@ function BriefStep({ c, set }: StepProps) {
 function HookStep({ c, set }: StepProps) {
   const s = useAppState()
   const drafts = newest(s.drafts.hooks, c.id)
+  // The server refuses this too: the numbers belong to the hook the post opened with.
+  const live = !!c.leadHook && !!c.targets?.some((t) => t.status === 'sent')
   return (
     <fieldset className="grid gap-4">
-      <legend className="mb-4 text-sm leading-relaxed">Write up to three, then pick the one the post opens with.</legend>
+      <legend className="mb-4 text-sm leading-relaxed">{live ? 'This post is live, so the hook it opened with is locked.' : 'Write up to three, then pick the one the post opens with.'}</legend>
       {(Object.keys(HOOK_FIELD) as HookKind[]).map((kind) => {
         const draft = drafts.find((d) => d.kind === kind && d.text !== c[HOOK_FIELD[kind]])
         const chosen = c.leadHook === kind
@@ -115,11 +117,11 @@ function HookStep({ c, set }: StepProps) {
               <span className="text-sm capitalize">{kind}</span>
               <span className="text-xs text-muted">{HOOK_HELP[kind]}</span>
               <label className="ml-auto flex min-h-7 cursor-pointer items-center gap-2 text-xs">
-                <input type="radio" name={`lead-${c.id}`} className="size-4" checked={chosen} disabled={!c[HOOK_FIELD[kind]].trim()} onChange={() => set({ leadHook: kind })} /> Open with this
+                <input type="radio" name={`lead-${c.id}`} className="size-4" checked={chosen} disabled={live || !c[HOOK_FIELD[kind]].trim()} onChange={() => set({ leadHook: kind })} /> Open with this
               </label>
             </div>
-            <Input aria-label={`${kind} hook`} value={c[HOOK_FIELD[kind]]} onChange={(e) => set({ [HOOK_FIELD[kind]]: e.target.value, ...(!c.leadHook && e.target.value.trim() ? { leadHook: kind } : {}) })} />
-            {draft && <UseDraft onUse={() => set({ [HOOK_FIELD[kind]]: draft.text, ...(c.leadHook ? {} : { leadHook: kind }) })}>{draft.text}</UseDraft>}
+            <Input readOnly={live && chosen} aria-label={`${kind} hook`} value={c[HOOK_FIELD[kind]]} onChange={(e) => set({ [HOOK_FIELD[kind]]: e.target.value, ...(!c.leadHook && e.target.value.trim() ? { leadHook: kind } : {}) })} />
+            {draft && !(live && chosen) && <UseDraft onUse={() => set({ [HOOK_FIELD[kind]]: draft.text, ...(c.leadHook ? {} : { leadHook: kind }) })}>{draft.text}</UseDraft>}
           </div>
         )
       })}
@@ -255,7 +257,7 @@ function LiveStep({ c }: { c: ContentItem }) {
   const value = (t: PublishTarget, k: Checkpoint) => {
     const m = t.checkpoints?.[k]
     if (m) return m.values.map((v) => `${v.name} ${v.value.toLocaleString('en-US')}${v.unit === 'percentage' ? '%' : ''}`)
-    const due = Date.parse(t.scheduledAt) + CHECKPOINT_HOURS[k] * 3_600_000
+    const due = Date.parse(t.sentAt ?? t.scheduledAt) + CHECKPOINT_HOURS[k] * 3_600_000
     if (t.status !== 'sent' || now == null) return ['After it is live']
     return now < due ? [`Due ${shortDateTime(new Date(due).toISOString())}`] : now < due + 36 * 3_600_000 ? ['Waiting for Buffer'] : [UNKNOWN]
   }

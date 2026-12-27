@@ -2309,6 +2309,18 @@
             "type": "string",
             "maxLength": 2000
           },
+          "sentAt": {
+            "oneOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "format": "date-time",
+                "type": "string"
+              }
+            ]
+          },
           "metrics": {
             "$ref": "#/components/schemas/TargetMetricsDto",
             "type": "object"
