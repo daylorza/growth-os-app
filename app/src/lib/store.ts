@@ -128,6 +128,11 @@ export function initStore(initial: InitialData) {
     } else state = createSeed()
     status = { mode: 'offline', pending: false, error: `Endpoint unreachable (${initial.error}). Showing the last cached copy, read-only.`, lastSync: null }
   }
+  clearTimeout(timer)
+  timer = undefined
+  clearTimeout(localSaveTimer)
+  localSaveTimer = undefined
+  flushPromise = null
   lastEtag = null
   emit()
 }
@@ -169,7 +174,13 @@ async function flush(): Promise<void> {
   if (status.mode !== 'endpoint' || !synced || !state) return
   const target = state
   const ops = diff(synced, target)
-  const run = (async () => {
+  if (!ops.length) {
+    synced = target
+    setStatus({ pending: state !== synced })
+    return
+  }
+  let run!: Promise<void>
+  run = Promise.resolve().then(async () => {
     try {
       for (const op of ops) await send(op)
       synced = target
@@ -181,10 +192,10 @@ async function flush(): Promise<void> {
       // Roll back to what the endpoint actually holds, unless newer concurrent edits superseded target.
       if (state === target) await refresh(true)
     } finally {
-      flushPromise = null
+      if (flushPromise === run) flushPromise = null
       if (!isRedirecting401() && state !== synced) schedule()
     }
-  })()
+  })
   flushPromise = run
   return run
 }
