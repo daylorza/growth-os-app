@@ -80,4 +80,14 @@ describe('auth', () => {
     expect(() => loadConfig({ ...base, GROWTH_OS_SCRIPTS_KEY: 'too-short' })).toThrow(/32/)
     expect(loadConfig({ ...base, GROWTH_OS_SCRIPTS_KEY: 's'.repeat(64) }).keys).toEqual([{ name: 'scripts-sync', role: 'creator', token: 's'.repeat(64), scope: 'scripts' }])
   })
+
+  it('sets no-store and nosniff headers and serves 304 Not Modified on unchanged /api/state polls', async () => {
+    const first = await request(app.getHttpServer()).get('/api/state').set('authorization', basic)
+    expect(first.status).toBe(200)
+    expect(first.headers['cache-control']).toBe('no-store')
+    expect(first.headers['x-content-type-options']).toBe('nosniff')
+    expect(first.headers.etag).toMatch(/^W\/"[a-f0-9]{16}"$/)
+    const second = await request(app.getHttpServer()).get('/api/state').set('authorization', basic).set('if-none-match', first.headers.etag)
+    expect(second.status).toBe(304)
+  })
 })

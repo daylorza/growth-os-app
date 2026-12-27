@@ -1,4 +1,5 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Module, Post, Req } from '@nestjs/common'
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Module, Post, Req, Res } from '@nestjs/common'
+import type { Response } from 'express'
 import {
   BRIEF_KEYS,
   CreateCheckInDto,
@@ -243,8 +244,16 @@ export class StateController {
   }
 
   @Get('state')
-  get() {
-    return this.state.state()
+  async get(@Req() req: AuthedRequest, @Res() res: Response) {
+    const data = await this.state.state()
+    const json = JSON.stringify(data)
+    const etag = `W/"${createHash('sha256').update(json).digest('hex').slice(0, 16)}"`
+    res.setHeader('ETag', etag)
+    if (req.header('if-none-match') === etag) {
+      res.status(304).end()
+      return
+    }
+    res.type('application/json').send(json)
   }
 
   @Post('migrations/import')

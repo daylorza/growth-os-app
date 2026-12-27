@@ -124,7 +124,7 @@ export class AudienceService extends CollectionService<AudienceSnapshot> {
     if (!isCreator(ctx.actor)) throw new ForbiddenException('Only the creator uploads export data.')
     const prev = await this.vault.get('latest')
     const doc = { id: 'latest', value, _meta: stamp(ctx, prev?._meta) }
-    if (!(await this.vault.replace(doc))) await this.vault.insert(doc)
+    await this.vault.upsert(doc)
     await this.audit.record(ctx, prev ? 'update' : 'create', 'tiktok_vault', 'latest')
     return { exports: value.exports.length, generatedAt: value.generatedAt }
   }

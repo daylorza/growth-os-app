@@ -1,17 +1,28 @@
 import { useSyncExternalStore } from 'react'
 
 let now = 0
+const listeners = new Set<() => void>()
+let timer: ReturnType<typeof setInterval> | null = null
+
 const subscribe = (tick: () => void) => {
-  now = Date.now()
-  const t = setInterval(() => {
-    now = Date.now()
-    tick()
-  }, 60_000)
-  tick()
-  return () => clearInterval(t)
+  if (!now) now = Date.now()
+  listeners.add(tick)
+  if (!timer) {
+    timer = setInterval(() => {
+      now = Date.now()
+      for (const l of listeners) l()
+    }, 60_000)
+  }
+  return () => {
+    listeners.delete(tick)
+    if (!listeners.size && timer) {
+      clearInterval(timer)
+      timer = null
+    }
+  }
 }
-/** The browser's clock, refreshed each minute. null on the server and during hydration, so local times never mismatch. */
-export const useNow = () => useSyncExternalStore<number | null>(subscribe, () => now || null, () => null)
+/** The browser's clock, refreshed each minute on one shared timer. null on the server and during hydration, so local times never mismatch. */
+export const useNow = () => useSyncExternalStore<number | null>(subscribe, () => (now ||= Date.now()), () => null)
 
 export const ago = (iso: string, at: number) => {
   const min = Math.round((at - Date.parse(iso)) / 60_000)

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { Plus, Trash2 } from 'lucide-react'
 import { groundingFor, nextSlot, ungrounded } from '@growth-os/contracts/dist/src/engine'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { Segmented } from '../components/fx'
 import { Badge, Button, Card, CardTitle, ConfirmButton, CopyButton, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
@@ -62,9 +62,17 @@ export default function EngagementHub() {
     }
   }, [])
 
-  const list = s.engagements
-    .filter((e) => inTab(e, TABS[tab]) && (channel === 'all' || e.platform === channel))
-    .sort((a, b) => Number(b.status === 'escalated') - Number(a.status === 'escalated') || b.createdAt.localeCompare(a.createdAt))
+  const list = useMemo(
+    () =>
+      s.engagements
+        .filter((e) => inTab(e, TABS[tab]) && (channel === 'all' || e.platform === channel))
+        .sort((a, b) => Number(b.status === 'escalated') - Number(a.status === 'escalated') || b.createdAt.localeCompare(a.createdAt)),
+    [s.engagements, tab, channel],
+  )
+  const tabCounts = useMemo(
+    () => Object.fromEntries(Object.entries(TABS).map(([k, t]) => [k, s.engagements.filter((e) => inTab(e, t)).length])),
+    [s.engagements],
+  )
 
   return (
     <>
@@ -74,7 +82,7 @@ export default function EngagementHub() {
 
       <Card>
         <div className="mb-3">
-          <Segmented label="Filter engagement queue" value={tab} onChange={setTab} options={Object.entries(TABS).map(([k, t]) => [k, <>{t.label} <span className="text-xs text-muted tabular-nums">{s.engagements.filter((e) => inTab(e, t)).length}</span></>] as const)} />
+          <Segmented label="Filter engagement queue" value={tab} onChange={setTab} options={Object.entries(TABS).map(([k, t]) => [k, <>{t.label} <span className="text-xs text-muted tabular-nums">{tabCounts[k]}</span></>] as const)} />
         </div>
         <div className="mb-5">
           <Segmented size="sm" label="Channel" value={channel} onChange={setChannel} options={(['all', ...Object.keys(ENGAGEMENT_PLATFORM)] as (EngagementPlatform | 'all')[]).map((p) => [p, p === 'all' ? 'All channels' : ENGAGEMENT_PLATFORM[p]] as const)} />
@@ -159,7 +167,7 @@ function CommentForm() {
   )
 }
 
-function EngagementCard({ e }: { e: Engagement }) {
+const EngagementCard = memo(function EngagementCard({ e }: { e: Engagement }) {
   const s = useAppState()
   const [error, setError] = useState<string | null>(null)
   const set = (changes: Partial<Engagement>) => {
@@ -167,14 +175,14 @@ function EngagementCard({ e }: { e: Engagement }) {
     setError(null)
   }
   // A DM from an active campaign is the approved delivery, and its text is meant to repeat.
-  const campaign = campaignFor(e, s.keywords)
+  const campaign = useMemo(() => campaignFor(e, s.keywords), [e, s.keywords])
   const resource = campaign && s.resources.find((r) => r.id === campaign.resourceId)
-  const warnings = replyRiskWarnings(e.draftReply, s.profile.creatorName).filter((w) => !(campaign && w.startsWith('Mentions a DM')))
-  const repeat = !campaign && isRepeatReply(e.draftReply, s.engagements, e.id)
-  const already = sameRecipient(e, s.engagements)
-  const contacted = already.filter(earlierContact)
-  const grounding = groundingFor({ ...e, note: e.note ?? '' }, { engagements: s.engagements, keywords: s.keywords, resources: s.resources, brief: s.brief })
-  const loose = e.draftReply.trim() ? ungrounded(e.draftReply, grounding, e.comment) : []
+  const warnings = useMemo(() => replyRiskWarnings(e.draftReply, s.profile.creatorName).filter((w) => !(campaign && w.startsWith('Mentions a DM'))), [e.draftReply, s.profile.creatorName, campaign])
+  const repeat = useMemo(() => !campaign && isRepeatReply(e.draftReply, s.engagements, e.id), [campaign, e.draftReply, s.engagements, e.id])
+  const already = useMemo(() => sameRecipient(e, s.engagements), [e, s.engagements])
+  const contacted = useMemo(() => already.filter(earlierContact), [already])
+  const grounding = useMemo(() => groundingFor({ ...e, note: e.note ?? '' }, { engagements: s.engagements, keywords: s.keywords, resources: s.resources, brief: s.brief }), [e, s.engagements, s.keywords, s.resources, s.brief])
+  const loose = useMemo(() => (e.draftReply.trim() ? ungrounded(e.draftReply, grounding, e.comment) : []), [e.draftReply, grounding, e.comment])
   const locked = e.status === 'posted_by_day' || e.status === 'sent_by_agent' || e.status === 'dismissed'
   const answered = !locked && alreadyHandled(e)
   const link = /^https?:\/\/\S+$/.test(e.sourcePost.trim()) ? e.sourcePost.trim() : null
@@ -183,7 +191,7 @@ function EngagementCard({ e }: { e: Engagement }) {
   // Handing a reply to the creative agent needs the server. In a browser-only workspace nobody is listening.
   const creativeLane = live && (['tiktok', 'threads', 'instagram'] as const).includes(e.platform as 'tiktok')
   // A send request counts only for the text it carried: after the reply is edited and re-approved, it can be sent again.
-  const sendRequested = !!e.draftReply.trim() && s.handoffs.some((h) => h.to === 'creative' && h.refs?.some((r) => r.collection === 'engagement_queue' && r.id === e.id) && h.message.includes(e.draftReply))
+  const sendRequested = useMemo(() => !!e.draftReply.trim() && s.handoffs.some((h) => h.to === 'creative' && h.refs?.some((r) => r.collection === 'engagement_queue' && r.id === e.id) && h.message.includes(e.draftReply)), [e.draftReply, e.id, s.handoffs])
   const channel = channelFor(e, s.keywords)
   // A comment reply needs the post or comment itself; a profile link sends the agent looking, and it ends up in DMs.
   const noTarget = channel === 'comment' && !(link && isPostLink(link))
@@ -347,7 +355,7 @@ function EngagementCard({ e }: { e: Engagement }) {
       )}
     </article>
   )
-}
+})
 
 /** What this draft stands on, so an approval takes a glance instead of a search. */
 function GroundingLine({ g }: { g: ReturnType<typeof groundingFor> }) {

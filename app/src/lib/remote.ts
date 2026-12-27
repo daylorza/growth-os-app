@@ -176,18 +176,26 @@ export function diff(prev: AppState, next: AppState): Op[] {
   return ops
 }
 
+const REQUEST_TIMEOUT_MS = 15_000
+let redirecting401 = false
+export const isRedirecting401 = () => redirecting401
+
 /** The login expired or was revoked: go to the in-app sign-in page, then come back here. */
 export function signInAgainIf401(res: Response) {
   if (res.status !== 401 || typeof window === 'undefined') return
+  redirecting401 = true
   const here = `${window.location.pathname}${window.location.search}`
   window.location.assign(here === '/' ? '/login' : `/login?next=${encodeURIComponent(here)}`)
 }
+
+const timeoutSignal = () => (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : undefined)
 
 export async function send(op: Op): Promise<void> {
   const res = await fetch(op.path, {
     method: op.method,
     headers: { 'content-type': 'application/json', 'x-growth-client': 'dashboard', 'x-growth-source': 'dashboard' },
     body: op.body === undefined ? undefined : JSON.stringify(op.body),
+    signal: timeoutSignal(),
   })
   signInAgainIf401(res)
   if (!res.ok) {
@@ -198,8 +206,19 @@ export async function send(op: Op): Promise<void> {
 }
 
 export async function fetchState(): Promise<EndpointState> {
-  const res = await fetch('/api/state', { headers: { 'x-growth-client': 'dashboard' }, cache: 'no-store' })
+  const res = await fetch('/api/state', { headers: { 'x-growth-client': 'dashboard' }, cache: 'no-store', signal: timeoutSignal() })
   signInAgainIf401(res)
   if (!res.ok) throw new Error(`Could not load from the endpoint (${res.status}).`)
   return (await res.json()) as EndpointState
+}
+
+/** Conditional poll using ETag / If-None-Match so unchanged state transfers 0 bytes (304). */
+export async function fetchStateIfChanged(etag: string | null): Promise<{ state: EndpointState; etag: string | null } | { unchanged: true }> {
+  const headers: Record<string, string> = { 'x-growth-client': 'dashboard' }
+  if (etag) headers['if-none-match'] = etag
+  const res = await fetch('/api/state', { headers, cache: 'no-store', signal: timeoutSignal() })
+  if (res.status === 304) return { unchanged: true }
+  signInAgainIf401(res)
+  if (!res.ok) throw new Error(`Could not load from the endpoint (${res.status}).`)
+  return { state: (await res.json()) as EndpointState, etag: res.headers.get('etag') }
 }

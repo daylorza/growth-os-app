@@ -27,7 +27,10 @@ export async function changeScript(id: string, rev: string, change: ScriptChange
   if (!c) return 'Unknown change.'
   if (!(await signedIn())) return 'Sign in again to change a script.'
   const error = await saveChange(String(id), String(rev), c)
-  if (!error) revalidatePath('/', 'layout')
+  if (!error) {
+    revalidatePath('/')
+    revalidatePath('/scripts')
+  }
   return error
 }
 

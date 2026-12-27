@@ -119,12 +119,21 @@ GROUP BY date ORDER BY date`,
     }
   }
 
-  /** Start/end/net per metric over a window for one platform. Growth % only when start > 0. */
+  /** Start/end/net per metric over a window for one platform. Single-pass over live facts; growth % only when start > 0. */
   async summary(q: SummaryQuery) {
     if (q.from && q.to && q.from > q.to) throw new BadRequestException('from must be on or before to.')
+    const byMetric = new Map<MetricName, Map<string, Fact>>(METRICS.map((m) => [m, new Map()]))
+    for (const r of await this.live(q.platform)) {
+      if (r.metric === '*') continue
+      if ((q.from && r.date < q.from) || (q.to && r.date > q.to)) continue
+      const byDate = byMetric.get(r.metric)
+      if (!byDate) continue
+      const cur = byDate.get(r.date)
+      if (!cur || r.ingestedAt > cur.ingestedAt) byDate.set(r.date, r)
+    }
     const out: Record<string, { start: number | typeof UNKNOWN; end: number | typeof UNKNOWN; net: number | typeof UNKNOWN; growthPct: number | typeof UNKNOWN; from: string | null; to: string | null }> = {}
     for (const metric of METRICS) {
-      const pts = (await this.series({ platform: q.platform, metric })).points.filter((p) => (!q.from || p.date >= q.from) && (!q.to || p.date <= q.to))
+      const pts = [...byMetric.get(metric)!.values()].sort((a, b) => a.date.localeCompare(b.date))
       const first = pts[0]
       const last = pts.at(-1)
       const start = first?.value ?? UNKNOWN

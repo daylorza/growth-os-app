@@ -83,7 +83,7 @@ async function api(f: Fetch, path: string, init: { method?: string; body?: unkno
 }
 
 export async function pull(f: Fetch = fetch as unknown as Fetch, now = Date.now()) {
-  const [c, r] = [await api(f, '/api/coupons'), await api(f, '/api/redemptions')]
+  const [c, r] = await Promise.all([api(f, '/api/coupons'), api(f, '/api/redemptions')])
   if (!c.ok || !r.ok) throw new Error(`Could not read coupons and redemptions: HTTP ${c.status}, ${r.status}`)
   const codes = new Set(((await json(c)) as unknown as Coupon[]).map((x) => x.code))
   const done = new Set(((await json(r)) as unknown as Redemption[]).filter((x) => x.leadId).map((x) => x.externalId))

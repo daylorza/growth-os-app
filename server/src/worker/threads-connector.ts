@@ -293,7 +293,7 @@ export async function discover(f: Fetch = fetch as unknown as Fetch, now = Date.
   const stored = readToken()
   if (!stored) throw new Error('No Threads authorization yet. Open the connector /start page first.')
   const token = await freshToken(f, stored, (t) => writeToken(t), now)
-  const [s, p, q] = [await api(f, '/api/settings'), await api(f, '/api/profile'), await api(f, '/api/engagement-queue')]
+  const [s, p, q] = await Promise.all([api(f, '/api/settings'), api(f, '/api/profile'), api(f, '/api/engagement-queue')])
   if (!s.ok || !p.ok || !q.ok) throw new Error(`Could not read settings, profile and queue: HTTP ${s.status}, ${p.status}, ${q.status}`)
   const terms = ((await json(s)) as { searchTerms?: string[] }).searchTerms?.filter((t) => t.trim()) ?? []
   const own = ((await json(p)) as { handles?: Record<string, string> }).handles?.threads ?? ''

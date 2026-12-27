@@ -1,7 +1,7 @@
 'use client'
 
 import { Trash2 } from 'lucide-react'
-import { useContext, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { Badge, Button, Card, CardTitle, Checkbox, ConfirmButton, Field, Input, Mono, Notice, PageHeader, Select } from '../components/ui'
 import FollowerTrend from './FollowerTrend'
 import { figuresFor, headline, isStale, snapshotDate } from '../lib/audience'
@@ -26,7 +26,7 @@ export default function AudienceGrowth() {
   const from = rangeStart(range, to)
   const age = dataAge(tk, to)
   const { problems } = useContext(SnapshotFilesContext)
-  const published = s.content.filter((c) => c.status === 'published')
+  const published = useMemo(() => s.content.filter((c) => c.status === 'published'), [s.content])
 
   return (
     <>
@@ -119,9 +119,9 @@ const WORDS: Partial<Record<Platform, Partial<Record<(typeof FIGURES)[number][0]
 
 function PlatformPanel({ platform, snaps, from, to }: { platform: Platform; snaps: FollowerSnapshot[]; from: string; to: string }) {
   const today = useToday()
-  const h = headline(snaps, platform, today)
-  const f = figuresFor(snaps, platform)
-  const change = periodChange(snaps, platform, from, to)
+  const h = useMemo(() => headline(snaps, platform, today), [snaps, platform, today])
+  const f = useMemo(() => figuresFor(snaps, platform), [snaps, platform])
+  const change = useMemo(() => periodChange(snaps, platform, from, to), [snaps, platform, from, to])
   const periods = f?.periods?.length ? f.periods : [null]
   return (
     <Card className="min-w-0">
@@ -157,7 +157,7 @@ function SnapshotForm({ snaps }: { snaps: FollowerSnapshot[] }) {
   const empty = { platform: 'tiktok' as Platform, date: useToday(), count: '', source: '', verified: false }
   const [f, setF] = useState(empty)
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(f.date) && f.count !== '' && Number.isFinite(Number(f.count)) && Number(f.count) >= 0 && f.source.trim()
-  const sorted = [...snaps].sort((a, b) => b.date.localeCompare(a.date))
+  const sorted = useMemo(() => [...snaps].sort((a, b) => b.date.localeCompare(a.date)), [snaps])
   const [all, setAll] = useState(false)
   return (
     <Card className="mt-4">

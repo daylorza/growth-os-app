@@ -61,7 +61,9 @@ export class HandoffsService extends CollectionService<Handoff> {
     if (!AUDIT_ID.test(h.contentItemId) && !(await this.exists('content_items', h.contentItemId))) throw new BadRequestException(`Content item ${h.contentItemId} does not exist.`)
     if (!isCreator(ctx.actor) && h.from !== ctx.actor.role) throw new ForbiddenException(`A ${ctx.actor.role} key can only send handoffs from ${ctx.actor.role}.`)
     if (h.from === h.to) throw new BadRequestException('A handoff goes to someone else.')
-    for (const r of h.refs) if (!(await this.exists(r.collection, r.id))) throw new BadRequestException(`Cited ${r.collection}/${r.id} does not exist.`)
+    const refChecks = await Promise.all(h.refs.map(async (r) => ({ r, ok: await this.exists(r.collection, r.id) })))
+    const missing = refChecks.find((x) => !x.ok)
+    if (missing) throw new BadRequestException(`Cited ${missing.r.collection}/${missing.r.id} does not exist.`)
     // Shared memory: no analysis without cited data, no brief without the analysis it builds on.
     if (!isCreator(ctx.actor) && h.type === 'analysis' && !h.refs.some((r) => r.collection === 'audience_snapshots' || r.collection === 'experiments'))
       throw new BadRequestException('An analysis must cite the snapshots or experiments it used (refs).')

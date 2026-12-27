@@ -4,8 +4,8 @@ import { connectorAuth, KEY_SOURCE_HEADER } from './connectorAuth'
 import { SESSION_COOKIE, unseal } from './session.server'
 import { apiBase } from './workspace.server'
 
-const PASS_REQUEST = ['authorization', 'content-type', 'accept', 'x-growth-client', 'x-growth-source', 'mcp-protocol-version', 'mcp-session-id', 'last-event-id']
-const PASS_RESPONSE = ['content-type', 'www-authenticate', 'allow', 'mcp-session-id', 'cache-control']
+const PASS_REQUEST = ['authorization', 'content-type', 'accept', 'if-none-match', 'x-growth-client', 'x-growth-source', 'mcp-protocol-version', 'mcp-session-id', 'last-event-id']
+const PASS_RESPONSE = ['content-type', 'www-authenticate', 'allow', 'mcp-session-id', 'cache-control', 'etag']
 
 /**
  * Forwards a request to the API with the same path and query, minus any `key` parameter.

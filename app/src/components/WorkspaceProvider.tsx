@@ -19,27 +19,32 @@ export function WorkspaceProvider({ initial, children }: { initial: InitialData;
     return v
   })
 
-  // Script and snapshot files change outside this page: the server reads them again when the creator comes back, and once a minute.
+  // Script and snapshot files change outside this page: re-read from the server only on routes that render them.
   const router = useRouter()
   useEffect(() => {
-    const again = () => { if (document.visibilityState === 'visible') router.refresh() }
+    const needsServerReread = () => initial.mode === 'local' || window.location.pathname === '/' || window.location.pathname === '/scripts'
+    const again = () => {
+      if (document.visibilityState === 'visible' && needsServerReread()) router.refresh()
+    }
     const t = setInterval(again, REREAD_MS)
     window.addEventListener('focus', again)
     return () => {
       clearInterval(t)
       window.removeEventListener('focus', again)
     }
-  }, [router])
+  }, [router, initial.mode])
 
   useEffect(() => {
     if (initial.mode === 'local') return
-    // Agents write handoffs and snapshots on their own schedule: pick them up without a reload.
-    const t = setInterval(() => refresh(), POLL_MS)
-    const onFocus = () => refresh()
-    window.addEventListener('focus', onFocus)
+    // Agents write handoffs and snapshots on their own schedule: pick them up while this tab is visible.
+    const poll = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
+    const t = setInterval(poll, POLL_MS)
+    window.addEventListener('focus', poll)
     return () => {
       clearInterval(t)
-      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('focus', poll)
     }
   }, [initial.mode])
 
