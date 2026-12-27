@@ -193,11 +193,12 @@ describe('draft-only', () => {
   it('locks approved and sent engagement items against agent mutation', async () => {
     const day = as(app, basic)
     const creative = as(app, bearer('creative'))
-    const { body: e } = await creative.post('/api/engagement-queue', { platform: 'threads', author: '@fan', comment: 'Nice', draftReply: 'Thanks!' })
+    const { body: e } = await creative.post('/api/engagement-queue', { platform: 'threads', account: '@brand', author: '@fan', comment: 'Nice', draftReply: 'Thanks!' })
     expect((await day.patch(`/api/engagement-queue/${e.id}`, { status: 'approved' })).status).toBe(200)
-    // Agent cannot alter approved text, recipient, or channel while keeping status approved.
+    // Agent cannot alter approved text, recipient, account, or channel while keeping status approved.
     expect((await creative.patch(`/api/engagement-queue/${e.id}`, { draftReply: 'Buy spam' })).status).toBe(403)
     expect((await creative.patch(`/api/engagement-queue/${e.id}`, { author: '@other' })).status).toBe(403)
+    expect((await creative.patch(`/api/engagement-queue/${e.id}`, { account: '@other-account' })).status).toBe(403)
     expect((await creative.patch(`/api/engagement-queue/${e.id}`, { status: 'drafted' })).status).toBe(403)
     expect((await day.patch(`/api/engagement-queue/${e.id}`, { status: 'posted_by_day' })).status).toBe(200)
     // Sent replies stay immutable.
@@ -205,15 +206,45 @@ describe('draft-only', () => {
     expect((await day.patch(`/api/engagement-queue/${e.id}`, { draftReply: 'Edited after sent' })).status).toBe(400)
   })
 
-  it('backup import resets active Buffer targets to draft so a restore never triggers publishing', async () => {
+  it('backup import resets active Buffer targets safely and preserves existing bufferPostId', async () => {
     const day = as(app, basic)
     const dueAt = new Date(Date.now() + 3_600_000).toISOString()
     const res = await day.post('/api/migrations/import', {
-      content: [{ id: 'C-IMP-1', title: 'From backup', approval: 'approved', status: 'approved', targets: [{ platform: 'threads', caption: 'hello', scheduledAt: dueAt, status: 'approved' }] }],
+      content: [
+        {
+          id: 'C-IMP-1',
+          title: 'From backup',
+          approval: 'approved',
+          status: 'approved',
+          targets: [
+            { platform: 'threads', caption: 'hello', scheduledAt: dueAt, status: 'approved' },
+            { platform: 'x', caption: 'already in buffer', scheduledAt: dueAt, status: 'scheduled', bufferPostId: 'bp-existing-1' },
+          ],
+        },
+      ],
     })
     expect(res.status).toBe(201)
     const saved = await day.get('/api/content/C-IMP-1')
     expect(saved.body.targets[0]).toMatchObject({ platform: 'threads', status: 'draft', bufferPostId: '' })
+    expect(saved.body.targets[1]).toMatchObject({ platform: 'x', status: 'failed', bufferPostId: 'bp-existing-1' })
+    // Cannot reset back to draft while bufferPostId is preserved until cancelled.
+    expect((await day.patch('/api/content/C-IMP-1', { targets: [saved.body.targets[0], { ...saved.body.targets[1], status: 'draft' }] })).status).toBe(400)
+  })
+
+  it('preserves unique random suffixes on decision handoff IDs for 44+ character content IDs', async () => {
+    const day = as(app, basic)
+    const longId = `C-${'LONG-CONTENT-ID-'.repeat(3)}01`
+    expect(longId.length).toBeGreaterThanOrEqual(48)
+    expect((await day.post('/api/content', { id: longId, title: 'Long ID item' })).status).toBe(201)
+    const first = await day.post(`/api/content-items/${longId}/decision`, { decision: 'request_changes', note: 'First pass' })
+    const second = await day.post(`/api/content-items/${longId}/decision`, { decision: 'request_changes', note: 'Second pass' })
+    expect(first.status).toBe(201)
+    expect(second.status).toBe(201)
+    expect(first.body.handoff.id.length).toBeLessThanOrEqual(64)
+    expect(second.body.handoff.id.length).toBeLessThanOrEqual(64)
+    expect(first.body.handoff.id).not.toBe(second.body.handoff.id)
+    expect(first.body.handoff.id).toMatch(/-[0-9a-f]{8}$/)
+    expect(second.body.handoff.id).toMatch(/-[0-9a-f]{8}$/)
   })
 })
 

@@ -23,7 +23,7 @@ const BUFFER_API = 'https://api.buffer.com'
 export const SERVICE: Record<Platform, string> = { tiktok: 'tiktok', threads: 'threads', x: 'twitter' }
 const IMAGE = /\.(jpe?g|png|gif|webp)(\?.*)?$/i
 
-type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
+type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; retry?: boolean }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
 
 export interface Channel {
   id: string
@@ -50,9 +50,14 @@ async function json(res: Awaited<ReturnType<Fetch>>) {
 
 // ---------- Buffer calls ----------
 
-/** One GraphQL call. Throws Buffer's message, never the request (its header holds the key). */
+/** One GraphQL call. Throws Buffer's message, never the request (its header holds the key). Only queries retry. */
 export async function gql<T>(f: Fetch, query: string, variables: Record<string, unknown> = {}): Promise<T> {
-  const res = await f(BUFFER_API, { method: 'POST', headers: { authorization: `Bearer ${env('BUFFER_API_KEY')}`, 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) })
+  const res = await f(BUFFER_API, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env('BUFFER_API_KEY')}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ query, variables }),
+    retry: /^\s*query\b/.test(query),
+  })
   const b = await json(res)
   const errors = b.errors as { message?: string }[] | undefined
   if (errors?.length) throw new Error(`Buffer: ${errors.map((e) => e.message).join('; ')}`)

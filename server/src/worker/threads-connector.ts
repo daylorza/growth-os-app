@@ -76,7 +76,7 @@ export interface ThreadsReply {
   hide_status?: string
 }
 
-type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
+type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; retry?: boolean }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
 
 export function authorizeUrl(appId: string, redirectUri: string, state: string) {
   const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, scope: [...SCOPES, ...(searchOn() ? [SEARCH_SCOPE] : [])].join(','), response_type: 'code', state })
@@ -133,8 +133,9 @@ async function json(res: Awaited<ReturnType<Fetch>>) {
   }
 }
 
-async function get(f: Fetch, url: string, params: Record<string, string>) {
-  const res = await f(`${url}?${new URLSearchParams(params)}`)
+async function get(f: Fetch, url: string, params: Record<string, string>, retry = true) {
+  const full = `${url}?${new URLSearchParams(params)}`
+  const res = await (retry ? f(full) : f(full, { retry: false }))
   const b = await json(res)
   const err = threadsError(b)
   if (err) throw new Error(err)
@@ -147,7 +148,7 @@ export async function exchangeCode(f: Fetch, code: string, now = Date.now()) {
   const body = new URLSearchParams({ client_id: env('THREADS_APP_ID'), client_secret: env('THREADS_APP_SECRET'), grant_type: 'authorization_code', redirect_uri: env('THREADS_REDIRECT_URI'), code })
   const short = await json(await f(THREADS.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: body.toString() }))
   if (typeof short.access_token !== 'string') throw new Error(threadsError(short) ?? 'Threads: no token in the response.')
-  const long = await get(f, THREADS.longLived, { grant_type: 'th_exchange_token', client_secret: env('THREADS_APP_SECRET'), access_token: short.access_token })
+  const long = await get(f, THREADS.longLived, { grant_type: 'th_exchange_token', client_secret: env('THREADS_APP_SECRET'), access_token: short.access_token }, false)
   return parseToken(long, String(short.user_id ?? ''), now)
 }
 
@@ -155,7 +156,7 @@ export async function exchangeCode(f: Fetch, code: string, now = Date.now()) {
 export async function freshToken(f: Fetch, current: Token, save: (t: Token) => void, now = Date.now()) {
   if (current.expiresAt <= now) throw new Error('The Threads authorization expired. Open the connector /start page to authorize again.')
   if (current.expiresAt - now > 30 * DAY || now - current.issuedAt < DAY) return current
-  const next = parseToken(await get(f, THREADS.refresh, { grant_type: 'th_refresh_token', access_token: current.accessToken }), current.userId, now)
+  const next = parseToken(await get(f, THREADS.refresh, { grant_type: 'th_refresh_token', access_token: current.accessToken }, false), current.userId, now)
   save(next)
   return next
 }

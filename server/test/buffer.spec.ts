@@ -1,5 +1,5 @@
 import type { ContentItem, PublishTarget } from '@growth-os/contracts'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { channelFor, gql, needsRead, postInput, sync, type Channel } from '../src/worker/buffer-connector'
 
 type Call = { url: string; method: string; body?: string; auth?: string; source?: string }
@@ -255,5 +255,43 @@ describe('Buffer connector', () => {
     const err = await gql(f, 'query Organizations { account { organizations { id } } }').catch((e: Error) => e.message)
     expect(err).toBe('Buffer: Invalid API key')
     expect(err).not.toContain('buf-key')
+  })
+
+  it('sync with default workerFetch sends CreatePost exactly once after a timeout or 504', async () => {
+    for (const mode of ['timeout', '504'] as const) {
+      const store = new Map([['C-1', structuredClone(item('C-1', [t('threads')]))]])
+      let createPostCalls = 0
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input)
+          if (url === 'https://api.buffer.com') {
+            const { query } = JSON.parse(String(init?.body ?? '{}')) as { query: string }
+            const op = /^(query|mutation) (\w+)/.exec(query)![2]
+            if (op === 'Organizations') return new Response(JSON.stringify({ data: { account: { organizations: [{ id: 'org-1', name: 'Mine' }] } } }), { status: 200 })
+            if (op === 'Channels') return new Response(JSON.stringify({ data: { channels: CHANNELS } }), { status: 200 })
+            if (op === 'CreatePost') {
+              createPostCalls++
+              if (mode === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+              return new Response('Gateway Timeout', { status: 504 })
+            }
+          }
+          const path = url.replace('http://127.0.0.1:9', '')
+          if (path === '/api/content-items') return new Response(JSON.stringify([...store.values()]), { status: 200 })
+          const doc = store.get('C-1')!
+          if ((init?.method ?? 'GET') === 'PATCH') Object.assign(doc, JSON.parse(String(init?.body ?? '{}')))
+          return new Response(JSON.stringify(doc), { status: 200 })
+        }),
+      )
+      try {
+        const r = await sync(undefined, NOW)
+        expect(createPostCalls).toBe(1)
+        expect(r.scheduled).toEqual([])
+        expect(r.failed).toEqual(['C-1 threads'])
+        expect(store.get('C-1')!.targets![0].status).toBe('failed')
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
   })
 })

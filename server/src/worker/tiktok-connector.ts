@@ -55,7 +55,7 @@ export interface TikTokVideo {
   share_count?: number
 }
 
-type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
+type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; retry?: boolean }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
 
@@ -179,6 +179,7 @@ export async function listVideos(f: Fetch, accessToken: string): Promise<TikTokV
       method: 'POST',
       headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
       body: JSON.stringify(cursor ? { max_count: 20, cursor } : { max_count: 20 }),
+      retry: true,
     })
     const b = await json(res)
     const err = tiktokError(b)
