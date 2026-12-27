@@ -172,7 +172,7 @@ function summary(s: TikTokSnapshot) {
     '| Posted | Views | Likes | Comments | Shares | Engagement | Video |',
     '|---|---:|---:|---:|---:|---:|---|',
     ...s.videos.map((v) => {
-      const e = v.views ? engagementPct(v.likes ?? 0, v.comments ?? 0, v.shares ?? 0, v.views) : null
+      const e = engagementPct(v.likes, v.comments, v.shares, v.views)
       return `| ${v.postedDate ?? '—'} | ${f(v.views)} | ${f(v.likes)} | ${f(v.comments)} | ${f(v.shares)} | ${e == null ? '—' : `${e.toFixed(1)}%`} | [${v.title.replace(/\|/g, '/').slice(0, 70)}](${v.url}) |`
     }),
     '',

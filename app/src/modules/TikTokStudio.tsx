@@ -115,7 +115,7 @@ export default function TikTokStudio({ tk }: { tk: TikTokSnapshot }) {
                     <td className="px-5 py-2 tabular-nums">{fmt(v.likes, 0)}</td>
                     <td className="px-5 py-2 tabular-nums">{fmt(v.comments, 0)}</td>
                     <td className="px-5 py-2 tabular-nums">{fmt(v.shares, 0)}</td>
-                    <td className="px-5 py-2 tabular-nums">{pct(v.views ? engagementPct(v.likes ?? 0, v.comments ?? 0, v.shares ?? 0, v.views) : null)}</td>
+                    <td className="px-5 py-2 tabular-nums">{pct(engagementPct(v.likes, v.comments, v.shares, v.views))}</td>
                   </tr>
                 ))}
               </tbody>
