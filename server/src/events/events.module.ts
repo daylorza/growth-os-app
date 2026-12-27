@@ -25,6 +25,7 @@ export const EVENT_FOR_TYPE: Partial<Record<Handoff['type'], EventName>> = {
 export class EventsService implements OnModuleDestroy {
   private readonly log = new Logger('events')
   private readonly inflight = new Set<Promise<void>>()
+  private readonly shutdown = new AbortController()
 
   constructor(
     private readonly store: Store,
@@ -57,13 +58,43 @@ export class EventsService implements OnModuleDestroy {
 
   private track(p: Promise<void>) {
     this.inflight.add(p)
-    void p.finally(() => this.inflight.delete(p))
+    void p
+      .catch((e: unknown) => this.log.error(`Webhook delivery error: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => this.inflight.delete(p))
+  }
+
+  private sleep(ms: number) {
+    if (this.shutdown.signal.aborted) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(t)
+        resolve()
+      }
+      const t = setTimeout(() => {
+        this.shutdown.signal.removeEventListener('abort', done)
+        resolve()
+      }, ms)
+      this.shutdown.signal.addEventListener('abort', done, { once: true })
+    })
+  }
+
+  private async safeReplace(next: EventRecord) {
+    try {
+      await this.repo.replace(next)
+    } catch (e) {
+      this.log.error(`Could not record webhook state for ${next.id}: ${e instanceof Error ? e.message : String(e)}`)
+    }
   }
 
   private async deliver(record: EventRecord, url: string, key: string) {
     let lastError = ''
+    let attempts = 0
     for (let attempt = 0; attempt <= RETRIES; attempt++) {
-      if (attempt > 0) await new Promise((r) => setTimeout(r, this.config.webhookRetryBaseMs * 4 ** (attempt - 1)))
+      if (attempt > 0) {
+        await this.sleep(this.config.webhookRetryBaseMs * 4 ** (attempt - 1))
+        if (this.shutdown.signal.aborted) return
+      }
+      attempts = attempt + 1
       try {
         const res = await fetch(url, {
           method: 'POST',
@@ -74,21 +105,25 @@ export class EventsService implements OnModuleDestroy {
             'x-growth-event': record.payload.event,
           },
           body: JSON.stringify(record.payload),
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          signal: AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), this.shutdown.signal]),
           redirect: 'error',
         })
+        await res.body?.cancel().catch(() => undefined)
         if (res.ok) {
-          await this.repo.replace({ ...record, status: 'delivered', attempts: attempt + 1, deliveredAt: new Date().toISOString() })
+          await this.safeReplace({ ...record, status: 'delivered', attempts, deliveredAt: new Date().toISOString() })
           return
         }
         lastError = `HTTP ${res.status}`
+        // Permanent 4xx client errors (except 429 rate-limit) won't succeed on retry.
+        if (res.status >= 400 && res.status < 500 && res.status !== 429) break
       } catch (e) {
+        if (this.shutdown.signal.aborted) return
         lastError = e instanceof Error ? e.message : String(e)
       }
-      await this.repo.replace({ ...record, status: 'pending', attempts: attempt + 1, lastError })
+      await this.safeReplace({ ...record, status: 'pending', attempts, lastError })
     }
-    this.log.warn(`Webhook ${record.id} failed after ${RETRIES + 1} attempts: ${lastError}`)
-    await this.repo.replace({ ...record, status: 'failed', attempts: RETRIES + 1, lastError })
+    this.log.warn(`Webhook ${record.id} failed after ${attempts} attempt(s): ${lastError}`)
+    await this.safeReplace({ ...record, status: 'failed', attempts, lastError })
   }
 
   /** Waits for deliveries in flight (tests, shutdown). */
@@ -97,6 +132,7 @@ export class EventsService implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    this.shutdown.abort()
     await this.idle()
   }
 }

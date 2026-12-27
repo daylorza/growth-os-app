@@ -65,13 +65,27 @@ const toHandoff = (raw: Record<string, unknown>): object => {
 const ackOf = (raw: Record<string, unknown>) =>
   raw.acknowledged === true || raw.acknowledgedAt ? { acknowledgedAt: (raw.acknowledgedAt as string) ?? (raw.createdAt as string) ?? new Date().toISOString(), acknowledgedBy: (raw.acknowledgedBy as string) ?? raw.to } : {}
 
-/** Active publishing state never arrives through a backup: approved/scheduled/cancelled Buffer targets reset to draft. */
+/**
+ * Active publishing state never arrives through a backup: unsent targets without a Buffer post reset to draft,
+ * while unsent targets that still reference a Buffer post become failed with bufferPostId preserved so the creator
+ * must cancel or verify the existing Buffer post before approving again.
+ */
 const sanitizeImportedContent = (raw: Record<string, unknown>): object => {
   const targets = Array.isArray(raw.targets)
     ? raw.targets.map((t) => {
         if (!t || typeof t !== 'object') return t
         const target = t as Record<string, unknown>
         if (target.status === 'sent') return target
+        const bufferPostId = typeof target.bufferPostId === 'string' ? target.bufferPostId.trim() : ''
+        if (bufferPostId) {
+          return {
+            ...target,
+            status: 'failed',
+            bufferPostId,
+            error: 'Imported from backup while a Buffer post existed. Verify or cancel it in Buffer before approving again.',
+            retry: false,
+          }
+        }
         return { ...target, status: 'draft', bufferPostId: '', error: '', retry: false }
       })
     : raw.targets

@@ -98,7 +98,7 @@ export function checkTargets(actor: Actor, prev: ContentItem | null, next: Conte
   }
 }
 
-const LOCKED_ENGAGEMENT_FIELDS = ['author', 'platform', 'channel', 'sourcePost', 'postUrl', 'comment', 'category', 'draftReply', 'kind'] as const
+const LOCKED_ENGAGEMENT_FIELDS = ['author', 'account', 'platform', 'channel', 'sourcePost', 'postUrl', 'comment', 'category', 'draftReply', 'kind'] as const
 
 export function checkEngagement(actor: Actor, prev: Engagement | null, next: Engagement) {
   if (prev && (prev.status === 'posted_by_day' || prev.status === 'sent_by_agent')) {

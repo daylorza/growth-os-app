@@ -11,6 +11,8 @@
  *
  * Env: GROWTH_OS_API (default http://127.0.0.1:8767), GROWTH_OS_WORKER_KEY (scheduler key: dispatch routes only).
  */
+import { workerFetch } from './http'
+
 const ROUTES = { daily: '/api/dispatch/daily-audit', measure: '/api/dispatch/measure-requests', x: '/api/dispatch/x-refresh', weekly: '/api/dispatch/weekly-refresh', sweep: '/api/dispatch/engagement-sweep', discover: '/api/dispatch/target-discovery' } as const
 
 async function main() {
@@ -19,7 +21,7 @@ async function main() {
   const key = process.env.GROWTH_OS_WORKER_KEY
   if (!key) throw new Error('GROWTH_OS_WORKER_KEY is required.')
   const api = (process.env.GROWTH_OS_API ?? 'http://127.0.0.1:8767').replace(/\/$/, '')
-  const res = await fetch(`${api}${ROUTES[mode]}`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'x-growth-source': 'scheduler' } })
+  const res = await workerFetch(`${api}${ROUTES[mode]}`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'x-growth-source': 'scheduler' }, retry: true })
   const text = await res.text()
   if (!res.ok) throw new Error(`${ROUTES[mode]} → ${res.status} ${text}`)
   console.log(text)

@@ -176,9 +176,11 @@ export class WorkflowService {
     const brief = await this.briefs.decide(ctx, id, status[decision])
     await Promise.all([this.hooks, this.scripts, this.captions].map((s) => s.decide(ctx, id, status[decision])))
     const words = { approve: 'Approved', request_changes: 'Changes requested', kill: 'Killed' }[decision]
+    const suffix = randomUUID().slice(0, 8)
+    const handoffId = `H-DECISION-${id.slice(0, 64 - 'H-DECISION--'.length - suffix.length)}-${suffix}`
     const h = await this.handoffs.system(
       ctx,
-      `H-DECISION-${id}-${randomUUID().slice(0, 8)}`.slice(0, 64),
+      handoffId,
       { contentItemId: id, from: 'creator', to: 'creative', type: 'approval', body: `${words}: ${id}${brief ? ` (brief ${brief.id})` : ''}.${note ? `\n\n${note}` : ''}`, refs: brief ? [{ collection: 'briefs', id: brief.id }] : [] },
       decision === 'approve' ? 'approval_given' : undefined,
     )

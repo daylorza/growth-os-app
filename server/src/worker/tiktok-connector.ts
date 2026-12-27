@@ -10,10 +10,11 @@
  * TIKTOK_TOKEN_FILE (default /var/lib/growth-os/tiktok/token.json), TIKTOK_CONNECTOR_PORT (default 8768),
  * GROWTH_OS_API (default http://127.0.0.1:8767), GROWTH_OS_CREATOR_KEY (pull only). Secrets are never printed.
  */
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname } from 'node:path'
+import { workerFetch } from './http'
 
 export const TIKTOK = {
   authorize: 'https://www.tiktok.com/v2/auth/authorize/',
@@ -54,7 +55,7 @@ export interface TikTokVideo {
   share_count?: number
 }
 
-type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
+type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; retry?: boolean }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
 
@@ -117,7 +118,7 @@ export function readToken(file = tokenFile()): Token | null {
 
 export function writeToken(t: Token, file = tokenFile()) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  const tmp = `${file}.tmp`
+  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`
   writeFileSync(tmp, JSON.stringify(t), { mode: 0o600 })
   renameSync(tmp, file)
 }
@@ -162,9 +163,11 @@ function tiktokError(b: Record<string, unknown>) {
 }
 
 export async function getUser(f: Fetch, accessToken: string): Promise<TikTokUser> {
-  const b = await json(await f(`${TIKTOK.userInfo}?fields=${USER_FIELDS}`, { headers: { authorization: `Bearer ${accessToken}` } }))
+  const res = await f(`${TIKTOK.userInfo}?fields=${USER_FIELDS}`, { headers: { authorization: `Bearer ${accessToken}` } })
+  const b = await json(res)
   const err = tiktokError(b)
   if (err) throw new Error(err)
+  if (!res.ok) throw new Error(`TikTok user.info HTTP ${res.status}`)
   return ((b.data as { user?: TikTokUser } | undefined)?.user ?? {}) as TikTokUser
 }
 
@@ -176,10 +179,12 @@ export async function listVideos(f: Fetch, accessToken: string): Promise<TikTokV
       method: 'POST',
       headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
       body: JSON.stringify(cursor ? { max_count: 20, cursor } : { max_count: 20 }),
+      retry: true,
     })
     const b = await json(res)
     const err = tiktokError(b)
     if (err) throw new Error(err)
+    if (!res.ok) throw new Error(`TikTok video.list HTTP ${res.status}`)
     const d = (b.data ?? {}) as { videos?: TikTokVideo[]; has_more?: boolean; cursor?: number }
     out.push(...(d.videos ?? []))
     if (!d.has_more || !d.cursor) break
@@ -199,21 +204,30 @@ async function api(f: Fetch, path: string, init: { method?: string; body?: unkno
   })
 }
 
-export async function pull(f: Fetch = fetch as unknown as Fetch, now = Date.now()) {
+export async function pull(f: Fetch = workerFetch as unknown as Fetch, now = Date.now()) {
   const stored = readToken()
   if (!stored) throw new Error('No TikTok authorization yet. Open the connector /start page first.')
   const token = await freshToken(f, stored, (t) => writeToken(t), now)
   const date = new Date(now).toISOString().slice(0, 10)
   const at = new Date(now).toISOString()
+  const problems: string[] = []
 
   const user = await getUser(f, token.accessToken)
   const snap = snapshotFrom(user, date)
   const s = await api(f, '/api/audience/snapshots', { method: 'POST', body: snap })
-  const snapshot = s.ok ? snap.id : s.status === 409 ? `${snap.id} (already recorded today)` : `failed: HTTP ${s.status} ${(await s.text()).slice(0, 200)}`
+  let snapshot: string
+  if (s.ok) snapshot = snap.id
+  else if (s.status === 409) snapshot = `${snap.id} (already recorded today)`
+  else {
+    snapshot = `failed: HTTP ${s.status} ${(await s.text()).slice(0, 200)}`
+    problems.push(`snapshot ${snap.id}: ${snapshot}`)
+  }
 
   const videos = await listVideos(f, token.accessToken)
   const byId = new Map(videos.map((v) => [v.id, v]))
-  const items = (await json(await api(f, '/api/content-items'))) as unknown as { id: string; platform: string; url: string; metrics?: Record<string, unknown> }[]
+  const itemsRes = await api(f, '/api/content-items')
+  if (!itemsRes.ok) throw new Error(`Could not read content items: HTTP ${itemsRes.status}`)
+  const items = (await json(itemsRes)) as unknown as { id: string; platform: string; url: string; metrics?: Record<string, unknown> }[]
   const updated: string[] = []
   for (const c of Array.isArray(items) ? items : []) {
     const id = c.platform === 'tiktok' ? videoIdFromUrl(c.url ?? '') : null
@@ -221,46 +235,57 @@ export async function pull(f: Fetch = fetch as unknown as Fetch, now = Date.now(
     if (!v) continue
     const r = await api(f, `/api/content/${encodeURIComponent(c.id)}`, { method: 'PATCH', body: { metrics: contentMetricsFrom(v, c.metrics ?? {}, at) } })
     if (r.ok) updated.push(c.id)
+    else problems.push(`${c.id}: could not update metrics: HTTP ${r.status}`)
   }
-  return { snapshot, metrics: Object.keys(snap.metrics), videos: videos.length, contentUpdated: updated }
+  return { snapshot, metrics: Object.keys(snap.metrics), videos: videos.length, contentUpdated: updated, ...(problems.length ? { problems } : {}) }
 }
 
 // ---------- authorization page ----------
 
-export function serve(f: Fetch = fetch as unknown as Fetch) {
+export function serve(f: Fetch = workerFetch as unknown as Fetch) {
   const port = Number(process.env.TIKTOK_CONNECTOR_PORT ?? 8768)
   const states = new Map<string, number>()
+  const pruneStates = () => {
+    const now = Date.now()
+    for (const [k, exp] of states) if (exp < now) states.delete(k)
+  }
   const page = (res: import('node:http').ServerResponse, status: number, text: string, location?: string) => {
     res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...(location ? { location } : {}) })
     res.end(text)
   }
   const server = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://localhost')
-    const path = url.pathname.replace(/\/+$/, '')
-    if (req.method !== 'GET') return page(res, 405, 'GET only.')
-    if (path.endsWith('/start')) {
-      const state = randomBytes(24).toString('hex')
-      states.set(state, Date.now() + 10 * 60_000)
-      return page(res, 302, 'Redirecting to TikTok.', authorizeUrl(env('TIKTOK_CLIENT_KEY'), env('TIKTOK_REDIRECT_URI'), state))
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      const path = url.pathname.replace(/\/+$/, '')
+      if (req.method !== 'GET') return page(res, 405, 'GET only.')
+      if (path.endsWith('/start')) {
+        pruneStates()
+        const state = randomBytes(24).toString('hex')
+        states.set(state, Date.now() + 10 * 60_000)
+        return page(res, 302, 'Redirecting to TikTok.', authorizeUrl(env('TIKTOK_CLIENT_KEY'), env('TIKTOK_REDIRECT_URI'), state))
+      }
+      if (path.endsWith('/callback')) {
+        pruneStates()
+        const state = url.searchParams.get('state') ?? ''
+        const expires = states.get(state)
+        states.delete(state)
+        if (!expires || expires < Date.now()) return page(res, 400, 'This sign-in link expired or did not start here. Open /start again.')
+        if (url.searchParams.get('error')) return page(res, 400, `TikTok said: ${url.searchParams.get('error')}. Nothing was stored.`)
+        const code = url.searchParams.get('code')
+        if (!code) return page(res, 400, 'No authorization code. Nothing was stored.')
+        exchangeCode(f, code).then(
+          (t) => {
+            writeToken(t)
+            page(res, 200, `TikTok connected (scopes: ${t.scope}). The daily pull will use it. You can close this tab.`)
+          },
+          (e: Error) => page(res, 502, e.message),
+        )
+        return
+      }
+      page(res, 404, 'Open /start to connect TikTok.')
+    } catch (e) {
+      page(res, 500, e instanceof Error ? e.message : 'Internal error.')
     }
-    if (path.endsWith('/callback')) {
-      const state = url.searchParams.get('state') ?? ''
-      const expires = states.get(state)
-      states.delete(state)
-      if (!expires || expires < Date.now()) return page(res, 400, 'This sign-in link expired or did not start here. Open /start again.')
-      if (url.searchParams.get('error')) return page(res, 400, `TikTok said: ${url.searchParams.get('error')}. Nothing was stored.`)
-      const code = url.searchParams.get('code')
-      if (!code) return page(res, 400, 'No authorization code. Nothing was stored.')
-      exchangeCode(f, code).then(
-        (t) => {
-          writeToken(t)
-          page(res, 200, `TikTok connected (scopes: ${t.scope}). The daily pull will use it. You can close this tab.`)
-        },
-        (e: Error) => page(res, 502, e.message),
-      )
-      return
-    }
-    page(res, 404, 'Open /start to connect TikTok.')
   })
   server.listen(port, '127.0.0.1', () => console.log(`TikTok connector on http://127.0.0.1:${port} (read-only)`))
   return server
@@ -271,7 +296,10 @@ if (require.main === module) {
   if (mode === 'serve') serve()
   else if (mode === 'pull')
     pull().then(
-      (r) => console.log(JSON.stringify(r)),
+      (r) => {
+        console.log(JSON.stringify(r))
+        if (r.problems?.length) process.exitCode = 1
+      },
       (e: Error) => {
         console.error(e.message)
         process.exit(1)

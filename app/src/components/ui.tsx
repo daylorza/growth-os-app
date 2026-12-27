@@ -13,6 +13,7 @@ import {
   type TextareaHTMLAttributes,
 } from 'react'
 import { cx } from '../lib/cx'
+import { useSyncStatus } from '../lib/store'
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
   return <section className={cx('glass edge rounded-3xl p-5 sm:p-6', className)}>{children}</section>
@@ -189,10 +190,11 @@ export function Drawer({
       previous?.focus()
     }
   }, [open])
+  const syncError = useSyncStatus().error
   if (!open) return null
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-[var(--scrim)] backdrop-blur-sm" onClick={onClose} aria-hidden />
       <div ref={dialogRef} role="dialog" aria-modal aria-labelledby={titleId} tabIndex={-1} className="relative flex h-full w-full max-w-2xl flex-col bg-ink-800 shadow-2xl sm:m-3 sm:h-[calc(100%-1.5rem)] sm:rounded-3xl">
         <header className="flex items-center gap-3 border-b border-ink-700 px-4 py-3 sm:px-6">
           <div id={titleId} className="min-w-0 flex-1 text-base font-medium tracking-tight">{title}</div>
@@ -200,7 +202,10 @@ export function Drawer({
             <X size={16} />
           </Button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+          {syncError && <div role="status" className="mb-4"><Notice tone="warn">{syncError}</Notice></div>}
+          {children}
+        </div>
         {footer && <footer className="flex flex-wrap items-center gap-2 border-t border-ink-700 px-4 py-4 sm:px-6">{footer}</footer>}
       </div>
     </div>

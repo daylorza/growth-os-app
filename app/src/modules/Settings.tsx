@@ -83,7 +83,7 @@ export default function Settings() {
                       <span className="flex flex-wrap items-center gap-3">
                         <Checkbox checked={v.verified} onChange={(verified) => setBrief(f.key, { verified })} label={`Verified by ${s.profile.creatorName}`} strike={false} />
                         {v.value !== UNKNOWN && (
-                          <button className="text-faint hover:text-fg" onClick={() => setBrief(f.key, { value: UNKNOWN, verified: false })}>Mark UNKNOWN</button>
+                          <button type="button" className="text-faint hover:text-fg" onClick={() => setBrief(f.key, { value: UNKNOWN, verified: false })}>Mark UNKNOWN</button>
                         )}
                         {looksLikeSecret(v.value) && <span className="text-danger">This looks like a password or code. Remove it.</span>}
                       </span>

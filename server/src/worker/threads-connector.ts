@@ -17,10 +17,11 @@
  * Secrets and tokens are never printed.
  */
 import { samePerson } from '@growth-os/contracts'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname } from 'node:path'
+import { workerFetch } from './http'
 
 export const THREADS = {
   authorize: 'https://threads.com/oauth/authorize',
@@ -75,7 +76,7 @@ export interface ThreadsReply {
   hide_status?: string
 }
 
-type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
+type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; retry?: boolean }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
 
 export function authorizeUrl(appId: string, redirectUri: string, state: string) {
   const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, scope: [...SCOPES, ...(searchOn() ? [SEARCH_SCOPE] : [])].join(','), response_type: 'code', state })
@@ -110,7 +111,7 @@ export function readToken(file = tokenFile()): Token | null {
 
 export function writeToken(t: Token, file = tokenFile()) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  const tmp = `${file}.tmp`
+  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`
   writeFileSync(tmp, JSON.stringify(t), { mode: 0o600 })
   renameSync(tmp, file)
 }
@@ -132,10 +133,13 @@ async function json(res: Awaited<ReturnType<Fetch>>) {
   }
 }
 
-async function get(f: Fetch, url: string, params: Record<string, string>) {
-  const b = await json(await f(`${url}?${new URLSearchParams(params)}`))
+async function get(f: Fetch, url: string, params: Record<string, string>, retry = true) {
+  const full = `${url}?${new URLSearchParams(params)}`
+  const res = await (retry ? f(full) : f(full, { retry: false }))
+  const b = await json(res)
   const err = threadsError(b)
   if (err) throw new Error(err)
+  if (!res.ok) throw new Error(`Threads HTTP ${res.status}`)
   return b
 }
 
@@ -144,7 +148,7 @@ export async function exchangeCode(f: Fetch, code: string, now = Date.now()) {
   const body = new URLSearchParams({ client_id: env('THREADS_APP_ID'), client_secret: env('THREADS_APP_SECRET'), grant_type: 'authorization_code', redirect_uri: env('THREADS_REDIRECT_URI'), code })
   const short = await json(await f(THREADS.token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: body.toString() }))
   if (typeof short.access_token !== 'string') throw new Error(threadsError(short) ?? 'Threads: no token in the response.')
-  const long = await get(f, THREADS.longLived, { grant_type: 'th_exchange_token', client_secret: env('THREADS_APP_SECRET'), access_token: short.access_token })
+  const long = await get(f, THREADS.longLived, { grant_type: 'th_exchange_token', client_secret: env('THREADS_APP_SECRET'), access_token: short.access_token }, false)
   return parseToken(long, String(short.user_id ?? ''), now)
 }
 
@@ -152,7 +156,7 @@ export async function exchangeCode(f: Fetch, code: string, now = Date.now()) {
 export async function freshToken(f: Fetch, current: Token, save: (t: Token) => void, now = Date.now()) {
   if (current.expiresAt <= now) throw new Error('The Threads authorization expired. Open the connector /start page to authorize again.')
   if (current.expiresAt - now > 30 * DAY || now - current.issuedAt < DAY) return current
-  const next = parseToken(await get(f, THREADS.refresh, { grant_type: 'th_refresh_token', access_token: current.accessToken }), current.userId, now)
+  const next = parseToken(await get(f, THREADS.refresh, { grant_type: 'th_refresh_token', access_token: current.accessToken }, false), current.userId, now)
   save(next)
   return next
 }
@@ -237,7 +241,7 @@ async function api(f: Fetch, path: string, init: { method?: string; body?: unkno
   })
 }
 
-export async function pull(f: Fetch = fetch as unknown as Fetch, now = Date.now()) {
+export async function pull(f: Fetch = workerFetch as unknown as Fetch, now = Date.now()) {
   const stored = readToken()
   if (!stored) throw new Error('No Threads authorization yet. Open the connector /start page first.')
   const token = await freshToken(f, stored, (t) => writeToken(t), now)
@@ -246,7 +250,8 @@ export async function pull(f: Fetch = fetch as unknown as Fetch, now = Date.now(
   const q = await api(f, '/api/engagement-queue')
   if (!q.ok) throw new Error(`Could not read the engagement queue: HTTP ${q.status}`)
   const existing = (await json(q)) as unknown as QueueItem[]
-  const known: QueueItem[] = Array.isArray(existing) ? [...existing] : []
+  if (!Array.isArray(existing)) throw new Error('Unexpected response from /api/engagement-queue (expected array).')
+  const known: QueueItem[] = [...existing]
   const out = { posts: posts.length, replies: 0, queued: 0, alreadyAnswered: 0, problems: [] as string[] }
   for (const post of posts) {
     const replies = await listReplies(f, token.accessToken, post.id).catch((e: Error) => e)
@@ -288,7 +293,7 @@ export function targets(found: { term: string; post: ThreadsReply }[], own: stri
   return out
 }
 
-export async function discover(f: Fetch = fetch as unknown as Fetch, now = Date.now()) {
+export async function discover(f: Fetch = workerFetch as unknown as Fetch, now = Date.now()) {
   if (!searchOn()) throw new Error('Threads keyword search is off. Set THREADS_KEYWORD_SEARCH=1 once Meta approved the app for it, then authorize again at /start.')
   const stored = readToken()
   if (!stored) throw new Error('No Threads authorization yet. Open the connector /start page first.')
@@ -317,41 +322,51 @@ export async function discover(f: Fetch = fetch as unknown as Fetch, now = Date.
 
 // ---------- authorization page ----------
 
-export function serve(f: Fetch = fetch as unknown as Fetch) {
+export function serve(f: Fetch = workerFetch as unknown as Fetch) {
   const port = Number(process.env.THREADS_CONNECTOR_PORT ?? 8769)
   const states = new Map<string, number>()
+  const pruneStates = () => {
+    const now = Date.now()
+    for (const [k, exp] of states) if (exp < now) states.delete(k)
+  }
   const page = (res: import('node:http').ServerResponse, status: number, text: string, location?: string) => {
     res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...(location ? { location } : {}) })
     res.end(text)
   }
   const server = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://localhost')
-    const path = url.pathname.replace(/\/+$/, '')
-    if (req.method !== 'GET') return page(res, 405, 'GET only.')
-    if (path.endsWith('/start')) {
-      const state = randomBytes(24).toString('hex')
-      states.set(state, Date.now() + 10 * 60_000)
-      return page(res, 302, 'Redirecting to Threads.', authorizeUrl(env('THREADS_APP_ID'), env('THREADS_REDIRECT_URI'), state))
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      const path = url.pathname.replace(/\/+$/, '')
+      if (req.method !== 'GET') return page(res, 405, 'GET only.')
+      if (path.endsWith('/start')) {
+        pruneStates()
+        const state = randomBytes(24).toString('hex')
+        states.set(state, Date.now() + 10 * 60_000)
+        return page(res, 302, 'Redirecting to Threads.', authorizeUrl(env('THREADS_APP_ID'), env('THREADS_REDIRECT_URI'), state))
+      }
+      if (path.endsWith('/callback')) {
+        pruneStates()
+        const state = url.searchParams.get('state') ?? ''
+        const expires = states.get(state)
+        states.delete(state)
+        if (!expires || expires < Date.now()) return page(res, 400, 'This sign-in link expired or did not start here. Open /start again.')
+        if (url.searchParams.get('error')) return page(res, 400, `Threads said: ${url.searchParams.get('error')}. Nothing was stored.`)
+        // Threads appends "#_" to the redirect; browsers keep fragments out of the request, but strip it if present.
+        const code = url.searchParams.get('code')?.replace(/#_$/, '')
+        if (!code) return page(res, 400, 'No authorization code. Nothing was stored.')
+        exchangeCode(f, code).then(
+          (t) => {
+            writeToken(t)
+            page(res, 200, 'Threads connected (read-only: threads_basic, threads_read_replies). The pull will use it. You can close this tab.')
+          },
+          (e: Error) => page(res, 502, e.message),
+        )
+        return
+      }
+      page(res, 404, 'Open /start to connect Threads.')
+    } catch (e) {
+      page(res, 500, e instanceof Error ? e.message : 'Internal error.')
     }
-    if (path.endsWith('/callback')) {
-      const state = url.searchParams.get('state') ?? ''
-      const expires = states.get(state)
-      states.delete(state)
-      if (!expires || expires < Date.now()) return page(res, 400, 'This sign-in link expired or did not start here. Open /start again.')
-      if (url.searchParams.get('error')) return page(res, 400, `Threads said: ${url.searchParams.get('error')}. Nothing was stored.`)
-      // Threads appends "#_" to the redirect; browsers keep fragments out of the request, but strip it if present.
-      const code = url.searchParams.get('code')?.replace(/#_$/, '')
-      if (!code) return page(res, 400, 'No authorization code. Nothing was stored.')
-      exchangeCode(f, code).then(
-        (t) => {
-          writeToken(t)
-          page(res, 200, 'Threads connected (read-only: threads_basic, threads_read_replies). The pull will use it. You can close this tab.')
-        },
-        (e: Error) => page(res, 502, e.message),
-      )
-      return
-    }
-    page(res, 404, 'Open /start to connect Threads.')
   })
   server.listen(port, '127.0.0.1', () => console.log(`Threads connector on http://127.0.0.1:${port} (read-only)`))
   return server

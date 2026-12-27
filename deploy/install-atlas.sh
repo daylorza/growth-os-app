@@ -179,6 +179,7 @@ After=network-online.target growth-os-api.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=5min
 User=$APP_USER
 WorkingDirectory=$APP_DIR/server
 Environment=GROWTH_OS_API=http://127.0.0.1:$API_PORT
@@ -310,6 +311,7 @@ After=network-online.target growth-os-api.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=5min
 User=$APP_USER
 WorkingDirectory=$APP_DIR/server
 EnvironmentFile=-/etc/growth-os/tiktok.env
@@ -361,6 +363,7 @@ After=network-online.target growth-os-api.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=5min
 User=$APP_USER
 WorkingDirectory=$APP_DIR/server
 EnvironmentFile=-/etc/growth-os/threads.env
@@ -392,6 +395,7 @@ After=network-online.target growth-os-api.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=5min
 User=$APP_USER
 WorkingDirectory=$APP_DIR/server
 EnvironmentFile=-/etc/growth-os/buffer.env
@@ -442,10 +446,11 @@ EOF
 cat > "$UNITS/growth-os-dispatch-discover.service" <<EOF
 [Unit]
 Description=Growth OS target_discovery to the creative agent
-After=growth-os-api.service
+After=network-online.target growth-os-api.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=5min
 User=$APP_USER
 WorkingDirectory=$APP_DIR/server
 Environment=GROWTH_OS_API=http://127.0.0.1:$API_PORT
@@ -474,6 +479,7 @@ After=network-online.target growth-os-api.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=5min
 User=$APP_USER
 WorkingDirectory=$APP_DIR/server
 EnvironmentFile=-/etc/growth-os/stripe.env
@@ -502,6 +508,7 @@ chmod 600 "$UNITS"/growth-os-*
 systemctl daemon-reload
 systemctl enable --now growth-os-mongo.service growth-os-api.service growth-os-web.service
 systemctl restart growth-os-api.service growth-os-web.service
+systemctl try-restart growth-os-tiktok.service growth-os-threads.service || true
 echo "Installed. Web: http://$BIND_HOST:$WEB_PORT  API (local): 127.0.0.1:$API_PORT"
 echo "Timers installed, not enabled: growth-os-dispatch-daily.timer, growth-os-dispatch-measure.timer, growth-os-dispatch-x.timer, growth-os-dispatch-weekly.timer, growth-os-dispatch-sweep.timer, growth-os-tiktok-pull.timer, growth-os-threads-pull.timer, growth-os-buffer-sync.timer, growth-os-buffer-inbox.timer, growth-os-threads-discover.timer, growth-os-dispatch-discover.timer, growth-os-stripe-pull.timer, growth-os-deploy.timer"
 echo "Creator login: user $CREATOR_USER. Password and per-role keys are in $UNITS/growth-os-api.service (root only)."
