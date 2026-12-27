@@ -107,7 +107,7 @@ export class SettingsService {
     if (!isCreator(ctx.actor)) throw new ForbiddenException('Only the creator edits settings.')
     const prev = await this.repo.get('main')
     const doc = { id: 'main', value, _meta: stamp(ctx, prev?._meta) }
-    if (!(await this.repo.replace(doc))) await this.repo.insert(doc)
+    await this.repo.upsert(doc)
     await this.audit.record(ctx, prev ? 'update' : 'create', 'settings', 'main')
     return value
   }

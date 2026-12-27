@@ -186,7 +186,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           <WaitingList items={waiting} onPick={() => setPanel(null)} />
         </Drawer>
         <BriefingDrawer open={panel === 'briefing'} onClose={() => setPanel(null)} />
-        <SearchDrawer open={panel === 'search'} onClose={() => setPanel(null)} />
+        {panel === 'search' && <SearchDrawer open onClose={() => setPanel(null)} />}
       </div>
     </div>
   )

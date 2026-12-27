@@ -7,9 +7,10 @@ import { MongoStore } from './db/mongo.store'
 async function main() {
   const config = loadConfig()
   const log = new Logger('growth-os')
-  const open = (db: string) => (config.mongoUrl ? MongoStore.connect(config.mongoUrl, db) : new MemoryStore())
-  const store = await open(config.mongoDb)
-  const clients = new Map(await Promise.all((config.tenants ?? []).map(async (t) => [t.id, await open(t.mongoDb)] as const)))
+  const store = config.mongoUrl ? await MongoStore.connect(config.mongoUrl, config.mongoDb) : new MemoryStore()
+  const clients = new Map(
+    await Promise.all((config.tenants ?? []).map(async (t) => [t.id, store instanceof MongoStore ? await store.forDatabase(t.mongoDb) : new MemoryStore()] as const)),
+  )
   if (!config.mongoUrl) log.warn('GROWTH_OS_MONGO_URL is not set: using an in-memory store. Data is lost on restart.')
   const app = await createApp(config, store, true, clients)
   await app.listen(config.port, config.host)

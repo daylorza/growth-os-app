@@ -3,6 +3,7 @@
  * the tenant whose credential it carries, and every service reads the store through here, so no service (and no
  * query) can name another tenant. With no tenants configured there is one workspace, exactly as before.
  */
+import { Injectable, type OnModuleDestroy } from '@nestjs/common'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { BaseDoc } from '@growth-os/contracts'
 import type { CollectionName } from '../db/store'
@@ -21,7 +22,8 @@ export const enterTenant = (tenant: string) => {
 /** Outside a request (startup, tests on a service) this is the main workspace. */
 export const currentTenant = () => (current.getStore() ? current.getStore()!.tenant : MAIN)
 
-export class TenantStore extends Store {
+@Injectable()
+export class TenantStore extends Store implements OnModuleDestroy {
   constructor(
     private readonly main: Store,
     private readonly clients: ReadonlyMap<string, Store> = new Map(),
@@ -38,5 +40,9 @@ export class TenantStore extends Store {
 
   async ping() {
     return (await Promise.all([this.main, ...this.clients.values()].map((s) => s.ping()))).every(Boolean)
+  }
+
+  async onModuleDestroy() {
+    await Promise.all([this.main, ...this.clients.values()].map((s) => s.close()))
   }
 }

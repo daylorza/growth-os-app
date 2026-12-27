@@ -23,6 +23,7 @@ import {
 } from '@growth-os/contracts'
 import { isCreator, Writer, type WriteContext } from '../common/actor'
 import { CollectionService, RuleViolation, stamp } from '../common/collection.service'
+import { currentTenant } from '../common/tenant'
 import { VALIDATION } from '../common/validation'
 import { AuditService } from '../db/audit.service'
 import { Store, type CollectionName } from '../db/store'
@@ -114,26 +115,28 @@ export class ScriptsService extends CreativeService<Script> {
   protected defaults(): Omit<Script, 'id'> {
     return { ...this.baseDefaults(), contentItemId: '', body: '' }
   }
-  private turn: Promise<unknown> = Promise.resolve()
+  private readonly turns = new Map<string, Promise<unknown>>()
 
   protected checkWrite(ctx: WriteContext, prev: Script | null, next: Script) {
     if (prev?.file) throw new RuleViolation('This is a file of the scripts folder. Change it with PUT /api/scripts/file.')
     super.checkWrite(ctx, prev, next)
   }
 
-  /** Files of the scripts folder live next to the drafts. These are the drafts only. */
+  /** Files of the scripts folder live next to the drafts. These are the drafts only (skipping multi-MB file docs in MongoDB). */
   async drafts() {
-    return (await this.list()).filter((s) => !s.file)
+    return this.repo.list(undefined, { absent: 'file' })
   }
 
   /**
-   * One file of the creator's scripts folder, stored whole and unread. Writes take turns and name the version they
+   * One file of the creator's scripts folder, stored whole and unread. Writes take turns per tenant and name the version they
    * replace, so of two edits at once the second is refused instead of winning.
    */
   saveFile(ctx: WriteContext, body: ScriptFileDto) {
     this.own(ctx)
-    const run = this.turn.then(() => this.replaceFile(ctx, body))
-    this.turn = run.catch(() => undefined)
+    const key = currentTenant() ?? ''
+    const prev = this.turns.get(key) ?? Promise.resolve()
+    const run = prev.then(() => this.replaceFile(ctx, body))
+    this.turns.set(key, run.catch(() => undefined))
     return run
   }
 

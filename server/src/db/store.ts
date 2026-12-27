@@ -9,14 +9,23 @@ export class DuplicateIdError extends Error {
   }
 }
 
+export interface ListOptions {
+  /** Exclude documents where this top-level field exists. */
+  absent?: string
+}
+
 /** Storage-agnostic access to one collection. Services depend on this, never on a driver. */
 export interface Repository<T extends BaseDoc> {
-  list(filter?: Filter): Promise<T[]>
+  list(filter?: Filter, options?: ListOptions): Promise<T[]>
+  /** Returns only document ids, avoiding transferring full documents when allocating sequential ids. */
+  listIds(): Promise<string[]>
   get(id: string): Promise<T | null>
   /** Throws DuplicateIdError if the id exists. */
   insert(doc: T): Promise<T>
   /** Replaces the whole document. Returns null if it does not exist. */
   replace(doc: T): Promise<T | null>
+  /** Atomically inserts or replaces the document by id. */
+  upsert(doc: T): Promise<T>
   remove(id: string): Promise<boolean>
 }
 
@@ -53,4 +62,7 @@ export type CollectionName = (typeof COLLECTIONS)[number]
 export abstract class Store {
   abstract collection<T extends BaseDoc>(name: CollectionName): Repository<T>
   abstract ping(): Promise<boolean>
+  close(): Promise<void> {
+    return Promise.resolve()
+  }
 }

@@ -34,7 +34,7 @@ export class ProfilesService {
     const prev = await this.repo.get(ID)
     // Keep a stored master prompt when the dashboard sends a profile without one.
     const doc: Singleton<Profile> = { id: ID, value: { ...value, handles, masterPrompt: value.masterPrompt ?? prev?.value.masterPrompt }, _meta: stamp(ctx, prev?._meta) }
-    if (!(await this.repo.replace(doc))) await this.repo.insert(doc)
+    await this.repo.upsert(doc)
     await this.audit.record(ctx, prev ? 'update' : 'create', 'profiles', ID)
     return doc.value
   }

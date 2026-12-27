@@ -47,7 +47,7 @@ export class BriefService {
         throw e
       }
       const doc: BriefDoc = { id, value, verified, source: change.source ?? prev?.source ?? ctx.source, _meta: stamp(ctx, prev?._meta) }
-      if (!(await this.repo.replace(doc))) await this.repo.insert(doc)
+      await this.repo.upsert(doc)
       await this.audit.record(ctx, prev ? 'update' : 'create', 'brief', id)
     }
     return this.get()

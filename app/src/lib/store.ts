@@ -1,7 +1,7 @@
 import { createContext, useContext, useSyncExternalStore } from 'react'
 import { today } from './dates'
 import { privateWorkspace, sampleMode, setPrivateData, type PrivateData } from './private'
-import { diff, fetchState, fromEndpoint, send, type EndpointState } from './remote'
+import { diff, fetchStateIfChanged, fromEndpoint, isRedirecting401, send, type EndpointState } from './remote'
 import { createBlankSeed, createSeed, migrateState, realOnly, type Migrations } from './seed'
 import type { AppState, CollectionKey, FollowerSnapshot } from './types'
 
@@ -62,6 +62,8 @@ const emit = () => listeners.forEach((l) => l())
 const ensure = (): AppState => (state ??= (hasStorage() && loadLocal()) || createSeed())
 
 const setStatus = (s: Partial<SyncStatus>) => {
+  const keys = Object.keys(s) as (keyof SyncStatus)[]
+  if (keys.every((k) => Object.is(status[k], s[k]))) return
   status = { ...status, ...s }
   emit()
 }
@@ -116,39 +118,80 @@ export function initStore(initial: InitialData) {
     status = { mode: 'empty', pending: false, error: 'The endpoint has no workspace yet. Run the one-time migration.', lastSync: null }
   } else {
     const cached = hasStorage() ? localStorage.getItem(CACHE_KEY) : null
-    if (cached) applyEndpoint(JSON.parse(cached) as EndpointState)
-    else state = createSeed()
+    if (cached) {
+      try {
+        applyEndpoint(JSON.parse(cached) as EndpointState)
+      } catch {
+        forgetOfflineCopy()
+        state = createSeed()
+      }
+    } else state = createSeed()
     status = { mode: 'offline', pending: false, error: `Endpoint unreachable (${initial.error}). Showing the last cached copy, read-only.`, lastSync: null }
   }
+  lastEtag = null
   emit()
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined
-let flushing = false
+let flushPromise: Promise<void> | null = null
+let lastEtag: string | null = null
+let localSaveTimer: ReturnType<typeof setTimeout> | undefined
+let lifecycleWired = false
 const SYNC_DELAY_MS = 600
+const LOCAL_SAVE_DELAY_MS = 300
 
-async function flush() {
-  if (status.mode !== 'endpoint' || flushing || !synced || !state) return
-  flushing = true
+function persistLocalNow() {
+  clearTimeout(localSaveTimer)
+  localSaveTimer = undefined
+  if (status.mode !== 'local' || !state || !hasStorage()) return
+  try {
+    localStorage.setItem(KEY(), JSON.stringify(state))
+  } catch {
+    /* storage full or unavailable: keep in memory */
+  }
+}
+
+function wireLifecycle() {
+  if (lifecycleWired || typeof window === 'undefined') return
+  lifecycleWired = true
+  window.addEventListener('pagehide', persistLocalNow)
+  window.addEventListener('beforeunload', (e) => {
+    persistLocalNow()
+    if (status.mode === 'endpoint' && (state !== synced || flushPromise)) {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+  })
+}
+
+async function flush(): Promise<void> {
+  if (flushPromise) return flushPromise
+  if (status.mode !== 'endpoint' || !synced || !state) return
   const target = state
   const ops = diff(synced, target)
-  try {
-    for (const op of ops) await send(op)
-    synced = target
-    setStatus({ pending: state !== synced, error: null, lastSync: new Date().toISOString() })
-  } catch (e) {
-    setStatus({ error: e instanceof Error ? e.message : String(e) })
-    // Roll back to what the endpoint actually holds.
-    await refresh(true)
-  } finally {
-    flushing = false
-    if (state !== synced) schedule()
-  }
+  const run = (async () => {
+    try {
+      for (const op of ops) await send(op)
+      synced = target
+      lastEtag = null
+      setStatus({ pending: state !== synced, error: null, lastSync: new Date().toISOString() })
+    } catch (e) {
+      if (isRedirecting401()) return
+      setStatus({ error: e instanceof Error ? e.message : String(e) })
+      // Roll back to what the endpoint actually holds, unless newer concurrent edits superseded target.
+      if (state === target) await refresh(true)
+    } finally {
+      flushPromise = null
+      if (!isRedirecting401() && state !== synced) schedule()
+    }
+  })()
+  flushPromise = run
+  return run
 }
 
 const schedule = () => {
   clearTimeout(timer)
-  timer = setTimeout(flush, SYNC_DELAY_MS)
+  timer = setTimeout(() => void flush(), SYNC_DELAY_MS)
 }
 
 /** Pull the endpoint's latest data (e.g. handoffs written by agents). Skipped while local edits are pending. */
@@ -157,13 +200,18 @@ export async function refresh(force = false) {
   if (!force && state !== synced) return
   const before = state
   try {
-    const s = await fetchState()
+    const res = await fetchStateIfChanged(force ? null : lastEtag)
+    if ('unchanged' in res) {
+      setStatus({ mode: 'endpoint', pending: false, lastSync: new Date().toISOString(), error: null })
+      return
+    }
     if (!force && state !== before) return
-    if (!s.initialized) return
-    applyEndpoint(s)
+    if (!res.state.initialized) return
+    lastEtag = res.etag
+    applyEndpoint(res.state)
     setStatus({ mode: 'endpoint', pending: false, lastSync: new Date().toISOString(), ...(force ? {} : { error: null }) })
   } catch (e) {
-    if (!force) setStatus({ error: e instanceof Error ? e.message : String(e) })
+    if (!force && !isRedirecting401()) setStatus({ error: e instanceof Error ? e.message : String(e) })
   }
 }
 
@@ -172,6 +220,7 @@ export async function act(path: string, body: object): Promise<string | null> {
   if (status.mode !== 'endpoint') return 'This runs on your Growth OS server. This browser-only workspace cannot do it.'
   clearTimeout(timer)
   await flush()
+  if (state !== synced) await flush()
   if (state !== synced) return status.error ?? 'Your last edit is still saving. Try again in a moment.'
   try {
     await send({ method: 'POST', path, body })
@@ -182,21 +231,23 @@ export async function act(path: string, body: object): Promise<string | null> {
   }
 }
 
-function commit(next: AppState) {
+function commit(next: AppState, immediate = false) {
+  wireLifecycle()
   if (status.mode === 'offline' || status.mode === 'empty') {
     setStatus({ error: status.mode === 'offline' ? 'Offline: changes are not saved until the endpoint is reachable.' : 'The endpoint has no workspace yet. Run the one-time migration first.' })
     return
   }
   state = next
   if (status.mode === 'endpoint') {
-    setStatus({ pending: true })
+    if (!status.pending) setStatus({ pending: true })
+    else emit()
     schedule()
     return
   }
-  try {
-    localStorage.setItem(KEY(), JSON.stringify(state))
-  } catch {
-    /* storage full or unavailable: keep in memory */
+  if (immediate) persistLocalNow()
+  else {
+    clearTimeout(localSaveTimer)
+    localSaveTimer = setTimeout(persistLocalNow, LOCAL_SAVE_DELAY_MS)
   }
   emit()
 }
@@ -270,11 +321,11 @@ export function importJSON(text: string): string | null {
   try {
     const parsed = JSON.parse(text) as AppState
     if (parsed.version !== 1 || !Array.isArray(parsed.content)) return 'That file is not a Growth OS export.'
-    commit(migrateState(parsed as AppState & Record<string, unknown>, createSeed()))
+    commit(migrateState(parsed as AppState & Record<string, unknown>, createSeed()), true)
     return null
   } catch {
     return 'That file is not valid JSON.'
   }
 }
 
-export const resetAll = (seed: AppState = createSeed()) => commit(seed)
+export const resetAll = (seed: AppState = createSeed()) => commit(seed, true)

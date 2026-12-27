@@ -92,7 +92,7 @@ export abstract class CollectionService<T extends BaseDoc> {
     this.own(ctx)
     const { id: requested, _meta: _ignored, ...rest } = input as Partial<T> & BaseDoc
     for (let attempt = 0; attempt < 5; attempt++) {
-      const id = requested ?? nextId(this.idPrefix, await this.repo.list())
+      const id = requested ?? nextId(this.idPrefix, (await this.repo.listIds()).map((x) => ({ id: x })))
       const doc = { ...this.defaults(rest as Partial<T>, ctx), ...rest, id, _meta: stamp(ctx) } as T
       this.guard(() => this.checkWrite(ctx, null, doc))
       try {

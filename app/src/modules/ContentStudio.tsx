@@ -1,7 +1,7 @@
 'use client'
 
 import { Plus, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Button, Card, ConfirmButton, CopyButton, Drawer, Empty, Field, Input, Mono, Notice, PageHeader, Select, Textarea } from '../components/ui'
 import { shortDateTime, today } from '../lib/dates'
 import { CONTENT_STATUS, MODES, PILLARS, PLATFORM, TARGET_STATUS, TARGET_TONE } from '../lib/labels'
@@ -90,9 +90,9 @@ export default function ContentStudio() {
     setRun({ asked: null, id: startItem('tiktok') })
   }, [wantsNew])
   const [showLive, setShowLive] = useState(false)
-  const all = queue(s.content)
-  const live = all.filter(isLive).length
-  const rows = showLive ? all : all.filter((r) => !isLive(r))
+  const all = useMemo(() => queue(s.content), [s.content])
+  const live = useMemo(() => all.filter(isLive).length, [all])
+  const rows = useMemo(() => (showLive ? all : all.filter((r) => !isLive(r))), [all, showLive])
 
   return (
     <>

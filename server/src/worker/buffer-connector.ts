@@ -388,7 +388,7 @@ export function inboxItems(items: InboxItem[], posts: Map<string, string>, exist
 }
 
 export async function inbox(f: Fetch = fetch as unknown as Fetch) {
-  const [q, c] = [await api(f, '/api/engagement-queue'), await api(f, '/api/content-items')]
+  const [q, c] = await Promise.all([api(f, '/api/engagement-queue'), api(f, '/api/content-items')])
   if (!q.ok || !c.ok) throw new Error(`Could not read the queue and content: HTTP ${q.status}, ${c.status}`)
   const known = (await json(q)) as unknown as Queued[]
   const posts = new Map(((await json(c)) as unknown as ContentItem[]).flatMap((i) => (i.targets ?? []).filter((t) => t.bufferPostId && t.liveUrl).map((t) => [t.bufferPostId, t.liveUrl] as const)))

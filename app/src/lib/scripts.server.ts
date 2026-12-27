@@ -34,10 +34,14 @@ export async function loadScripts(dir = scriptsDir()): Promise<ScriptsView> {
 /** Makes one change in one script file, in the folder or on the endpoint. Returns the reason if it did not. Nothing is published here. */
 export async function saveChange(id: string, rev: string, change: ScriptChange, dir = scriptsDir()): Promise<string | null> {
   if (!dir && !apiBase()) return 'There is no scripts folder on this server.'
-  // Only an id the listing produced is accepted, so no path from the browser is ever opened.
-  const script = (await loadScripts(dir)).scripts.find((s) => s.id === id)
+  // Fetch once: only an id the listing produced is accepted, so no path from the browser is ever opened.
+  const files = dir ? null : await serverFiles()
+  const scripts = dir
+    ? readFolder(dir).scripts
+    : sortScripts(files!.flatMap((f) => parseScripts(f.file, f.body, f.rev).map((s) => ({ ...s, unsynced: f.rev !== f.folderRev }))))
+  const script = scripts.find((s) => s.id === id)
   if (!script) return 'That script is no longer in the folder.'
-  const text = dir ? readScript(dir, script.file) : (await serverFiles()).find((f) => f.file === script.file)?.body
+  const text = dir ? readScript(dir, script.file) : files!.find((f) => f.file === script.file)?.body
   if (text == null || scriptRev(text) !== rev || script.rev !== rev) return 'The file changed since you opened it. Nothing was saved. Close it, open it again, then repeat this.'
   try {
     const next = applyChange(text, script, change)
@@ -51,7 +55,12 @@ export async function saveChange(id: string, rev: string, change: ScriptChange, 
 }
 
 export async function loadVersions(file: string, dir = scriptsDir()): Promise<ScriptVersion[]> {
-  if (!(await loadScripts(dir)).scripts.some((s) => s.file === file)) return []
-  if (dir) return readVersions(dir, file)
-  return ((await serverFiles()).find((f) => f.file === file)?.previous ?? []).map((v) => ({ text: v.body, replacedAt: v.replacedAt })).toReversed()
+  if (dir) {
+    if (!readFolder(dir).scripts.some((s) => s.file === file)) return []
+    return readVersions(dir, file)
+  }
+  const files = await serverFiles()
+  const match = files.find((f) => f.file === file)
+  if (!match) return []
+  return (match.previous ?? []).map((v) => ({ text: v.body, replacedAt: v.replacedAt })).toReversed()
 }
